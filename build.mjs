@@ -138,7 +138,7 @@ function processChapterContent(rawBody, assetPrefix, mdEngine) {
   const stashBlock = (html) => { const id = blockStore.length; blockStore.push(html); return `\n\n<div data-stash="${id}"></div>\n\n`; };
   let text = rawBody;
 
-  text = text.replace(/!\[([^\]]*)\]\((\/?assets\/[^)]+)\)/g, (_, alt, p) => {
+  text = text.replace(/!\[((?:[^\[\]]|\[[^\]]*\])*)\]\((\/?assets\/[^)]+)\)/g, (_, alt, p) => {
     const clean = p.replace(/^\/+/, '');
     const encoded = clean.split('/').map(seg => encodeURIComponent(decodeURIComponent(seg))).join('/');
     const capHtml = alt ? renderInlineProtected(alt, mdEngine) : '';

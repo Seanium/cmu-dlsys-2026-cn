@@ -82,41 +82,57 @@
           <a href="../guide/lec12/">切换至交互精学版 →</a>
         </div>
       </header>
-      <article class="prose"><p>本讲由陈天奇（Tianqi Chen）主讲（CMU 10-414/714 Fall 2026，2026 年 10 月 1 日），主题为 <strong>GPU 硬件加速（GPU Acceleration）</strong>。承接上一讲 CPU 端缓存与向量化加速思路，本讲系统介绍面向大规模并行计算的 GPU 架构与 SIMT 编程模型、GPU 多级存储层级与线程协作数据加载，并通过 <strong>GPU 矩阵乘法（Matrix Multiplication）</strong> 的完整案例，从线程级寄存器分块（Register Tiling）、线程块级共享内存分块（Shared Memory Tiling）到访存复用定量分析与协作加载展开，勾勒出高性能 CUDA 算子开发的核心方法论。</p>
-<h2 id="课程大纲slides-13">课程大纲（Slides 1–3）</h2>
+      <article class="prose"><p>本讲由陈天奇（Tianqi Chen）主讲（CMU 10-414/714 Fall 2026），主题为<strong>GPU 硬件加速（GPU Acceleration）</strong>。承接上一讲 CPU 端缓存与向量化加速思路，本讲系统介绍面向大规模并行计算的 GPU 架构与 SIMT 编程模型、GPU 多级存储层级与线程协作数据加载，并通过<strong>GPU 矩阵乘法（Matrix Multiplication）</strong>的完整案例，从线程级寄存器分块（Register Tiling）、线程块级共享内存分块（Shared Memory Tiling）到访存复用定量分析与协作加载展开，勾勒出高性能 CUDA 算子开发的核心方法论。</p>
+<hr>
+<h2 id="课程导入与大纲slides-13">课程导入与大纲（Slides 1–3）</h2>
+<h3 id="slide-01-课程标题页">Slide 01 · 课程标题页</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-01.jpg" alt="Slide 01：10-414/714 深度学习系统——GPU 硬件加速" loading="lazy" /><figcaption>Slide 01：10-414/714 深度学习系统——GPU 硬件加速</figcaption></figure>
+<ul>
+<li><strong>课程名称</strong>：10-414/714 – Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）</li>
+<li><strong>本讲主题</strong>：GPU Acceleration（GPU 硬件加速）</li>
+<li><strong>学期与授课教师</strong>：Fall 2026；陈天奇（Tianqi Chen，本讲主讲）与 Tim Dettmers，卡内基梅隆大学（Carnegie Mellon University）</li>
+</ul>
+<h3 id="slide-02-课程大纲">Slide 02 · 课程大纲</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-02.jpg" alt="Slide 02：本讲课程大纲" loading="lazy" /><figcaption>Slide 02：本讲课程大纲</figcaption></figure>
 <p>本讲围绕以下两大核心板块展开：</p>
 <ol>
-<li><strong>GPU 编程基础（GPU Programming）</strong>：GPU 硬件定位、SIMT 执行模型、主机-设备内存管理与跨平台编程接口、GPU 存储层级以及共享内存协作加载（Window Sum 案例）。</li>
-<li><strong>案例研究：GPU 矩阵乘法（Case Study: Matrix Multiplication on GPU）</strong>：线程级寄存器分块、块级共享内存分块、访存复用分析、协作抓取代码展开以及进阶 GPU 优化技术。</li>
+<li><strong>GPU 编程基础（GPU programming）</strong>：GPU 硬件定位、SIMT 执行模型、主机-设备内存管理、跨平台 GPU 编程接口、GPU 存储层级以及基于共享内存的协作加载案例（Window Sum）。</li>
+<li><strong>案例研究：GPU 矩阵乘法（Case study: matrix multiplication on GPU）</strong>：线程级寄存器分块、线程块级共享内存分块、访存复用定量分析、协作抓取代码展开以及进阶 GPU 优化技术。</li>
 </ol>
+<h3 id="slide-03-第一部分大纲gpu-编程">Slide 03 · 第一部分大纲：GPU 编程</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-03.jpg" alt="Slide 03：进入第一部分——GPU 编程" loading="lazy" /><figcaption>Slide 03：进入第一部分——GPU 编程</figcaption></figure>
+<p>首先进入第一部分：<strong>GPU 编程（GPU programming）</strong>，重点建立对 GPU 硬件微架构差异、SIMT 线程层次以及片上存储模型的直观认识。</p>
 <hr>
-<h2 id="第一部分gpu-编程基础">第一部分：GPU 编程基础</h2>
-<h3 id="什么是-gpuslide-4">什么是 GPU（Slide 4）</h3>
-<p>与面向低延迟单线程执行的 CPU 不同，<strong>GPU（Graphics Processing Unit）本质上是面向高吞吐量设计的大规模并行计算单元（Massive Parallel Computing Units）</strong>。</p>
-<figure class="book-figure"><img src="../assets/images/lec12_s04.png" alt="Lecture 12 Slide 4：CPU 与 GPU 芯片架构对比（来源：CUDA Programming Guide）。左侧 CPU 将大量芯片面积用于复杂的控制逻辑（Control）以及多级大容量缓存（L1/L2/L3 Cache），计算核心数量较少；右侧 GPU 将绝大部分晶体管面积分配给海量并行的轻量级算术逻辑单元（绿色网格），每组计算单元仅配备精简的控制单元与小容量片上缓存，并通过 L2 Cache 连接外部 DRAM。" loading="lazy" /><figcaption>Lecture 12 Slide 4：CPU 与 GPU 芯片架构对比（来源：CUDA Programming Guide）。左侧 CPU 将大量芯片面积用于复杂的控制逻辑（Control）以及多级大容量缓存（L1/L2/L3 Cache），计算核心数量较少；右侧 GPU 将绝大部分晶体管面积分配给海量并行的轻量级算术逻辑单元（绿色网格），每组计算单元仅配备精简的控制单元与小容量片上缓存，并通过 L2 Cache 连接外部 DRAM。</figcaption></figure>
-<p>如图（源自 <em>CUDA Programming Guide</em>）所示，CPU 为少量高性能核心配备了庞大的分支预测、乱序执行等控制逻辑（Control）以及大容量 L1/L2/L3 缓存；而 GPU 将绝大多数片上面积投入到密集排布的计算核心阵列中，以海量线程并行来提供极高的算术吞吐量。</p>
-<hr>
-<h3 id="gpu-编程模型simtslide-5">GPU 编程模型：SIMT（Slide 5）</h3>
-<p>GPU 采用 <strong>SIMT（Single Instruction, Multiple Threads，单指令多线程）</strong> 编程模型，其逻辑组织分为三层：<strong>线程（Thread）</strong>、<strong>线程块（Thread Block）</strong> 与 <strong>网格（Grid）</strong>：</p>
-<pre><code class="hljs language-text">Grid（启动网格，由一个 Kernel 执行）
-├── block0 (Thread Block) ──► [ thread, thread, thread, ... ]  (块内共享 Shared Memory)
-├── block1 (Thread Block) ──► [ thread, thread, thread, ... ]  (块内共享 Shared Memory)
-├── block2 (Thread Block) ──► [ thread, thread, thread, ... ]  (块内共享 Shared Memory)
-└── block3 (Thread Block) ──► [ thread, thread, thread, ... ]  (块内共享 Shared Memory)
-</code></pre>
-<p>SIMT 模型的核心语义如下：</p>
+<h2 id="第一部分gpu-编程基础slides-413">第一部分：GPU 编程基础（Slides 4–13）</h2>
+<h3 id="slide-04-什么是-gpu">Slide 04 · 什么是 GPU</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-04.jpg" alt="Slide 04：什么是 GPU——CPU 与 GPU 芯片架构对比" loading="lazy" /><figcaption>Slide 04：什么是 GPU——CPU 与 GPU 芯片架构对比</figcaption></figure>
+<p>与面向低延迟单线程执行的 CPU 不同，<strong>GPU（Graphics Processing Unit）本质上是面向高吞吐量设计的大规模并行计算单元（Massive parallel computing units）</strong>。</p>
+<p>如幻灯片图示（来源：<em>CUDA Programming Guide</em>）：</p>
 <ul>
-<li><strong>单指令多线程（SIMT）</strong>：所有线程执行同一份内核代码（Kernel Code），但在条件分支处不同线程可以走不同的执行路径。</li>
-<li><strong>线程分组为线程块（Thread Block）</strong>：多个线程组成一个线程块；<strong>同一线程块内的所有线程共享一块共享内存（Shared Memory）</strong>，并可进行块内同步与协作。</li>
-<li><strong>线程块分组为启动网格（Launch Grid）</strong>：多个线程块组织成一个网格；<strong>一次 Kernel 启动（Launch）执行整个 Grid</strong>。</li>
+<li><strong>左侧 CPU 架构</strong>：将大量芯片晶体管面积用于少量高性能核心（Core）、复杂的分支预测与乱序执行等控制逻辑（Control）以及大容量的多级缓存（L1 / L2 / L3 Cache），再连接外部 DRAM，旨在最小化单个指令流的执行延迟。</li>
+<li><strong>右侧 GPU 架构</strong>：将绝大部分片上面积分配给密集排布的轻量级算术逻辑单元阵列（绿色网格），每一行计算单元仅配备精简的控制逻辑（黄色）和极小的片上缓存（紫色），共享 L2 Cache 与外部 DRAM，通过海量线程并发来隐藏访存延迟、提供极高的算术吞吐量。</li>
+</ul>
+<h3 id="slide-05-gpu-编程模型simt">Slide 05 · GPU 编程模型：SIMT</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-05.jpg" alt="Slide 05：GPU 编程模型——SIMT 与线程层级" loading="lazy" /><figcaption>Slide 05：GPU 编程模型——SIMT 与线程层级</figcaption></figure>
+<p>GPU 采用 <strong>SIMT（Single Instruction, Multiple Threads，单指令多线程）</strong> 编程模型。左侧示意图展示了其三层逻辑组织：<strong>线程（thread）</strong>、<strong>线程块（thread block）</strong>与<strong>网格（grid）</strong>（由 <code>block0</code>、<code>block1</code>、<code>block2</code>、<code>block3</code> 组成）。</p>
+<p>右侧核心要点逐条翻译与说明如下：</p>
+<ul>
+<li><strong>单指令多线程（Single instruction multiple threads, SIMT）</strong>：大量线程由同一份指令流驱动并发执行。</li>
+<li><strong>所有线程执行相同的代码，但可以走不同的执行路径（All threads executes the same code, but can take different path）</strong>：所有线程运行同一份内核函数（Kernel），但在遇到条件分支（如 <code>if/else</code>）时，不同线程可根据自身线程索引或数据条件进入不同分支路径。</li>
+<li><strong>线程被组织为线程块（Threads are grouped into blocks）</strong>：
+<ul>
+<li><strong>同一线程块内的线程拥有共享内存（Thread within the same block have shared memory）</strong>：块内线程可以通过高速片上共享内存交换与复用数据，并执行块内同步。</li>
+</ul>
+</li>
+<li><strong>线程块被组织为启动网格（Blocks are grouped into a launch grid）</strong>。</li>
+<li><strong>一个核函数执行一整个网格（A kernel executes a grid）</strong>。</li>
 </ul>
 <blockquote>
-<p><strong>术语说明（Slide 5 NOTE）</strong>：本讲采用 <strong>CUDA</strong> 的术语体系（<code>Grid</code> / <code>Block</code> / <code>Thread</code> / <code>Shared Memory</code>），但这些核心概念在其他主流 GPU 编程模型（如 <strong>OpenCL</strong>、<strong>SYCL</strong>、<strong>Metal</strong>）中均存在直接的一一对应关系。</p>
+<p><strong>术语说明（NOTE）</strong>：本讲统一采用 <strong>CUDA</strong> 的术语体系（<code>Grid</code> / <code>Thread Block</code> / <code>Thread</code> / <code>Shared Memory</code>），但在其他主流 GPU 编程模型（如 <strong>OpenCL</strong>、<strong>SYCL</strong>、<strong>Metal</strong>）中，这些概念通常都存在直接的一一对应关系。</p>
 </blockquote>
-<hr>
-<h3 id="示例一向量加法vector-addslides-68">示例一：向量加法（Vector Add，Slides 6–8）</h3>
-<h4>1. CPU 串行实现 vs CUDA Kernel 实现（Slide 6）</h4>
-<p>在 CPU 上，两个长度为 <code>n</code> 的浮点向量相加通过显式 <code>for</code> 循环逐元素完成；而在 CUDA 中，循环迭代空间被直接映射为并行线程的全局索引 <code>i</code>：</p>
+<h3 id="slide-06-示例一向量加法cpu-vs-cuda-kernel">Slide 06 · 示例一：向量加法（CPU vs CUDA Kernel）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-06.jpg" alt="Slide 06：向量加法示例——CPU 串行实现与 CUDA Kernel 对比" loading="lazy" /><figcaption>Slide 06：向量加法示例——CPU 串行实现与 CUDA Kernel 对比</figcaption></figure>
+<p>以长度为 <code>n</code> 的向量逐元素相加 $C = A + B$ 为例，对比 CPU 串行代码与 GPU CUDA 核函数代码：</p>
 <pre><code class="hljs language-cpp"><span class="hljs-comment">// CPU 端串行实现</span>
 <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">VecAddCPU</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">float</span>* C, <span class="hljs-type">int</span> n)</span> </span>{
   <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i) {
@@ -132,21 +148,26 @@
   }
 }
 </code></pre>
-<p>其中 <code>__global__</code> 修饰符声明该函数是在 GPU 设备端执行、由 CPU 主机端发起调用的核函数（Kernel）。</p>
-<h4>2. 线程索引到全局偏移的映射（Slide 7）</h4>
-<p>假设每个线程块包含 4 个线程，即 <code>blockDim.x = 4</code>。对于前两个线程块（<code>blockIdx.x = 0</code> 与 <code>blockIdx.x = 1</code>），全局偏移量 $i = \text{blockDim.x} \times \text{blockIdx.x} + \text{threadIdx.x}$ 的映射如下表所示：</p>
+<ul>
+<li>CPU 版本通过显式 <code>for</code> 循环遍历索引 <code>i = 0 .. n-1</code>。</li>
+<li>GPU 版本使用 <code>__global__</code> 声明核函数，将原本的循环迭代空间直接映射为并行线程的全局一维索引 <code>i = blockDim.x * blockIdx.x + threadIdx.x</code>，每个线程只需负责计算单个元素 <code>C[i] = A[i] + B[i]</code>。</li>
+<li>条件判断 <code>if (i &lt; n)</code> 用于在数组长度 <code>n</code> 不是线程块大小整数倍时防止末尾多余线程发生越界访存。</li>
+</ul>
+<h3 id="slide-07-向量加法线程索引到全局偏移的映射">Slide 07 · 向量加法：线程索引到全局偏移的映射</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-07.jpg" alt="Slide 07：向量加法线程块与全局索引映射示意图" loading="lazy" /><figcaption>Slide 07：向量加法线程块与全局索引映射示意图</figcaption></figure>
+<p>本页以具体数值图解 <code>VecAddKernel</code> 中的索引计算。假设每个线程块包含 4 个线程，即 <code>blockDim.x = 4</code>，则前两个线程块（<code>blockIdx.x = 0</code> 和 <code>blockIdx.x = 1</code>）中每个线程对应的 <code>threadIdx.x</code> 与全局偏移量 $i = \text{blockDim.x} \times \text{blockIdx.x} + \text{threadIdx.x}$ 如下表所示：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th style="text-align:left"><code>blockIdx.x</code></th>
-<th style="text-align:center">0</th>
-<th style="text-align:center">0</th>
-<th style="text-align:center">0</th>
-<th style="text-align:center">0</th>
-<th style="text-align:center">1</th>
-<th style="text-align:center">1</th>
-<th style="text-align:center">1</th>
-<th style="text-align:center">1</th>
+<th style="text-align:left"><code>i</code>（全局偏移 / global offset）</th>
+<th style="text-align:center"><strong>0</strong></th>
+<th style="text-align:center"><strong>1</strong></th>
+<th style="text-align:center"><strong>2</strong></th>
+<th style="text-align:center"><strong>3</strong></th>
+<th style="text-align:center"><strong>4</strong></th>
+<th style="text-align:center"><strong>5</strong></th>
+<th style="text-align:center"><strong>6</strong></th>
+<th style="text-align:center"><strong>7</strong></th>
 </tr>
 </thead>
 <tbody>
@@ -162,22 +183,30 @@
 <td style="text-align:center">3</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong><code>i</code>（全局偏移）</strong></td>
-<td style="text-align:center"><strong>0</strong></td>
-<td style="text-align:center"><strong>1</strong></td>
-<td style="text-align:center"><strong>2</strong></td>
-<td style="text-align:center"><strong>3</strong></td>
-<td style="text-align:center"><strong>4</strong></td>
-<td style="text-align:center"><strong>5</strong></td>
-<td style="text-align:center"><strong>6</strong></td>
-<td style="text-align:center"><strong>7</strong></td>
+<td style="text-align:left"><strong><code>blockIdx.x</code></strong></td>
+<td style="text-align:center">0</td>
+<td style="text-align:center">0</td>
+<td style="text-align:center">0</td>
+<td style="text-align:center">0</td>
+<td style="text-align:center">1</td>
+<td style="text-align:center">1</td>
+<td style="text-align:center">1</td>
+<td style="text-align:center">1</td>
 </tr>
 </tbody>
 </table></div>
-<p>边界保护条件 <code>if (i &lt; n)</code> 用于处理向量长度 <code>n</code> 不是 <code>blockDim.x</code> 整数倍时，最后一个线程块中多余线程的越界访存问题。</p>
-<h4>3. 主机端启动与设备内存管理（Slide 8）</h4>
-<p>主机（Host / CPU）端负责在 GPU 显存（Device Memory）上分配缓冲区、拷贝输入数据、计算网格配置并启动 Kernel，最后将结果拷回主机并释放显存：</p>
-<pre><code class="hljs language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">VecAddCUDA</span><span class="hljs-params">(<span class="hljs-type">float</span>* Acpu, <span class="hljs-type">float</span> *Bcpu, <span class="hljs-type">float</span>* Ccpu, <span class="hljs-type">int</span> n)</span> </span>{
+<p>（上表对应图中连续划分：前 4 个元素属于 <code>blockIdx.x = 0</code>，<code>threadIdx.x</code> 从 <code>0</code> 到 <code>3</code>；后 4 个元素属于 <code>blockIdx.x = 1</code>，<code>threadIdx.x</code> 同样从 <code>0</code> 到 <code>3</code>，经公式映射后恰好覆盖连续的全局位置 <code>0..7</code>。）</p>
+<h3 id="slide-08-向量加法主机端调用与设备内存管理">Slide 08 · 向量加法：主机端调用与设备内存管理</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-08.jpg" alt="Slide 08：向量加法主机端启动与设备内存管理" loading="lazy" /><figcaption>Slide 08：向量加法主机端启动与设备内存管理</figcaption></figure>
+<p>本页展示完整的设备端核函数与主机（Host / CPU）端调度代码：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">VecAddKernel</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">float</span>* C, <span class="hljs-type">int</span> n)</span> </span>{
+  <span class="hljs-type">int</span> i = blockDim.x * blockIdx.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (i &lt; n) {
+    C[i] = A[i] + B[i];
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">VecAddCUDA</span><span class="hljs-params">(<span class="hljs-type">float</span>* Acpu, <span class="hljs-type">float</span> *Bcpu, <span class="hljs-type">float</span>* Ccpu, <span class="hljs-type">int</span> n)</span> </span>{
   <span class="hljs-type">float</span> *dA, *dB, *dC;
   <span class="hljs-built_in">cudaMalloc</span>(&amp;dA, n * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>));
   <span class="hljs-built_in">cudaMalloc</span>(&amp;dB, n * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>));
@@ -192,24 +221,25 @@
   <span class="hljs-built_in">cudaMemcpy</span>(Ccpu, dC, n * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>), cudaMemcpyDeviceToHost);
   <span class="hljs-built_in">cudaFree</span>(dA); <span class="hljs-built_in">cudaFree</span>(dB); <span class="hljs-built_in">cudaFree</span>(dC);
 }
-
-<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">VecAddKernel</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">float</span>* C, <span class="hljs-type">int</span> n)</span> </span>{
-  <span class="hljs-type">int</span> i = blockDim.x * blockIdx.x + threadIdx.x;
-  <span class="hljs-keyword">if</span> (i &lt; n) {
-    C[i] = A[i] + B[i];
-  }
-}
 </code></pre>
+<p>主机端流程包括五步：</p>
+<ol>
+<li>调用 <code>cudaMalloc</code> 在 GPU 显存（Device Memory）上分配缓冲区 <code>dA</code>、<code>dB</code>、<code>dC</code>。</li>
+<li>调用 <code>cudaMemcpy(..., cudaMemcpyHostToDevice)</code> 将输入数据从 CPU 内存拷贝到 GPU 显存。</li>
+<li>设定每块线程数 <code>threads_per_block = 512</code>，向上取整计算所需线程块数量 <code>nblocks = (n + threads_per_block - 1) / threads_per_block</code>，并通过执行配置语法 <code>&lt;&lt;&lt;nblocks, threads_per_block&gt;&gt;&gt;</code> 启动核函数（注：原幻灯片中启动参数笔误写为 <code>thread_per_block</code>，此处已修正为与变量名一致的 <code>threads_per_block</code>）。</li>
+<li>调用 <code>cudaMemcpy(..., cudaMemcpyDeviceToHost)</code> 将结果 <code>dC</code> 拷回主机内存 <code>Ccpu</code>。</li>
+<li>调用 <code>cudaFree</code> 释放设备显存。</li>
+</ol>
 <blockquote>
-<p><strong>工程实践提示（Slide 8 注释）</strong>：上述代码仅用于演示主机端核函数启动（<code>&lt;&lt;&lt;nblocks, threads_per_block&gt;&gt;&gt;</code>）及设备内存分配/拷贝流程（注：原幻灯片中启动参数笔误写为 <code>thread_per_block</code>，此处已修正为与变量声明一致的 <code>threads_per_block</code>）。<strong>与本示例不同，真实深度学习应用通常会尽可能长时间将数据驻留在 GPU 显存中</strong>，避免频繁的 Host-Device 往返拷贝开销。</p>
+<p><strong>工程实践提示（幻灯片底部说明）</strong>：本例仅用于演示主机端核函数启动与设备内存分配流程。<strong>与本示例不同，真实深度学习应用通常会尽可能长时间将数据驻留在 GPU 显存中（keep data in gpu memory as long as possible）</strong>，避免频繁经由 PCIe 总线执行昂贵的 Host-Device 往返拷贝。</p>
 </blockquote>
-<hr>
-<h3 id="其他-gpu-编程模型对照slide-9">其他 GPU 编程模型对照（Slide 9）</h3>
-<p>向量加法内核在 <strong>OpenCL</strong>（常用于 ARM GPU 等异构平台）与 <strong>Metal</strong>（Apple 设备 GPU 框架）中的写法与 CUDA 高度一致：</p>
-<pre><code class="hljs language-c"><span class="hljs-comment">// OpenCL (常用于 ARM GPU)</span>
+<h3 id="slide-09-其他-gpu-编程模型对照opencl-与-metal">Slide 09 · 其他 GPU 编程模型对照（OpenCL 与 Metal）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-09.jpg" alt="Slide 09：OpenCL 与 Metal 中的向量加法核函数对照" loading="lazy" /><figcaption>Slide 09：OpenCL 与 Metal 中的向量加法核函数对照</figcaption></figure>
+<p>为了印证 Slide 05 中“其他 GPU 编程模型存在直接概念映射”的观点，本页展示了同一向量加法内核在 <strong>OpenCL</strong>（常用于 ARM GPU 等平台）与 <strong>Metal</strong>（Apple 设备 GPU 框架）中的实现：</p>
+<pre><code class="hljs language-c"><span class="hljs-comment">// OpenCL (常用于 ARM GPU；原幻灯片 get_global_id(0) 行末漏写分号)</span>
 __kernel <span class="hljs-type">void</span> <span class="hljs-title function_">VecAdd</span><span class="hljs-params">(__global <span class="hljs-type">float</span> *a,
-                     __global <span class="hljs-type">float</span> *b,
-                     __global <span class="hljs-type">float</span> *c,
+                     __global <span class="hljs-type">float</span>* b,
+                     __global <span class="hljs-type">float</span>* c,
                      <span class="hljs-type">int</span> n)</span> {
   <span class="hljs-type">int</span> gid = get_global_id(<span class="hljs-number">0</span>);
   <span class="hljs-keyword">if</span> (gid &lt; n) {
@@ -217,10 +247,10 @@ __kernel <span class="hljs-type">void</span> <span class="hljs-title function_">
   }
 }
 </code></pre>
-<pre><code class="hljs language-cpp"><span class="hljs-comment">// Metal (Apple 设备，原幻灯片示例)</span>
+<pre><code class="hljs language-cpp"><span class="hljs-comment">// Metal (Apple 设备；原幻灯片示例中 c 的缓冲区编号笔误重复写为 [[buffer(1)]]，且 gid 参数后漏写逗号)</span>
 <span class="hljs-function">kernel <span class="hljs-type">void</span> <span class="hljs-title">VecAdd</span><span class="hljs-params">(<span class="hljs-type">float</span>* a [[buffer(<span class="hljs-number">0</span>)]],
                    <span class="hljs-type">float</span>* b [[buffer(<span class="hljs-number">1</span>)]],
-                   <span class="hljs-type">float</span>* c [[buffer(<span class="hljs-number">1</span>)]],   <span class="hljs-comment">// 注：原幻灯片笔误，实际应为 [[buffer(2)]] 且带 device 修饰</span>
+                   <span class="hljs-type">float</span>* c [[buffer(<span class="hljs-number">1</span>)]],
                    uint gid [[thread_position_in_grid]],
                    <span class="hljs-type">int</span> n)</span> </span>{
   <span class="hljs-keyword">if</span> (gid &lt; n) {
@@ -228,40 +258,18 @@ __kernel <span class="hljs-type">void</span> <span class="hljs-title function_">
   }
 }
 </code></pre>
-<p>可见三者在编程范式上完全同构：均通过内建函数或属性获取全局线程 ID（<code>blockDim.x * blockIdx.x + threadIdx.x</code> / <code>get_global_id(0)</code> / <code>[[thread_position_in_grid]]</code>），再对设备缓冲区执行边界检查与并行计算。</p>
-<hr>
-<h3 id="gpu-存储层级结构slide-10">GPU 存储层级结构（Slide 10）</h3>
-<p>GPU 的三级可编程存储层级与 SIMT 线程层级严格对应：</p>
-<pre><code class="hljs language-text">┌─────────────────────────────────────────────────────────────────────────┐
-│                             Grid（全局网格）                              │
-│  ┌───────────────────────────────────────────────────────────────────┐  │
-│  │                    Global Memory（全局显存，全网格共享）              │  │
-│  └───────────────────────────────────────────────────────────────────┘  │
-│          ▲                                           ▲                  │
-│          │                                           │                  │
-│  ┌───────┴───────────────────────┐           ┌───────┴───────────────┐  │
-│  │        block0（线程块 0）       │    ...    │     block3（线程块 3）  │  │
-│  │  ┌─────────────────────────┐  │           │  ┌─────────────────┐  │  │
-│  │  │  Shared Memory（共享内存） │  │           │  │  Shared Memory  │  │  │
-│  │  └─────────────────────────┘  │           │  └─────────────────┘  │  │
-│  │     ▲            ▲            │           │          ▲            │  │
-│  │  ┌──┴────┐   ┌───┴───┐        │           │      ┌───┴───┐        │  │
-│  │  │thread0│   │thread1│  ...   │           │      │thread8│  ...   │  │
-│  │  │  Regs │   │  Regs │        │           │      │  Regs │        │  │
-│  │  └───────┘   └───────┘        │           │      └───────┘        │  │
-│  └───────────────────────────────┘           └───────────────────────┘  │
-└─────────────────────────────────────────────────────────────────────────┘
-</code></pre>
+<p>可以看到，无论是 CUDA 的 <code>blockDim.x * blockIdx.x + threadIdx.x</code>、OpenCL 的 <code>get_global_id(0)</code>，还是 Metal 的 <code>[[thread_position_in_grid]]</code>，核心编程范式完全同构：均通过全局线程标识定位输出元素，在边界检查后执行并行运算。</p>
+<h3 id="slide-10-gpu-存储层级结构">Slide 10 · GPU 存储层级结构</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-10.jpg" alt="Slide 10：GPU 存储层级结构与 SIMT 线程层级的对应关系" loading="lazy" /><figcaption>Slide 10：GPU 存储层级结构与 SIMT 线程层级的对应关系</figcaption></figure>
+<p>GPU 的三级可编程存储层级与 SIMT 三层线程组织严格对应：</p>
 <ul>
-<li><strong>Global Memory（全局显存）</strong>：容量最大、延迟最高，对整个 Grid 中的所有线程块及所有线程可见。</li>
-<li><strong>Shared Memory（共享内存）</strong>：位于芯片内部（On-Chip），延迟极低、带宽极高，作用域限定在单个 <strong>Thread Block</strong> 内部，供块内线程共享数据与协作复用。</li>
-<li><strong>Registers（寄存器）</strong>：延迟最低、带宽最高，属于每个 <strong>Thread</strong> 私有（Private）。</li>
+<li><strong>全局内存（Global memory）</strong>：位于芯片外（DRAM/HBM），容量最大、延迟最高，对整个 Grid 中的所有线程块（如 <code>block0</code> 至 <code>block3</code>）及其中所有线程全局可见。</li>
+<li><strong>共享内存（Shared memory）</strong>：位于芯片内部（On-Chip），延迟极低、带宽极高，作用域限定在单个<strong>线程块（Thread Block）</strong>内部（例如 <code>block0</code> 拥有独立的 Shared memory，对 <code>block3</code> 不可见），供同一线程块内的线程（<code>thread0</code>, <code>thread1</code>, ..., <code>thread8</code>）共享数据与协作复用。</li>
+<li><strong>寄存器（Registers）</strong>：速度最快、延迟最低，属于每个<strong>线程（Thread）</strong>私有（如 <code>thread0</code> 和 <code>thread1</code> 各自拥有独立的 Registers）。</li>
 </ul>
-<hr>
-<h3 id="示例二滑动窗口求和window-sumslides-1113">示例二：滑动窗口求和（Window Sum，Slides 11–13）</h3>
-<p>任务定义：给定一维输入数组 <code>A</code>，计算半径为 <code>RADIUS = 2</code>（即窗口宽度为 $2 \times \text{RADIUS} + 1 = 5$）的滑动窗口元素和，写入输出数组 <code>B</code>（长度 <code>n</code>）。</p>
-<h4>1. 朴素实现：直接从全局内存读取（Slide 11）</h4>
-<p>每个线程负责计算一个输出元素 <code>B[out_idx]</code>，在窗口内循环直接读取全局数组 <code>A</code>：</p>
+<h3 id="slide-11-示例二滑动窗口求和朴素全局内存实现">Slide 11 · 示例二：滑动窗口求和（朴素全局内存实现）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-11.jpg" alt="Slide 11：滑动窗口求和示例——直接从全局内存读取的朴素实现" loading="lazy" /><figcaption>Slide 11：滑动窗口求和示例——直接从全局内存读取的朴素实现</figcaption></figure>
+<p>任务定义：给定一维输入数组 <code>A</code>，计算半径为 <code>RADIUS = 2</code>（即窗口总长度为 $2 \times \text{RADIUS} + 1 = 5$）的滑动窗口元素和（Compute the sums over a sliding window of radius=2），并将结果写入输出数组 <code>B</code>。图中展示了绿色标识的 5 个连续输入元素求和得到橙色标识的 1 个输出元素。</p>
 <pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">define</span> RADIUS 2</span>
 
 <span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">WindowSumSimpleKernel</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">int</span> n)</span> </span>{
@@ -275,24 +283,25 @@ __kernel <span class="hljs-type">void</span> <span class="hljs-title function_">
   }
 }
 </code></pre>
-<p>在朴素实现中，每个输入元素会被相邻的 5 个线程分别从高延迟的 Global Memory 重复读取 5 次，造成了严重的带宽浪费。</p>
-<h4>2. 共享内存优化：线程块协作抓取（Slide 12）</h4>
-<p>假设使用大小为 4（一般记为 <code>THREADS_PER_BLOCK</code>）的线程块，将当前线程块所需覆盖的全部输入数据——包括主体段 <code>THREADS_PER_BLOCK</code> 个元素以及右侧晕环区（Halo）的 <code>2 * RADIUS</code> 个元素——<strong>由块内线程协作一次性加载到共享内存 <code>temp</code> 中</strong>，同步后再在共享内存内完成滑窗求和：</p>
+<p>在朴素实现中，每个线程独立计算一个输出元素 <code>B[out_idx]</code>，并在内层循环中直接向全局内存 <code>A</code> 发起 5 次读取。由于相邻输出窗口高度重叠，每个输入元素会被 5 个相邻线程重复从高延迟的 Global Memory 读取 5 次，造成显存带宽浪费。</p>
+<h3 id="slide-12-示例二基于共享内存的滑动窗口求和">Slide 12 · 示例二：基于共享内存的滑动窗口求和</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-12.jpg" alt="Slide 12：使用共享内存协作抓取实现滑动窗口求和" loading="lazy" /><figcaption>Slide 12：使用共享内存协作抓取实现滑动窗口求和</figcaption></figure>
+<p>为了消除对全局内存的重复读取，假定使用大小为 4 的线程块（<code>THREADS_PER_BLOCK = 4</code>），让线程块内的线程<strong>协作将本块所需的全部输入数据一次性加载到共享内存中（Use thread block of size 4 to cooperatively fetch the data to shared memory）</strong>。如示意图所示，4 个输出元素（黄色）共依赖 $4 + 2 \times 2 = 8$ 个连续输入元素（绿色）。</p>
 <pre><code class="hljs language-cpp"><span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">WindowSumSharedKernel</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">int</span> n)</span> </span>{
   __shared__ <span class="hljs-type">float</span> temp[THREADS_PER_BLOCK + <span class="hljs-number">2</span> * RADIUS];
   <span class="hljs-type">int</span> base = blockDim.x * blockIdx.x;
   <span class="hljs-type">int</span> out_idx = base + threadIdx.x;
 
-  <span class="hljs-comment">// 第一步：块内所有线程协作搬运主体部分数据到共享内存</span>
+  <span class="hljs-comment">// 第一步：块内全部线程协作加载主体区域的 THREADS_PER_BLOCK 个元素</span>
   <span class="hljs-keyword">if</span> (base + threadIdx.x &lt; n) {
     temp[threadIdx.x] = A[base + threadIdx.x];
   }
-  <span class="hljs-comment">// 第二步：前 2 * RADIUS 个线程额外搬运末尾晕环（Halo）数据</span>
+  <span class="hljs-comment">// 第二步：前 2 * RADIUS 个线程额外加载末尾晕环（Halo）区域的 2 * RADIUS 个元素</span>
   <span class="hljs-keyword">if</span> (threadIdx.x &lt; <span class="hljs-number">2</span> * RADIUS &amp;&amp; base + THREADS_PER_BLOCK + threadIdx.x &lt; n) {
     temp[threadIdx.x + THREADS_PER_BLOCK] = A[base + THREADS_PER_BLOCK + threadIdx.x];
   }
 
-  <span class="hljs-comment">// 块内栅栏同步：确保所有线程完成共享内存写入后，才开始读取计算</span>
+  <span class="hljs-comment">// 块内栅栏同步：保证所有线程均已完成对共享内存 temp 的写入</span>
   __syncthreads();
 
   <span class="hljs-keyword">if</span> (out_idx &lt; n) {
@@ -304,30 +313,32 @@ __kernel <span class="hljs-type">void</span> <span class="hljs-title function_">
   }
 }
 </code></pre>
-<blockquote>
-<p><strong>边界提示</strong>：原幻灯片在加载 Halo 元素时以 <code>&lt; n</code> 作为上界演示（若 <code>A</code> 的有效长度为 <code>n + 2 * RADIUS</code>，严格实现中应使用 <code>&lt; n + 2 * RADIUS</code> 以确保最后一个 Block 末尾的 <code>2 * RADIUS</code> 个晕环元素被完整载入）。</p>
-</blockquote>
-<h4>3. 第一部分核心要点总结（Slide 13）</h4>
+<p>关键设计点解析：</p>
 <ul>
-<li>通过启动线程网格（Grid）与线程块（Block）将计算大规模并行化。</li>
-<li>利用同一线程块内线程<strong>协作抓取（Cooperatively Fetch）</strong>共享数据到 <strong>Shared Memory</strong>，显著提升数据复用率并降低全局显存访问压力。</li>
+<li><strong><code>__shared__</code> 数组声明</strong>：在共享内存中分配长度为 <code>THREADS_PER_BLOCK + 2 * RADIUS</code> 的缓冲区 <code>temp</code>。</li>
+<li><strong>协作加载（Cooperative Fetching）</strong>：每个线程先搬运与自己索引对应的主体元素；由于所需窗口还要向右多延伸 <code>2 * RADIUS</code> 个元素，因此再由前 <code>2 * RADIUS</code> 个线程顺带将右侧晕环（Halo）元素搬入 <code>temp</code> 的末尾。（注：原幻灯片在加载 Halo 时以 <code>&lt; n</code> 作为边界演示；若输入数组 <code>A</code> 的有效长度为 <code>n + 2 * RADIUS</code>，工程实现中应以 <code>&lt; n + 2 * RADIUS</code> 作为上界以完整覆盖最后一个线程块的右侧晕环）。</li>
+<li><strong><code>__syncthreads()</code> 栅栏同步</strong>：强制块内所有线程在此处汇合等待，确保全部写入 <code>temp</code> 的操作彻底完成后，任何线程才能开始从 <code>temp</code> 读取并计算滑窗求和，从而避免数据竞争（Data Race）。</li>
 </ul>
+<h3 id="slide-13-第一部分核心要点总结">Slide 13 · 第一部分核心要点总结</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-13.jpg" alt="Slide 13：第一部分核心要点总结" loading="lazy" /><figcaption>Slide 13：第一部分核心要点总结</figcaption></figure>
+<p>第一部分的两个高层次核心要点（High level takeaways）：</p>
+<ol>
+<li><strong>启动线程网格与线程块（Launch thread grid and blocks）</strong>：通过二维/一维线程组织映射大规模并行任务。</li>
+<li><strong>向共享内存协作抓取公共数据以提升复用（Cooperatively fetch common to shared memory to increase reuse）</strong>：利用块内共享内存与 <code>__syncthreads()</code> 同步，将全局内存的重复访问转化为高速片上存储复用。</li>
+</ol>
 <hr>
 <h2 id="第二部分案例研究gpu-矩阵乘法slides-1420">第二部分：案例研究——GPU 矩阵乘法（Slides 14–20）</h2>
-<p>本部分以深度学习最核心的计算原语——矩阵乘法为例，逐步叠加寄存器分块与共享内存分块优化。为便于连续内存访问，本讲统一考虑计算如下形式的方阵乘法（维度均为 $N \times N$）：</p>
+<h3 id="slide-14-第二部分大纲gpu-矩阵乘法案例研究">Slide 14 · 第二部分大纲：GPU 矩阵乘法案例研究</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-14.jpg" alt="Slide 14：进入第二部分——GPU 矩阵乘法案例研究" loading="lazy" /><figcaption>Slide 14：进入第二部分——GPU 矩阵乘法案例研究</figcaption></figure>
+<p>在回顾完通用 GPU 加速技术后，本讲进入第二部分：<strong>案例研究——GPU 矩阵乘法（Case study: matrix multiplication on GPU）</strong>，将寄存器分块与共享内存分块系统性地应用到深度学习最核心的算子中。</p>
+<h3 id="slide-15-线程级优化寄存器分块register-tiling">Slide 15 · 线程级优化：寄存器分块（Register Tiling）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-15.jpg" alt="Slide 15：线程级优化——寄存器分块" loading="lazy" /><figcaption>Slide 15：线程级优化——寄存器分块</figcaption></figure>
+<p>为使对矩阵 $A$ 和 $B$ 的切片读取均沿连续内存维度进行，本例统一计算如下形式的 $N \times N$ 方阵乘法：</p>
 <p>\[
 C = \operatorname{dot}(A^T, B), \quad \text{即 } C[i, j] = \sum_{k=0}^{N-1} A[k, i] \cdot B[k, j]
 \]</p>
-<hr>
-<h3 id="线程级优化寄存器分块register-tilingslide-15">线程级优化：寄存器分块（Register Tiling，Slide 15）</h3>
-<p>如果每个线程只计算输出矩阵 $C$ 中的 1 个标量元素，每做一次乘加（2 FLOPs）就需要读取 2 个操作数，数据复用极低。采用 <strong>线程级寄存器分块（Register Tiling，又称线程粗化 / Thread Coarsening）</strong>，令每个线程负责计算 $C$ 中一个 $V \times V$ 的局部子块：</p>
-<ul>
-<li>在寄存器中声明累加子块 <code>float c[V][V] = {0}</code> 以及长度为 $V$ 的操作数向量 <code>float a[V], b[V]</code>。</li>
-<li>对归约维度 $k \in [0, N)$ 迭代：每次分别从 $A$ 的第 $k$ 行和 $B$ 的第 $k$ 行各加载连续的 $V$ 个元素到寄存器 <code>a[:]</code>、<code>b[:]</code>，随后通过 $V \times V$ 的<strong>外积（Outer Product）</strong>更新 <code>c[y][x]</code>。</li>
-<li>循环结束后，将寄存器中的 $V \times V$ 结果写回全局内存 <code>C</code>。</li>
-</ul>
+<p>如果每个线程只计算 $C$ 中的 1 个标量元素，那么每做 1 次乘加就需要读取 2 个操作数，寄存器层面的数据复用率为 1。采用<strong>线程级寄存器分块（Thread-level: register tiling，又称线程粗化）</strong>，让每个线程负责计算输出矩阵 $C$ 中一个 $V \times V$ 的子块（如右侧图示：<code>A.T</code> 中高度为 $V$ 的灰条向右沿归约轴移动，<code>B</code> 中宽度为 $V$ 的灰条向下沿归约轴移动，两者做外积累加到 <code>C</code> 的 $V \times V$ 灰色方阵中）：</p>
 <pre><code class="hljs language-cpp"><span class="hljs-comment">// Compute C = dot(A.T, B)</span>
-<span class="hljs-comment">// A, B, C 尺寸均为 N x N；每个线程计算 C 的一个 V x V 子块</span>
 <span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">mm</span><span class="hljs-params">(<span class="hljs-type">float</span> A[N][N], <span class="hljs-type">float</span> B[N][N], <span class="hljs-type">float</span> C[N][N])</span> </span>{
   <span class="hljs-type">int</span> ybase = blockIdx.y * blockDim.y + threadIdx.y;
   <span class="hljs-type">int</span> xbase = blockIdx.x * blockDim.x + threadIdx.x;
@@ -335,29 +346,30 @@ C = \operatorname{dot}(A^T, B), \quad \text{即 } C[i, j] = \sum_{k=0}^{N-1} A[k
   <span class="hljs-type">float</span> c[V][V] = {<span class="hljs-number">0</span>};
   <span class="hljs-type">float</span> a[V], b[V];
   <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; N; ++k) {
-    a[:] = A[k, ybase * V : ybase * V + V];
-    b[:] = B[k, xbase * V : xbase * V + V];
+    a[:] = A[k, ybase*V : ybase*V + V];
+    b[:] = B[k, xbase*V : xbase*V + V];
     <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; V; ++y) {
       <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> x = <span class="hljs-number">0</span>; x &lt; V; ++x) {
         c[y][x] += a[y] * b[x];
       }
     }
   }
-  C[ybase * V : ybase * V + V, xbase * V : xbase * V + V] = c[:];
+  C[ybase * V : ybase*V + V, xbase*V : xbase*V + V] = c[:];
 }
 </code></pre>
-<p>每读取 $2V$ 个元素，线程即可在寄存器内完成 $V^2$ 次乘加运算，寄存器层面的访存复用倍数达到 $V$。</p>
-<hr>
-<h3 id="线程块级优化共享内存分块shared-memory-tilingslide-16">线程块级优化：共享内存分块（Shared Memory Tiling，Slide 16）</h3>
-<p>仅靠寄存器分块时，同一个线程块内同行/同列的线程仍会重复从 Global Memory 读取相同的 $A$ 和 $B$ 数据。进一步引入 <strong>块级共享内存分块（Shared Memory Tiling）</strong>：</p>
 <ul>
-<li>每个线程块负责计算 $C$ 的一个 $L \times L$ 子块，块内线程按二维网格排列，每个线程仍计算 $V \times V$ 子块（因此每个线程块沿 $y$ 和 $x$ 维度各有 $L/V$ 个线程）。</li>
-<li>沿归约维度 $K$ 以步长 $S$ 进行外层分块（<code>ko = 0, S, 2S, ...</code>）。</li>
-<li>在共享内存中开辟两个缓存块 <code>__shared__ float sA[S][L], sB[S][L]</code>。</li>
-<li>在每次外层迭代中，线程块协作将 $A[k_o : k_o + S,\; \text{yblock}\cdot L : \text{yblock}\cdot L + L]$ 与 $B[k_o : k_o + S,\; \text{xblock}\cdot L : \text{xblock}\cdot L + L]$ 加载到 <code>sA</code> 和 <code>sB</code>；随后内层循环遍历 <code>ki = 0 .. S-1</code>，直接从高速共享内存中读取向量 <code>a[:]</code>、<code>b[:]</code> 到寄存器完成外积累加。</li>
+<li>在每个线程的私有寄存器中分配累加数组 <code>c[V][V]</code> 和向量片段 <code>a[V]</code>、<code>b[V]</code>。</li>
+<li>在归约维度 <code>k</code> 的每一步中，从第 <code>k</code> 行分别加载长度为 $V$ 的连续片段到 <code>a[:]</code> 与 <code>b[:]</code>，随后通过二重循环计算外积并累加到 <code>c[y][x]</code>。</li>
+<li>每读取 $2V$ 个元素即可完成 $V^2$ 次乘加运算，算术强度与数据复用倍数提升了 $V$ 倍。</li>
 </ul>
-<pre><code class="hljs language-cpp"><span class="hljs-comment">// 每个线程块计算 C 的 L x L 子块；块内每个线程计算 V x V 子块</span>
-<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">mm</span><span class="hljs-params">(<span class="hljs-type">float</span> A[N][N], <span class="hljs-type">float</span> B[N][N], <span class="hljs-type">float</span> C[N][N])</span> </span>{
+<h3 id="slide-16-线程块级优化共享内存分块shared-memory-tiling">Slide 16 · 线程块级优化：共享内存分块（Shared Memory Tiling）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-16.jpg" alt="Slide 16：线程块级优化——共享内存分块" loading="lazy" /><figcaption>Slide 16：线程块级优化——共享内存分块</figcaption></figure>
+<p>仅使用寄存器分块时，同一线程块内的不同线程仍然会从高延迟的 Global Memory 重复读取相同的行/列数据。进一步引入<strong>块级共享内存分块（Block-level: shared memory tiling）</strong>，构建“Global Memory $\to$ Shared Memory $\to$ Registers”的两级分块体系：</p>
+<ul>
+<li><strong>分块几何结构（右侧图示）</strong>：每个线程块负责计算输出矩阵 $C$ 的一个 $L \times L$ 子块；块内包含 $(L/V) \times (L/V)$ 个线程，其中每个线程仍然计算一个 $V \times V$ 的小方阵（图中标注 <code>Each thread compute VxV</code>）。</li>
+<li><strong>沿归约维度分块</strong>：外层循环以步长 $S$ 沿归约维 <code>ko</code> 切分，每次在共享内存中缓存 <code>sA[S][L]</code>（对应 <code>A.T</code> 的 $L \times S$ 子块）与 <code>sB[S][L]</code>（对应 <code>B</code> 的 $S \times L$ 子块）。</li>
+</ul>
+<pre><code class="hljs language-cpp"><span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">mm</span><span class="hljs-params">(<span class="hljs-type">float</span> A[N][N], <span class="hljs-type">float</span> B[N][N], <span class="hljs-type">float</span> C[N][N])</span> </span>{
   __shared__ <span class="hljs-type">float</span> sA[S][L], sB[S][L];
   <span class="hljs-type">float</span> c[V][V] = {<span class="hljs-number">0</span>};
   <span class="hljs-type">float</span> a[V], b[V];
@@ -366,10 +378,10 @@ C = \operatorname{dot}(A^T, B), \quad \text{即 } C[i, j] = \sum_{k=0}^{N-1} A[k
 
   <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> ko = <span class="hljs-number">0</span>; ko &lt; N; ko += S) {
     __syncthreads();
-    <span class="hljs-comment">// 需要通过块内线程协作抓取（cooperative fetching）具体实现</span>
+    <span class="hljs-comment">// needs to be implemented by thread cooperative fetching</span>
     <span class="hljs-comment">// （注：原幻灯片伪代码以 k 简记外层分块起点 ko）</span>
-    sA[:, :] = A[ko : ko + S, yblock * L : yblock * L + L];
-    sB[:, :] = B[ko : ko + S, xblock * L : xblock * L + L];
+    sA[:, :] = A[k : k + S, yblock * L : yblock * L + L];
+    sB[:, :] = B[k : k + S, xblock * L : xblock * L + L];
     __syncthreads();
 
     <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> ki = <span class="hljs-number">0</span>; ki &lt; S; ++ki) {
@@ -385,56 +397,81 @@ C = \operatorname{dot}(A^T, B), \quad \text{即 } C[i, j] = \sum_{k=0}^{N-1} A[k
 
   <span class="hljs-type">int</span> ybase = blockIdx.y * blockDim.y + threadIdx.y;
   <span class="hljs-type">int</span> xbase = blockIdx.x * blockDim.x + threadIdx.x;
-  C[ybase * V : ybase * V + V, xbase * V : xbase * V + V] = c[:];
+  C[ybase * V : ybase*V + V, xbase*V : xbase*V + V] = c[:];
 }
 </code></pre>
-<p>注意循环中出现了<strong>两次 <code>__syncthreads()</code></strong>：</p>
+<p>需要注意循环体中<strong>两次 <code>__syncthreads()</code></strong> 的不同语义：</p>
 <ol>
-<li>协作写入 <code>sA</code>/<code>sB</code> <strong>之前</strong>的同步：确保所有线程已经用完上一轮 <code>ko</code> 迭代的数据，防止快线程覆盖慢线程尚未读完的共享内存。</li>
-<li>协作写入 <code>sA</code>/<code>sB</code> <strong>之后</strong>的同步：确保本轮 <code>sA</code>/<code>sB</code> 的所有元素都已写入完成，再允许各线程进入 <code>ki</code> 内层循环读取计算。</li>
+<li><strong>写入共享内存之前的 <code>__syncthreads()</code></strong>：防止执行较快的线程在下一轮 <code>ko</code> 迭代中提前覆写 <code>sA</code>/<code>sB</code>，破坏较慢线程在上一轮尚未读取完毕的共享内存数据。</li>
+<li><strong>写入共享内存之后的 <code>__syncthreads()</code></strong>：确保线程块内所有线程都已完成对本轮 <code>sA</code>/<code>sB</code> 瓦片的协作加载，再统一进入内层 <code>ki</code> 循环进行读取与外积累加。</li>
 </ol>
-<hr>
-<h3 id="访存复用定量分析slide-17">访存复用定量分析（Slide 17）</h3>
-<p>对上述两级分块（Shared Memory 分块边长 $L$ + Register 分块边长 $V$）的 GPU 矩阵乘法内核进行总数据搬运量（以浮点元素个数计）统计，可得两个核心结论：</p>
+<h3 id="slide-17-访存复用定量分析">Slide 17 · 访存复用定量分析</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-17.jpg" alt="Slide 17：共享内存分块与寄存器分块的访存复用定量分析" loading="lazy" /><figcaption>Slide 17：共享内存分块与寄存器分块的访存复用定量分析</figcaption></figure>
+<p>针对 Slide 16 中的两级分块矩阵乘法内核（共享内存分块边长 $L$、归约步长 $S$、寄存器分块边长 $V$），统计整个核函数执行期间各级存储之间的数据搬运总量（以浮点元素个数计），幻灯片右栏给出两个核心定量结论：</p>
+<ul>
+<li><code>global-&gt;shared copy: 2 * N^3 / L</code></li>
+<li><code>shared-&gt;register: 2 * N^3 / V</code></li>
+</ul>
+<p>详细推导如下：</p>
 <p>\[
 \text{Global Memory} \longrightarrow \text{Shared Memory 拷贝总量} = \frac{2N^3}{L}
 \]</p>
 <p>\[
 \text{Shared Memory} \longrightarrow \text{Register 读取总量} = \frac{2N^3}{V}
 \]</p>
-<ul>
-<li><strong>Global $\to$ Shared</strong>：共有 $(N/L) \times (N/L)$ 个线程块；每个线程块在 $N/S$ 次外层迭代中，每次加载 <code>sA[S][L]</code> 和 <code>sB[S][L]</code> 共 $2SL$ 个元素，总搬运量为 $(N/L)^2 \cdot (N/S) \cdot 2SL = 2N^3 / L$。相较朴素实现的 $2N^3$，全局显存流量压缩了 <strong>$L$ 倍</strong>。</li>
-<li><strong>Shared $\to$ Register</strong>：共有 $(N/V) \times (N/V)$ 个线程；每个线程在 $N$ 步归约中每步读取 <code>a[V]</code> 和 <code>b[V]</code> 共 $2V$ 个元素，总读取量为 $(N/V)^2 \cdot N \cdot 2V = 2N^3 / V$。相较单标量线程实现，共享内存读取流量压缩了 <strong>$V$ 倍</strong>。</li>
-</ul>
-<hr>
-<h3 id="协作抓取的代码展开expand-cooperative-fetchingslide-18">协作抓取的代码展开（Expand Cooperative Fetching，Slide 18）</h3>
-<p>前述伪代码中的切片赋值 <code>sA[:, :] = A[ko : ko + S, yblock * L : yblock * L + L]</code> 需要展开为由块内所有线程共同分担的显式 CUDA 代码。</p>
-<figure class="book-figure"><img src="../assets/images/lec12_s18.png" alt="Lecture 12 Slide 18：将共享内存分块赋值伪代码展开为线程协作抓取循环。先计算线程块内的总线程数 nthreads 和一维线性线程编号 tid，再通过跨步循环将 S×L 个二维坐标均匀分配给块内所有线程执行搬运。" loading="lazy" /><figcaption>Lecture 12 Slide 18：将共享内存分块赋值伪代码展开为线程协作抓取循环。先计算线程块内的总线程数 nthreads 和一维线性线程编号 tid，再通过跨步循环将 S×L 个二维坐标均匀分配给块内所有线程执行搬运。</figcaption></figure>
-<p>具体展开方式如下：先计算线程块内的总线程数 <code>nthreads</code> 以及当前线程在块内的线性编号 <code>tid</code>，然后通过循环以步长 <code>nthreads</code> 遍历整个 $S \times L$ 瓦片（Tile），并将一维偏移量重新映射回二维坐标 <code>(y, x)</code>：</p>
-<pre><code class="hljs language-cpp"><span class="hljs-comment">// 伪代码目标：</span>
-<span class="hljs-comment">// sA[:, :] = A[k : k + S, yblock * L : yblock * L + L];</span>
-
-<span class="hljs-comment">// 展开为显式线程协作抓取代码：</span>
-<span class="hljs-type">int</span> nthreads = blockDim.y * blockDim.x;
+<ol>
+<li><strong>Global $\to$ Shared 搬运量推导</strong>：全矩阵 $C$ 共划分为 $(N/L) \times (N/L)$ 个线程块；每个线程块需要迭代 $N/S$ 轮 <code>ko</code> 循环，每轮加载 <code>sA[S][L]</code> 和 <code>sB[S][L]</code> 共 $2SL$ 个元素。因此总拷贝量为：</li>
+</ol>
+<p>\[
+\left(\frac{N}{L}\right)^2 \cdot \left(\frac{N}{S}\right) \cdot 2SL = \frac{2N^3}{L}
+\]</p>
+<p>相较无复用朴素版本的 $2N^3$ 次全局访存，全局显存流量压缩了 <strong>$L$ 倍</strong>（且与 $S$ 无关，不过 $S$ 的选取仍受限于片上共享内存容量与软件流水线需求）。</p>
+<ol start="2">
+<li><strong>Shared $\to$ Register 读取量推导</strong>：全网格共有 $(N/V) \times (N/V)$ 个线程；每个线程在总共 $N$ 步归约（$N/S$ 轮外层循环 $\times$ 每轮 $S$ 步内层循环）中，每步从共享内存读取 <code>a[V]</code> 和 <code>b[V]</code> 共 $2V$ 个元素。因此总读取量为：</li>
+</ol>
+<p>\[
+\left(\frac{N}{V}\right)^2 \cdot N \cdot 2V = \frac{2N^3}{V}
+\]</p>
+<p>相较每线程只算一个标量的实现，共享内存读取流量压缩了 <strong>$V$ 倍</strong>。</p>
+<h3 id="slide-18-协作抓取的代码展开expand-cooperative-fetching">Slide 18 · 协作抓取的代码展开（Expand Cooperative Fetching）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-18.jpg" alt="Slide 18：将共享内存切片赋值伪代码展开为线程协作抓取循环" loading="lazy" /><figcaption>Slide 18：将共享内存切片赋值伪代码展开为线程协作抓取循环</figcaption></figure>
+<p>在 Slide 16 和 Slide 17 的核函数中，切片赋值伪代码：</p>
+<pre><code class="hljs language-cpp">sA[:, :] = A[k : k + S, yblock * L : yblock * L + L];
+</code></pre>
+<p>在实际 CUDA C++ 代码中需要展开为由块内所有线程共同分担的显式协作加载循环。具体展开方式如下：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-type">int</span> nthreads = blockDim.y * blockDim.x;
 <span class="hljs-type">int</span> tid = threadIdx.y * blockDim.x + threadIdx.x;
-<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; L * S / nthreads; ++j) {
+
+<span class="hljs-keyword">for</span>(<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; L * S / nthreads; ++j) {
   <span class="hljs-type">int</span> y = (j * nthreads + tid) / L;
   <span class="hljs-type">int</span> x = (j * nthreads + tid) % L;
-  sA[y][x] = A[k + y][yblock * L + x];  <span class="hljs-comment">// 原幻灯片写作 s[y, x] = A[k + y, yblock * L + x]</span>
+  s[y, x] = A[k + y, yblock * L + x];  <span class="hljs-comment">// 实际对应 sA[y][x] = A[k + y][yblock * L + x]</span>
 }
 </code></pre>
-<p>对于 <code>sB</code> 同理，只需将 <code>yblock</code> 替换为 <code>xblock</code>、源数组替换为 <code>B</code> 即可。当相邻线性线程编号 <code>tid</code> 映射到相邻列索引 <code>x</code> 时，同一线程束（Warp）内的线程将访问全局内存中地址连续的元素，从而天然满足高效连续读取。</p>
-<hr>
-<h3 id="更多-gpu-进阶优化技术与总结slides-1920">更多 GPU 进阶优化技术与总结（Slides 19–20）</h3>
-<p>在完成基本的两级分块与协作抓取之后，生产级高性能 GPU 算子（如 cuBLAS / CUTLASS / TVM 生成的内核）还会进一步引入以下关键硬件优化技术（详见 <em>CUDA Programming Guide</em>）：</p>
+<p>展开逻辑解析：</p>
 <ol>
-<li><strong>全局内存连续读取（Global Memory Continuous Read / Coalescing）</strong>：确保同一线程束（Warp）内的线程访问连续对齐的全局显存地址段，合并为最少的显存事务。</li>
-<li><strong>共享内存存储体冲突消除（Shared Memory Bank Conflict）</strong>：避免同一 Warp 内多个线程同时访问同一 Shared Memory Bank 的不同地址导致访问串行化。</li>
-<li><strong>软件流水线（Software Pipelining）</strong>：通过双缓冲（Double Buffering）等技术，将下一轮分块的全局内存加载与当前分块的寄存器计算在时间上重叠，隐藏长访存延迟。</li>
-<li><strong>线程束级优化（Warp-Level Optimizations）</strong>：利用 Warp 级别的分块（Warp Tiling）与寄存器间直接通信原语（Warp Shuffle）进一步提升数据复用并减少共享内存争用。</li>
-<li><strong>张量核心（Tensor Core）</strong>：调用硬件专用矩阵乘加单元（如 NVIDIA Tensor Core 的 WMMA/MMA 指令），在低精度/混合精度下实现数量级的算力跃升。</li>
+<li>首先计算当前线程块内的总线程数 <code>nthreads = blockDim.y * blockDim.x</code>，以及每个线程在块内的一维线性编号 <code>tid = threadIdx.y * blockDim.x + threadIdx.x</code>。</li>
+<li>需要加载的共享内存块大小为 $S \times L$，每个线程需要负责搬运其中的 <code>L * S / nthreads</code> 个元素（假定整除；否则需加边界条件保护）。</li>
+<li>在第 <code>j</code> 次循环中，一维线性偏移量为 <code>j * nthreads + tid</code>，通过整除与取模映射回二维瓦片坐标 <code>y = (j * nthreads + tid) / L</code> 与 <code>x = (j * nthreads + tid) % L</code>。</li>
+<li>由于相邻 <code>tid</code> 映射到相邻的列索引 <code>x</code>，同一个线程束（Warp）内的线程将访问全局内存 <code>A</code> 中地址连续的元素，从而天然实现<strong>合并访存（Coalesced Memory Access）</strong>。对 <code>sB</code> 只需将 <code>yblock</code> 替换为 <code>xblock</code>、源矩阵替换为 <code>B</code> 即可。</li>
 </ol>
-<p>最后，Slide 20 回顾了本讲的两大主线——<strong>GPU 编程基础（SIMT 与存储层级）</strong>与 <strong>GPU 矩阵乘法分层优化案例</strong>，为后续 Lecture 13（NDArray 后端现场实现）与 HW3（手写 CUDA 高性能算子库）奠定完整的架构与实现基础。</p>
+<h3 id="slide-19-更多-gpu-进阶优化技术">Slide 19 · 更多 GPU 进阶优化技术</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-19.jpg" alt="Slide 19：更多 GPU 进阶优化技术列表" loading="lazy" /><figcaption>Slide 19：更多 GPU 进阶优化技术列表</figcaption></figure>
+<p>在完成上述寄存器分块、共享内存分块与协作抓取后，生产级高性能 GPU 算子（如 cuBLAS / CUTLASS / TVM 生成的核函数）还会进一步结合以下关键硬件优化技术（底部提示：<strong>Checkout CUDA Programming guide</strong>，可查阅 <em>CUDA Programming Guide</em> 深入学习）：</p>
+<ul>
+<li><strong>全局内存连续读取（Global memory continuous read）</strong>：确保同一线程束（Warp）内的相邻线程访问连续对齐的全局显存地址，以触发硬件的合并访存事务（Memory Coalescing），最大化显存带宽利用率。</li>
+<li><strong>共享内存存储体冲突消除（Shared memory bank conflict）</strong>：共享内存按 Bank（通常为 32 个存储体）组织，需通过填充（Padding）或数据重排避免同一 Warp 内多线程同时访问同一 Bank 的不同地址而造成访存串行化。</li>
+<li><strong>软件流水线（Software pipelining）</strong>：采用双缓冲（Double Buffering）或异步拷贝指令，将下一轮分块的全局内存加载与当前分块的片上计算在时间上重叠，掩盖长访存延迟。</li>
+<li><strong>线程束级优化（Warp level optimizations）</strong>：引入 Warp 级分块（Warp Tiling）以及 Warp 内寄存器直接交换指令（如 <code>__shfl_sync</code>），进一步提升数据复用率并减轻共享内存压力。</li>
+<li><strong>张量核心（Tensor Core）</strong>：调用 GPU 硬件专用的矩阵乘加计算单元（如 NVIDIA Tensor Core 的 WMMA / MMA 指令），在半精度或混合精度下获得数量级的峰值算力提升。</li>
+</ul>
+<h3 id="slide-20-课程总结与回顾">Slide 20 · 课程总结与回顾</h3>
+<figure class="book-figure"><img src="../assets/slides/lec12/slide-20.jpg" alt="Slide 20：课程大纲回顾与总结" loading="lazy" /><figcaption>Slide 20：课程大纲回顾与总结</figcaption></figure>
+<p>最后一页再次回到课程大纲（Outline），总结本讲的两条核心主线：</p>
+<ol>
+<li><strong>GPU 编程（GPU programming）</strong>：理解 GPU 以高吞吐为导向的大规模并行微架构、SIMT 执行模型（Grid / Block / Thread）、三级存储层级（Global / Shared / Registers）以及块内协作加载与 <code>__syncthreads()</code> 同步机制。</li>
+<li><strong>案例研究：GPU 矩阵乘法（Case study: matrix multiplication on GPU）</strong>：掌握寄存器分块（复用倍数 $V$）、共享内存分块（全局流量降低 $L$ 倍）、协作抓取循环展开以及迈向极致性能的进阶优化方向，为后续 NDArray GPU 后端实现与手写 CUDA 算子库打下坚实基础。</li>
+</ol>
 </article>
       
       <nav class="chapter-pager" aria-label="章节导航">
@@ -442,7 +479,7 @@ C = \operatorname{dot}(A^T, B), \quad \text{即 } C[i, j] = \sum_{k=0}^{N-1} A[k
         <a class="pager-card next" href="../lec13/"><span class="pager-dir">下一节 (Lec 13) →</span><span class="pager-title">L13 硬件加速现场实现</span></a>
       </nav>
     </main>
-    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程大纲slides-13">课程大纲（Slides 1–3）</a></li><li class="toc-h2"><a href="#第一部分gpu-编程基础">第一部分：GPU 编程基础</a></li><li class="toc-h3"><a href="#什么是-gpuslide-4">什么是 GPU（Slide 4）</a></li><li class="toc-h3"><a href="#gpu-编程模型simtslide-5">GPU 编程模型：SIMT（Slide 5）</a></li><li class="toc-h3"><a href="#示例一向量加法vector-addslides-68">示例一：向量加法（Vector Add，Slides 6–8）</a></li><li class="toc-h3"><a href="#其他-gpu-编程模型对照slide-9">其他 GPU 编程模型对照（Slide 9）</a></li><li class="toc-h3"><a href="#gpu-存储层级结构slide-10">GPU 存储层级结构（Slide 10）</a></li><li class="toc-h3"><a href="#示例二滑动窗口求和window-sumslides-1113">示例二：滑动窗口求和（Window Sum，Slides 11–13）</a></li><li class="toc-h2"><a href="#第二部分案例研究gpu-矩阵乘法slides-1420">第二部分：案例研究——GPU 矩阵乘法（Slides 14–20）</a></li><li class="toc-h3"><a href="#线程级优化寄存器分块register-tilingslide-15">线程级优化：寄存器分块（Register Tiling，Slide 15）</a></li><li class="toc-h3"><a href="#线程块级优化共享内存分块shared-memory-tilingslide-16">线程块级优化：共享内存分块（Shared Memory Tiling，Slide 16）</a></li><li class="toc-h3"><a href="#访存复用定量分析slide-17">访存复用定量分析（Slide 17）</a></li><li class="toc-h3"><a href="#协作抓取的代码展开expand-cooperative-fetchingslide-18">协作抓取的代码展开（Expand Cooperative Fetching，Slide 18）</a></li><li class="toc-h3"><a href="#更多-gpu-进阶优化技术与总结slides-1920">更多 GPU 进阶优化技术与总结（Slides 19–20）</a></li></ul></aside>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程导入与大纲slides-13">课程导入与大纲（Slides 1–3）</a></li><li class="toc-h3"><a href="#slide-01-课程标题页">Slide 01 · 课程标题页</a></li><li class="toc-h3"><a href="#slide-02-课程大纲">Slide 02 · 课程大纲</a></li><li class="toc-h3"><a href="#slide-03-第一部分大纲gpu-编程">Slide 03 · 第一部分大纲：GPU 编程</a></li><li class="toc-h2"><a href="#第一部分gpu-编程基础slides-413">第一部分：GPU 编程基础（Slides 4–13）</a></li><li class="toc-h3"><a href="#slide-04-什么是-gpu">Slide 04 · 什么是 GPU</a></li><li class="toc-h3"><a href="#slide-05-gpu-编程模型simt">Slide 05 · GPU 编程模型：SIMT</a></li><li class="toc-h3"><a href="#slide-06-示例一向量加法cpu-vs-cuda-kernel">Slide 06 · 示例一：向量加法（CPU vs CUDA Kernel）</a></li><li class="toc-h3"><a href="#slide-07-向量加法线程索引到全局偏移的映射">Slide 07 · 向量加法：线程索引到全局偏移的映射</a></li><li class="toc-h3"><a href="#slide-08-向量加法主机端调用与设备内存管理">Slide 08 · 向量加法：主机端调用与设备内存管理</a></li><li class="toc-h3"><a href="#slide-09-其他-gpu-编程模型对照opencl-与-metal">Slide 09 · 其他 GPU 编程模型对照（OpenCL 与 Metal）</a></li><li class="toc-h3"><a href="#slide-10-gpu-存储层级结构">Slide 10 · GPU 存储层级结构</a></li><li class="toc-h3"><a href="#slide-11-示例二滑动窗口求和朴素全局内存实现">Slide 11 · 示例二：滑动窗口求和（朴素全局内存实现）</a></li><li class="toc-h3"><a href="#slide-12-示例二基于共享内存的滑动窗口求和">Slide 12 · 示例二：基于共享内存的滑动窗口求和</a></li><li class="toc-h3"><a href="#slide-13-第一部分核心要点总结">Slide 13 · 第一部分核心要点总结</a></li><li class="toc-h2"><a href="#第二部分案例研究gpu-矩阵乘法slides-1420">第二部分：案例研究——GPU 矩阵乘法（Slides 14–20）</a></li><li class="toc-h3"><a href="#slide-14-第二部分大纲gpu-矩阵乘法案例研究">Slide 14 · 第二部分大纲：GPU 矩阵乘法案例研究</a></li><li class="toc-h3"><a href="#slide-15-线程级优化寄存器分块register-tiling">Slide 15 · 线程级优化：寄存器分块（Register Tiling）</a></li><li class="toc-h3"><a href="#slide-16-线程块级优化共享内存分块shared-memory-tiling">Slide 16 · 线程块级优化：共享内存分块（Shared Memory Tiling）</a></li><li class="toc-h3"><a href="#slide-17-访存复用定量分析">Slide 17 · 访存复用定量分析</a></li><li class="toc-h3"><a href="#slide-18-协作抓取的代码展开expand-cooperative-fetching">Slide 18 · 协作抓取的代码展开（Expand Cooperative Fetching）</a></li><li class="toc-h3"><a href="#slide-19-更多-gpu-进阶优化技术">Slide 19 · 更多 GPU 进阶优化技术</a></li><li class="toc-h3"><a href="#slide-20-课程总结与回顾">Slide 20 · 课程总结与回顾</a></li></ul></aside>
   </div>
   <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
   <script src="../assets/app.js"></script>
