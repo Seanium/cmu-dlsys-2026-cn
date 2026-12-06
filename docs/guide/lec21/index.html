@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 21：生成模型现场代码实现（Notebook） · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="在 Needle 框架内完整实现生成网络训练循环与梯度分离控制" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec21/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link active" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 21 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 21：生成模型现场代码实现（Notebook）</h1>
+        <p class="chapter-subtitle">在 Needle 框架内完整实现生成网络训练循环与梯度分离控制</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec21/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>Lecture 21 是将 <strong>Lecture 20（深度生成模型原理）</strong> 落地到自研 <strong>Needle</strong> 深度学习框架的工程实战课。相比此前完成的分类与序列监督学习任务（HW2 / Lec 09 / Lec 16 / Lec 18），生成对抗网络（GAN）在系统实现上首次打破了“单模型 + 单前向 + 单损失 + 单优化器”的经典范式，引入了<strong>双网络博弈（Minimax Game）、同一计算图上的选择性梯度截断（<code>detach()</code>）、双优化器交替步进</strong>以及<strong>把内部训练循环抽象为可插拔损失模块（<code>GANLoss</code>）</strong>的架构技巧。</p>
+<p>本精学版将从底层自动微分计算图、采样张量生命周期、协方差正交不变性数学证明以及 Needle vs. PyTorch 梯度语义差异四个维度，彻底拆解这一生成式训练系统的每一行核心代码。</p>
+<hr>
+<h2 id="1-全课程系统定位与核心瓶颈context-amp-learning-map">1. 全课程系统定位与核心瓶颈（Context &amp; Learning Map）</h2>
+<p>在 CMU 10-414/714 的全栈知识体系中，Lecture 21 串联起了前后多个核心模块：</p>
+<pre><code class="hljs language-text">Lecture 04/05 (Needle Autograd DAG &amp; detach) ──┐
+Lecture 07/09 (nn.Module / Adam / SoftmaxLoss) ├──&gt; Lecture 21: Needle 中实现 GAN 端到端系统
+Lecture 20    (GAN Minimax / 非饱和目标理论)    ──┘       ├─ 1. 潜空间采样与分布匹配验证
+                                                        ├─ 2. 判别器/生成器计算图分叉与 detach()
+                                                        └─ 3. 将对抗训练封装为 GANLoss 抽象层
+</code></pre>
+<p>为什么不能直接套用标准监督学习训练循环来训练生成对抗网络？因为系统层面面临三个本质冲突：</p>
+<ol>
+<li><strong>双目标冲突与梯度隔离</strong>：判别器 $D$ 需要最小化分类误差（拉近真实样本概率 $D(x) \to 1$、压低生成样本概率 $D(G(z)) \to 0$），而生成器 $G$ 需要反向欺骗判别器（拉高 $D(G(z)) \to 1$）。若直接对拼接图做反向传播，两者梯度会在 $G(z)$ 处发生目标冲突或互相污染。</li>
+<li><strong>共享子图但参数更新分离</strong>：更新 $D$ 时，必须用 $G(z)$ 作为输入，但<strong>严禁</strong>梯度流回 $G$；更新 $G$ 时，梯度<strong>必须穿过</strong> $D$ 的每一层反向流回 $G$，但<strong>严禁</strong>优化器更新 $D$ 的权重。</li>
+<li><strong>训练循环耦合度高</strong>：朴素写法将 <code>update_D</code> 与 <code>update_G</code> 裸露在主循环中，不仅导致每步重复执行两次 <code>model_G(Z)</code> 前向计算，也难以与现有的通用训练引擎（Trainer）对接。</li>
+</ol>
+<hr>
+<h2 id="2-采样机制与二维高斯协方差的正交不变性推导">2. 采样机制与二维高斯协方差的正交不变性推导</h2>
+<h3 id="21-行向量布局下的协方差矩阵为什么是-at-a">2.1 行向量布局下的协方差矩阵为什么是 $A^T A$？</h3>
+<p>Notebook 中通过如下代码生成真实数据集：</p>
+<pre><code class="hljs language-python">A = np.array([[<span class="hljs-number">1</span>, <span class="hljs-number">2</span>], [-<span class="hljs-number">0.2</span>, <span class="hljs-number">0.5</span>]])
+mu = np.array([<span class="hljs-number">2</span>, <span class="hljs-number">1</span>])
+num_sample = <span class="hljs-number">3200</span>
+data = np.random.normal(<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, (num_sample, <span class="hljs-number">2</span>)) @ A + mu
+</code></pre>
+<p>在深度学习框架（Needle / PyTorch / NumPy）中，批量数据张量采用<strong>行主序批量布局（Row-major Batch Layout）</strong>，即每个样本 $z_i \in \mathbb{R}^{1 \times d}$ 是一个<strong>行向量</strong>，整个批次矩阵 $Z \in \mathbb{R}^{N \times d}$ 满足 $Z_{i,:} \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(\mathbf{0}, I_d)$。</p>
+<p>经线性层 $x = z A + \mu$（对应 <code>nn.Linear(2, 2)</code> 的前向计算 $Y = X W + b$，其中权重矩阵 $W = A \in \mathbb{R}^{2 \times 2}$）变换后，随机行向量 $x$ 的一阶矩与二阶中心矩（协方差矩阵）推导如下：</p>
+<ol>
+<li><strong>均值向量（Mean）</strong>：
+\[\mathbb{E}[x] = \mathbb{E}[z] A + \mu = \mathbf{0} \cdot A + \mu = \mu\]</li>
+<li><strong>协方差矩阵（Covariance）</strong>：按标准统计定义，随机向量的协方差是列向量外积 $\mathbb{E}[(x - \mu)^T (x - \mu)]$（注意此处 $x - \mu = z A$ 为 $1 \times 2$ 行向量，故 $(x-\mu)^T$ 为 $2 \times 1$ 列向量）：
+\[\Sigma = \operatorname{Cov}(x) = \mathbb{E}\big[(z A)^T (z A)\big] = A^T \mathbb{E}\big[z^T z\big] A = A^T I_2 A = A^T A\]</li>
+</ol>
+<blockquote>
+<p><strong>维度与转置警示</strong>：若按传统数学教材使用列向量约定 $x = A z + \mu$，则协方差为 $A A^T$；但在神经网络的 <code>X @ W + b</code> 行向量约定中，协方差必然是 $W^T W$（即代码中的 <code>A.T @ A</code>）。如果错算 <code>A @ A.T</code>，会得到 $\begin{bmatrix} 5 & 0.8 \\ 0.8 & 0.29 \end{bmatrix}$，与真实协方差 $\begin{bmatrix} 1.04 & 1.9 \\ 1.9 & 4.25 \end{bmatrix}$ 完全不符。</p>
+</blockquote>
+<h3 id="22-为什么-ga-与-a-截然不同但-gat-ga-高度吻合">2.2 为什么 <code>gA</code> 与 <code>A</code> 截然不同，但 <code>gA.T @ gA</code> 高度吻合？</h3>
+<p>原 Notebook 训练 2000 步后，观测到如下关键现象：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">指标</th>
+<th style="text-align:left">真实参数（Ground Truth）</th>
+<th style="text-align:left">生成器 $G$ 学到的参数</th>
+<th style="text-align:left">对比结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">均值向量</td>
+<td style="text-align:left">$\mu = [2.000,\; 1.000]$</td>
+<td style="text-align:left">$g_\mu = [2.042,\; 1.024]$</td>
+<td style="text-align:left">直接逐元素逼近</td>
+</tr>
+<tr>
+<td style="text-align:left">变换矩阵</td>
+<td style="text-align:left">$A = \begin{bmatrix} 1.0 & 2.0 \\ -0.2 & 0.5 \end{bmatrix}$</td>
+<td style="text-align:left">$g_A = \begin{bmatrix} 0.425 & -0.068 \\ -0.970 & -2.064 \end{bmatrix}$</td>
+<td style="text-align:left"><strong>逐元素完全不同</strong></td>
+</tr>
+<tr>
+<td style="text-align:left">协方差矩阵</td>
+<td style="text-align:left">$A^T A = \begin{bmatrix} 1.04 & 1.90 \\ 1.90 & 4.25 \end{bmatrix}$</td>
+<td style="text-align:left">$g_A^T g_A = \begin{bmatrix} 1.121 & 1.972 \\ 1.972 & 4.266 \end{bmatrix}$</td>
+<td style="text-align:left"><strong>高度一致（分布等价）</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>严格数学证明（正交群对称性 / Orthogonal Invariance）</strong>：</p>
+<p>标准多元高斯分布 $\mathcal{N}(\mathbf{0}, I_d)$ 的概率密度函数仅依赖于欧氏范数平方 $\|z\|_2^2$：</p>
+<p>\[
+p(z) = \frac{1}{(2\pi)^{d/2}} \exp\left(-\frac{1}{2} \|z\|_2^2\right)
+\]</p>
+<p>对任意 $d \times d$ <strong>正交矩阵</strong> $Q \in O(d)$（满足 $Q^T Q = Q Q^T = I_d$，几何上代表旋转或镜面反射），令 $z' = z Q$，则 $\|z'\|_2^2 = z Q Q^T z^T = \|z\|_2^2$ 且雅可比行列式 $|\det(Q)| = 1$，因此 $z'$ 与 $z$ <strong>严格同分布</strong>（$z' \stackrel{d}{=} z \sim \mathcal{N}(\mathbf{0}, I_d)$）。</p>
+<p>于是，若生成器的权重矩阵满足 $g_A = Q A$，其生成的随机样本分布为：</p>
+<p>\[
+G(z) = z (Q A) + \mu = (z Q) A + \mu \stackrel{d}{=} z A + \mu = X
+\]</p>
+<p>并且其协方差矩阵精确守恒：</p>
+<p>\[
+g_A^T g_A = (Q A)^T (Q A) = A^T (Q^T Q) A = A^T I_2 A = A^T A
+\]</p>
+<p><strong>系统工程含义</strong>：判别器 $D$ 只能观测数据空间中的概率分布 $p_G(x)$ 与 $p_{\text{data}}(x)$，完全不可观测潜变量 $z$ 与样本 $x$ 之间的配对关系。因此，线性 GAN 的全局最优解并非单个点，而是构成了一个与正交群 $O(2)$ 同胚的<strong>等价流形</strong> $\{g_A = Q A \mid Q \in O(2)\}$。这也解释了为什么隐式生成模型（GAN、Normalizing Flows、VAE）在无额外正则约束时天然存在<strong>潜空间旋转不可辨识性（Latent Identifiability Ambiguity）</strong>。</p>
+<h3 id="23-采样函数-sampleg-的张量与显存生命周期">2.3 采样函数 <code>sample_G</code> 的张量与显存生命周期</h3>
+<p>观察 Notebook 中的采样函数：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">sample_G</span>(<span class="hljs-params">model_G, num_samples</span>):
+    Z = ndl.Tensor(np.random.normal(<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, (num_samples, <span class="hljs-number">2</span>)).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+    fake_X = model_G(Z)
+    <span class="hljs-keyword">return</span> fake_X.numpy()
+</code></pre>
+<p>从系统底层视角审视，这 4 行代码隐藏着三个容易忽视的细节：</p>
+<ol>
+<li><strong>精度强转（<code>.astype(&quot;float32&quot;)</code>）</strong>：<code>np.random.normal</code> 默认生成 IEEE 754 <code>float64</code>（双精度）数组；若不显式转为 <code>float32</code>，在 Needle 的 C++/CUDA 后端或 <code>float32</code> 权重矩阵乘法中会引发隐式类型不匹配或双倍带宽开销。</li>
+<li><strong>推理期计算图冗余分配</strong>：在 Needle 中，<code>ndl.Tensor(...)</code> 默认 <code>requires_grad=True</code>（或经 <code>model_G</code> 的可学习 <code>Parameter</code> 前向传播后，输出 <code>fake_X</code> 自动挂接了 <code>EWiseAdd</code> / <code>MatMul</code> 等 <code>Op</code> 节点与中间激活引用）。虽然此处仅有单层线性层且函数返回后局部变量 <code>fake_X</code> 被 Python GC 回收，但在深层生成网络（如 Diffusion UNet / StyleGAN）中，<strong>采样阶段必须关闭计算图追踪</strong>（在 Needle 中可通过逐层 <code>detach()</code> 或确保 <code>requires_grad=False</code>，在 PyTorch 中则使用 <code>with torch.no_grad():</code>），否则中间激活张量会迅速撑爆显存。</li>
+<li><strong>设备同步与主机拷贝（<code>.numpy()</code>）</strong>：当后端为 CUDA 时，<code>.numpy()</code> 会触发 GPU $\to$ CPU 的同步数据拷贝（Device-to-Host <code>cudaMemcpy</code>），仅应在可视化或日志落盘时调用，绝不能放在高频训练循环内部。</li>
+</ol>
+<hr>
+<h2 id="3-二分类-softmaxloss-与非饱和目标的梯度动力学推导">3. 二分类 <code>SoftmaxLoss</code> 与非饱和目标的梯度动力学推导</h2>
+<h3 id="31-2-class-softmaxloss-iff-bcewithlogitsloss-的精确等价性">3.1 2-Class <code>SoftmaxLoss</code> $\iff$ <code>BCEWithLogitsLoss</code> 的精确等价性</h3>
+<p>判别器最后一层输出二维 logits 向量 $h(x) = [h_0(x), h_1(x)] \in \mathbb{R}^2$，其中索引 <code>0</code> 代表伪造（fake）、索引 <code>1</code> 代表真实（real）。将判别器判定样本为“真实”的概率记为 $D(x) \triangleq P(y=1 \mid x)$：</p>
+<p>\[
+D(x) = \frac{\exp(h_1(x))}{\exp(h_0(x)) + \exp(h_1(x))} = \frac{1}{1 + \exp\big(-(h_1(x) - h_0(x))\big)} = \sigma\big(\Delta h(x)\big)
+\]</p>
+<p>其中 $\Delta h(x) \triangleq h_1(x) - h_0(x)$ 是两类 logits 的差值，$\sigma(u) = \frac{1}{1 + e^{-u}}$ 为 Sigmoid 函数。同时判定为伪造的概率自然满足：</p>
+<p>\[
+1 - D(x) = \frac{\exp(h_0(x))}{\exp(h_0(x)) + \exp(h_1(x))} = \sigma\big(-\Delta h(x)\big)
+\]</p>
+<p>因此，对单个样本而言：</p>
+<ul>
+<li>当传入标签 $y = 1$ 时，<code>SoftmaxLoss(h(x), 1)</code> $= -\log D(x) = \log(1 + e^{-\Delta h(x)})$；</li>
+<li>当传入标签 $y = 0$ 时，<code>SoftmaxLoss(h(x), 0)</code> $= -\log(1 - D(x)) = \log(1 + e^{\Delta h(x)})$。</li>
+</ul>
+<p><strong>工程优势</strong>：Needle 在 HW2 中实现的 <code>SoftmaxLoss</code> 内部采用 <strong>Log-Sum-Exp（减去最大值 $\max(h_0, h_1)$）</strong> 技巧计算对数配分函数，天然具备数值稳定性，不会出现先算 <code>sigmoid(h)</code> 再取 <code>log(0)</code> 导致的 <code>NaN</code> / <code>-inf</code> 爆炸问题。其代价仅是在最后一层多出 1 个冗余输出维度（具有平移不变性 $h \mapsto h + c \cdot \mathbf{1}$）。</p>
+<h3 id="32-为什么必须用非饱和目标替代原始-minimax-目标">3.2 为什么必须用非饱和目标替代原始 Minimax 目标？</h3>
+<p>令判别器对伪造样本 $G(z)$ 输出的 logit 差值为 $\Delta h = h_1(G(z)) - h_0(G(z))$，从而 $D(G(z)) = \sigma(\Delta h)$。对比两种生成器损失函数关于 $\Delta h$ 的导数（这是反向传播流回生成器的核心梯度信号）：</p>
+<ol>
+<li><strong>原始 Minimax 目标</strong>：$\mathcal{L}_G^{\text{minimax}} = \log\big(1 - D(G(z))\big) = \log\big(1 - \sigma(\Delta h)\big) = -\log(1 + e^{\Delta h})$。求导得：
+\[\frac{\partial \mathcal{L}_G^{\text{minimax}}}{\partial \Delta h} = -\frac{e^{\Delta h}}{1 + e^{\Delta h}} = -\sigma(\Delta h) = -D(G(z))\]</li>
+<li><strong>非饱和替代目标（Notebook 采用）</strong>：$\mathcal{L}_G^{\text{NS}} = -\log D(G(z)) = -\log \sigma(\Delta h) = \log(1 + e^{-\Delta h})$。求导得：
+\[\frac{\partial \mathcal{L}_G^{\text{NS}}}{\partial \Delta h} = -\frac{e^{-\Delta h}}{1 + e^{-\Delta h}} = -\big(1 - \sigma(\Delta h)\big) = -\big(1 - D(G(z))\big)\]</li>
+</ol>
+<p>将两种梯度在训练初期与收敛期对比：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">训练阶段</th>
+<th style="text-align:left">判别器置信度 $D(G(z))$</th>
+<th style="text-align:left">原始 Minimax 梯度 $\left\|\frac{\partial \mathcal{L}_G^{\text{minimax}}}{\partial \Delta h}\right\|$</th>
+<th style="text-align:left">非饱和目标梯度 $\left\|\frac{\partial \mathcal{L}_G^{\text{NS}}}{\partial \Delta h}\right\|$</th>
+<th style="text-align:left">动力学后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>训练初期</strong>（$G$ 很差，$D$ 轻松识破）</td>
+<td style="text-align:left">$D(G(z)) \to 0$（如 $10^{-5}$）</td>
+<td style="text-align:left">$\approx 10^{-5}$（<strong>梯度消失</strong>）</td>
+<td style="text-align:left">$\approx 1.0$（<strong>强劲稳定</strong>）</td>
+<td style="text-align:left">原始目标导致 $G$ 几乎原地停滞；非饱和目标推动 $G$ 快速向真实分布移动</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>纳什均衡</strong>（$G$ 逼近真实分布）</td>
+<td style="text-align:left">$D(G(z)) \approx 0.5$</td>
+<td style="text-align:left">$0.5$</td>
+<td style="text-align:left">$0.5$</td>
+<td style="text-align:left">二者拥有完全相同的驻点（Fixed Point）与梯度方向</td>
+</tr>
+</tbody>
+</table></div>
+<p>这就是为何 <code>update_G</code> 中只需把假样本 <code>fake_Y = model_D(fake_X)</code> 喂给 <code>loss_D(fake_Y, ones)</code>（标签设为 <code>1</code>），即可一行代码实现数值稳定且无梯度消失的非饱和生成器更新。</p>
+<hr>
+<h2 id="4-needle-自动微分计算图与-detach-梯度分离深度剖析">4. Needle 自动微分计算图与 <code>detach()</code> 梯度分离深度剖析</h2>
+<p>理解 GAN 实现最关键的系统功底，是能够在脑中精确追踪 <code>update_D</code> 与 <code>update_G</code> 在 Needle Autograd DAG（Directed Acyclic Graph）中每条边的前向构造与反向 Adjoint 传播路径。</p>
+<h3 id="41-updated-的计算图与-detach-截断机制">4.1 <code>update_D</code> 的计算图与 <code>detach()</code> 截断机制</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">update_D</span>(<span class="hljs-params">X, Z, model_G, model_D, loss_D, opt_D</span>):
+    fake_X = model_G(Z).detach()
+    fake_Y = model_D(fake_X)
+    real_Y = model_D(X)
+    <span class="hljs-keyword">assert</span> X.shape[<span class="hljs-number">0</span>] == Z.shape[<span class="hljs-number">0</span>]
+    batch_size = X.shape[<span class="hljs-number">0</span>]
+    ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    zeros = ndl.zeros(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    loss = loss_D(real_Y, ones) + loss_D(fake_Y, zeros)
+    loss.backward()
+    opt_D.step()
+</code></pre>
+<p>回忆 HW1 中 Needle <code>Tensor.detach()</code> 的实现：<code>Tensor.make_const(self.realize_cached_data())</code>。它会创建一个<strong>共享底层数据数组（零拷贝）、但 <code>op = None</code> 且 <code>inputs = []</code></strong> 的全新叶子节点 <code>fake_X</code>。由此构建的 DAG 如下：</p>
+<pre><code class="hljs language-text">[前向建图 ──&gt;]  与  [反向 Adjoint 传播 &lt;══]（update_D 阶段）
+
+  Z ──&gt; [ model_G (W_G, b_G) ] ──&gt; raw_fake_X     (孤立旧图：不与 loss 相连，backward 永远不会访问！)
+                                       │
+                                   .detach()  &lt;── 物理断链：op=None, inputs=[]，共享底层 NDArray 数据
+                                       ▼
+                                    fake_X (叶子节点) ──&gt; [ model_D (W_D, b_D) ] ──&gt; fake_Y ──&gt; loss_D(·, 0) ──┐
+                                              ▲                     ▲                                          ├──&gt; (+) ──&gt; loss
+                                              ╚═════ 终止于叶子 ═════╬══ 累加 ∂loss/∂W_D ═══╗                    │            ║
+                                                                    ▼                     ║                    │            ║
+                                    real_X (叶子节点) ──&gt; [ model_D (W_D, b_D) ] ──&gt; real_Y ──&gt; loss_D(·, 1) ──┘            ║
+                                                                    ▲                     ╚═════════════════════════════════╝
+                                                                    └── 同一套 Parameter (W_D, b_D) 接收双分支 Adjoint 之和！
+</code></pre>
+<p>仔细观察图中的两个系统级要点：</p>
+<ol>
+<li><strong>权重节点双分支 Adjoint 汇聚</strong>：<code>model_D</code> 在一次前向中被调用了两次（<code>model_D(fake_X)</code> 和 <code>model_D(X)</code>），这意味着在 Needle 的反向拓扑遍历（<code>find_topo_sort</code>）中，<code>model_D</code> 的每个 <code>Parameter</code> 节点同时拥有来自 <code>real_Y</code> 分支和 <code>fake_Y</code> 分支的出边，反向传播时自动将两支路的伴随梯度相加（<code>sum_node_list</code>），精确得到 $\nabla_{W_D} \mathcal{L}_D = \nabla_{W_D}\mathcal{L}_{\text{real}} + \nabla_{W_D}\mathcal{L}_{\text{fake}}$。</li>
+<li><strong><code>detach()</code> 的双重价值</strong>：
+<ul>
+<li><strong>计算与内存剪枝</strong>：由于 <code>fake_X</code> 的 <code>inputs = []</code>，<code>loss.backward()</code> 的 DFS 拓扑排序完全不会进入 <code>model_G</code> 内部，省去了对生成器执行反向传播的全部算子开销，且 <code>raw_fake_X</code> 所在子图在 <code>detach()</code> 之后即可被立即释放。</li>
+<li><strong>防止梯度污染</strong>：避免了 <code>model_G</code> 参数的 <code>.grad</code> 被写入来自判别器目标的错误梯度。</li>
+</ul>
+</li>
+</ol>
+<h3 id="42-updateg-的计算图与借道不更新现象">4.2 <code>update_G</code> 的计算图与“借道不更新”现象</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">update_G</span>(<span class="hljs-params">Z, model_G, model_D, loss_D, opt_G</span>):
+    fake_X = model_G(Z)
+    fake_Y = model_D(fake_X)
+    batch_size = Z.shape[<span class="hljs-number">0</span>]
+    ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    loss = loss_D(fake_Y, ones)
+    loss.backward()
+    opt_G.step()
+</code></pre>
+<p>对应的前向与反向拓扑传播路径如下：</p>
+<pre><code class="hljs language-text">[前向建图 ──&gt;]  与  [反向 Adjoint 传播 &lt;══]（update_G 阶段）
+
+  Z ──&gt; [ model_G (W_G, b_G) ] ──&gt; fake_X ──&gt; [ model_D (W_D, b_D) ] ──&gt; fake_Y ──&gt; loss_D(·, 1) ──&gt; loss
+                   ▲                 ▲                   ▲                                            ║
+                   ╚══ 更新 W_G,b_G ══╩══ ∂loss/∂fake_X ══╩══ (也会计算 ∂loss/∂W_D，但 opt_G 忽略!) ════╝
+                                                                     ▲
+                                                opt_G 只持有 model_G.parameters()，不更新 W_D, b_D
+</code></pre>
+<p>这里存在一个<strong>极易被初学者忽略的底层性能与语义细节</strong>：</p>
+<ul>
+<li>在 <code>update_G</code> 执行 <code>loss.backward()</code> 时，反向传播算法并不知道“你只打算更新 $G$”。因为 <code>model_D</code> 中的参数默认也是 <code>Parameter</code>（需要求导），Needle <strong>仍然会顺带计算并写入 <code>W_D.grad</code> 和 <code>b_D.grad</code></strong>（对每个 <code>MatMul</code> 算子同时计算对输入激活的梯度 <code>dX</code> 和对权重的梯度 <code>dW</code>），只不过随后的 <code>opt_G.step()</code> 只遍历 <code>model_G.parameters()</code>，因此 <code>model_D</code> 的权重不会被改动。</li>
+<li><strong>生产级优化（冻结判别器参数求导）</strong>：在大型图像/视频 GAN（例如判别器包含数十层残差卷积）中，进入 <code>update_G</code> 之前通常会显式遍历 <code>for p in model_D.parameters(): p.requires_grad = False</code>（并在更新完 $G$ 后恢复为 <code>True</code>）。注意：<code>requires_grad=False</code> <strong>绝不会阻断梯度传回 <code>fake_X</code></strong>（只要输入 <code>fake_X.requires_grad == True</code>，反向算子依然计算 <code>dX = dY @ W_D^T</code> 传回生成器），它只是跳过了所有 <code>dW_D = X^T @ dY</code> 的权重梯度矩阵乘与显存写入，通常可为 <code>update_G</code> 的反向阶段节省 <strong>30%–45%</strong> 的计算量！</li>
+</ul>
+<div class="callout"><p><strong>系统陷阱警示：为什么 Lecture 21 的 Needle 代码里没有写 <code>opt.reset_grad()</code> 也能收敛？</strong></p>
+<p>如果你把 Lecture 21 的 <code>update_D</code> / <code>update_G</code> 直接照搬到 PyTorch 中运行，模型会迅速发散甚至崩溃——因为代码里<strong>完全没有调用 <code>opt_D.reset_grad()</code> 或 <code>opt_G.reset_grad()</code></strong>！</p>
+<p>原因藏在 <strong>Needle（HW1/HW2）与 PyTorch 自动微分引擎的底层设计差异</strong>里：</p>
+<ul>
+<li><strong>Needle 的覆盖语义</strong>：在 HW1 实现的 <code>compute_gradient_of_variables</code> 中，反向遍历结束后直接执行<strong>赋值</strong> <code>node.grad = grad</code>（覆盖旧值），而非累加。因此上一轮 <code>update_G</code> 残留在 <code>model_D</code> 参数上的脏梯度，会在下一轮 <code>update_D</code> 执行 <code>loss.backward()</code> 时被新梯度直接覆盖掉！</li>
+<li><strong>PyTorch 的累加语义</strong>：PyTorch 的 <code>loss.backward()</code> 对叶子张量采用 <strong><code>param.grad += grad</code>（原地累加）</strong>，以原生支持微批量梯度累积（Gradient Accumulation）。在 PyTorch 中如果忘记 <code>opt_D.zero_grad()</code> 和 <code>opt_G.zero_grad()</code>，不但历史梯度会无限叠加，更致命的是 <strong><code>update_G</code> 在 <code>model_D</code> 上留下的反方向对抗梯度会直接叠加进下一轮 <code>update_D</code> 的梯度里，彻底破坏判别器训练</strong>！</li>
+</ul>
+<p><strong>工程最佳实践</strong>：即便在 Needle 中，也应当养成在每次 <code>loss.backward()</code> 之前显式调用 <code>opt_D.reset_grad()</code> / <code>opt_G.reset_grad()</code> 的习惯，避免框架迁移时踩入隐蔽的梯度污染深坑。</p>
+</div>
+<hr>
+<h2 id="5-ganloss-模块化抽象架构解耦与计算复用剖析">5. <code>GANLoss</code> 模块化抽象：架构解耦与计算复用剖析</h2>
+<p>将裸露的双步循环重构成 <code>GANLoss</code> 类，是本讲最精彩的软件工程设计之一。我们来逐行追踪 <code>GANLoss.forward</code> 执行时的计算图演化：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 主循环调用侧</span>
+fake_X = model_G(Z)                 <span class="hljs-comment"># (1) 仅执行 1 次生成器前向！构建 G 计算图</span>
+loss = gan_loss.forward(fake_X, X)  <span class="hljs-comment"># (2) 内部先更新 D，再用新 D 计算 G 的损失</span>
+loss.backward()                     <span class="hljs-comment"># (3) 仅对 G 计算图反向传播</span>
+opt_G.step()                        <span class="hljs-comment"># (4) 更新 G 参数</span>
+</code></pre>
+<p>在 <code>gan_loss.forward(fake_X, X)</code> 内部，同一个 <code>fake_X</code> 张量经历了<strong>两阶段计算图分叉（Two-Phase Graph Forking）</strong>：</p>
+<pre><code class="hljs language-text">Stage 0 (外部):   Z ──&gt; [ model_G ] ──&gt; fake_X (保留指向 model_G 的完整计算图边)
+                                          │
+                 ┌────────────────────────┴────────────────────────┐
+                 │ 分支 A: _update_D(real_X, fake_X)                │ 分支 B: forward 剩余部分
+                 ▼                                                 ▼
+      fake_X.detach() (截断!)                              fake_X (保持不断链!)
+                 │                                                 │
+        [ model_D (旧权重 W_D) ]                           [ model_D (已更新权重 W_D&#x27;) ]
+                 │                                                 │
+         + real_X ──&gt; [ model_D (W_D) ]                         fake_Y
+                 │                                                 │
+           loss_D_total                                    loss_G = loss_D(fake_Y, 1)
+                 │                                                 │
+       loss_D_total.backward()                              return loss_G ──&gt; 外部 loss.backward()
+       opt_D.step()  ==&gt; W_D 就地演进为 W_D&#x27; !                                 外部 opt_G.step()
+</code></pre>
+<h3 id="两种实现方案的工程对比">两种实现方案的工程对比</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">维度</th>
+<th style="text-align:left">显式双函数方案（<code>update_D</code> + <code>update_G</code>）</th>
+<th style="text-align:left">模块化封装方案（<code>GANLoss</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>每步调用 <code>model_G(Z)</code> 次数</strong></td>
+<td style="text-align:left"><strong>2 次</strong>（<code>update_D</code> 算一次，<code>update_G</code> 又用相同 <code>Z</code> 算一次）</td>
+<td style="text-align:left"><strong>1 次</strong>（外部算一次 <code>fake_X</code> 后被两个阶段复用，<strong>生成器前向 FLOPs 减半</strong>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>主训练循环接口形态</strong></td>
+<td style="text-align:left">高度定制化，暴露 <code>model_D</code>、<code>opt_D</code>、<code>loss_D</code> 等细节</td>
+<td style="text-align:left">与标准监督学习循环几乎同构（<code>pred = model(input); loss = criterion(pred, target)</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>多损失联合组合难度</strong></td>
+<td style="text-align:left">较高（需手工侵入循环拼接损失）</td>
+<td style="text-align:left">极低：如图像修复 / Pix2Pix 可直接写 <code>loss = l1_loss(fake_X, X) + 0.01 * gan_loss.forward(fake_X, X)</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>$D:G$ 更新步数比扩展（如 $k=5$）</strong></td>
+<td style="text-align:left">直接在主循环里对 <code>update_D</code> 套 <code>for _ in range(k)</code></td>
+<td style="text-align:left">需将采样器传入 <code>GANLoss</code> 或在 <code>_update_D</code> 中管理缓冲池（Replay Buffer）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>随机噪声一致性</strong></td>
+<td style="text-align:left"><code>update_D</code> 和 <code>update_G</code> 复用同一份 <code>Z</code></td>
+<td style="text-align:left">复用同一份 <code>fake_X</code>（但注意 <code>model_D</code> 权重已从 $W_D$ 更新为 $W_D'$）</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="6-训练循环细节与从-2d-toy-到真实大尺度-gan-的工程演进">6. 训练循环细节与从 2D Toy 到真实大尺度 GAN 的工程演进</h2>
+<p>观察主训练循环中的小批量采样逻辑：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">train_gan</span>(<span class="hljs-params">data, batch_size, num_epochs</span>):
+    <span class="hljs-keyword">assert</span> data.shape[<span class="hljs-number">0</span>] % batch_size == <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> epoch <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_epochs):
+        begin = (batch_size * epoch) % data.shape[<span class="hljs-number">0</span>]
+        X = data[begin: begin+batch_size, :]
+</code></pre>
+<p>这里有三个从教学原型迈向真实生产级生成系统时必须升级的工程要点：</p>
+<ol>
+<li><strong>变量命名与实际数据遍历量</strong>：此处 <code>data.shape[0] = 3200</code>，<code>batch_size = 32</code>，每 100 次循环才完整扫过一次数据集。因此 <code>num_epochs = 2000</code> 实质上是 <strong>2000 个梯度更新步（steps / iterations）</strong>，等价于 <strong>20 个完整 Epochs</strong>。</li>
+<li><strong>数据打乱（Data Shuffling）</strong>：此处合成数据 <code>data</code> 在构造时本身就是独立同分布采样，因此顺序切片等价于随机采样；但在真实图像数据集（如按类别排序的 MNIST / ImageNet）中，如果不做每个 Epoch 的随机打乱（<code>DataLoader(..., shuffle=True)</code>），判别器在连续几十个 batch 内只会看到单一类别的真实图片，会立刻诱发剧烈的<strong>模式坍塌（Mode Collapse）</strong>。</li>
+<li><strong>优化器动量配置（Adam $\beta_1$）</strong>：本讲使用了 Needle 默认的 <code>Adam(lr=0.01)</code>（通常 $\beta_1 = 0.9, \beta_2 = 0.999$）。在深层卷积 GAN（DCGAN / StyleGAN）实践中，由于对抗博弈的损失曲面随对手权重动态漂移（非平稳优化），过大的动量惯性 $\beta_1=0.9$ 容易引起双网络剧烈震荡，工程上通常将 Adam 的一阶动量调低至 $\beta_1 = 0.5$（甚至 $\beta_1 = 0.0$，如 BigGAN / StyleGAN2）并配以 TTUR（Two Time-Scale Update Rule，判别器使用略高于生成器的学习率）。</li>
+</ol>
+<hr>
+<h2 id="7-深度推导与自测思考题">7. 深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1：如果把 <code>GANLoss.forward</code> 中两行代码的顺序调换，在 Needle 和 PyTorch 中分别会发生什么？</summary><div class="details-body"><p><strong>问题</strong>：假设某工程师将 <code>GANLoss.forward</code> 错误地写成如下顺序（先用当前 <code>model_D</code> 算出 <code>fake_Y</code>，再调用 <code>_update_D</code> 更新 <code>model_D</code>）：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">forward_buggy</span>(<span class="hljs-params">self, fake_X, real_X</span>):
+    fake_Y = <span class="hljs-variable language_">self</span>.model_D(fake_X)       <span class="hljs-comment"># (A) 用旧权重 W_D 构建前向图</span>
+    <span class="hljs-variable language_">self</span>._update_D(real_X, fake_X)      <span class="hljs-comment"># (B) opt_D.step() 就地修改 W_D -&gt; W_D&#x27; !</span>
+    batch_size = real_X.shape[<span class="hljs-number">0</span>]
+    ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    loss = <span class="hljs-variable language_">self</span>.loss_D(fake_Y, ones)    <span class="hljs-comment"># (C) 后续外部调用 loss.backward()</span>
+    <span class="hljs-keyword">return</span> loss
+</code></pre>
+<p><strong>深度解答</strong>：</p>
+<ol>
+<li><strong>数学与算法层面（梯度版本撕裂）</strong>：前向步骤 <code>(A)</code> 中保存的激活值 <code>fake_Y</code> 以及隐层 ReLU 掩码是由<strong>旧权重 $W_D$</strong> 计算的；但步骤 <code>(B)</code> 执行 <code>opt_D.step()</code> 后，<code>model_D</code> 参数张量底层的内存数据已被修改为<strong>新权重 $W_D'$</strong>。当外部执行 <code>loss.backward()</code> 时，反向算子读取了新的 $W_D'$ 来对旧激活求导——前向与反向使用了两套不一致的权重，导致计算出的梯度既不是旧 $D$ 的真梯度，也不是新 $D'$ 的真梯度！</li>
+<li><strong>PyTorch 中的运行结果（直接抛出 RuntimeError）</strong>：PyTorch 对每个可微张量维护了 <strong>In-place Version Counter（原地修改版本号）</strong>。步骤 <code>(A)</code> 在保存 <code>W_D</code> 供反向传播使用时记录了版本号 <code>v</code>；步骤 <code>(B)</code> 的 <code>opt_D.step()</code> 原地更新了 <code>W_D</code>，使其版本号递增为 <code>v + 1</code>。当外部调用 <code>loss.backward()</code> 时，PyTorch 自动微分引擎检测到版本号不匹配，立即抛出经典报错：
+<code>RuntimeError: one of the variables needed for gradient computation has been modified by an inplace operation</code>。</li>
+<li><strong>Needle 中的运行结果（静默逻辑 Bug！）</strong>：在 HW1/HW2 版本的 Needle 中，自动微分引擎没有实现版本号校验，且 <code>opt_D.step()</code> 是直接替换 <code>param.data = ...</code>（或修改 <code>cached_data</code>）。因此代码<strong>不会报错崩溃</strong>，而是静默地用陈旧的 <code>fake_Y</code> 和更新后的 <code>W_D'</code> 算出错误梯度！在写 <code>GANLoss</code> 这类包含副作用（Side Effect）的前向模块时，<strong>必须确保所有对共享权重的 <code>step()</code> 发生在构建最终返回计算图之前</strong>。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2：如何从 Notebook 实测的 <code>A</code> 与 <code>gA</code> 数值反推出两者之间的正交矩阵 $Q$？</summary><div class="details-body"><p><strong>问题</strong>：原 Notebook 训练得到真实矩阵 $A = \begin{bmatrix} 1.0 & 2.0 \\ -0.2 & 0.5 \end{bmatrix}$ 与生成器权重 $g_A \approx \begin{bmatrix} 0.425 & -0.068 \\ -0.970 & -2.064 \end{bmatrix}$。请给出求解最优正交矩阵 $Q \in O(2)$ 使得 $\|Q A - g_A\|_F$ 最小的解析方法，并检验 $Q$ 是纯旋转还是含镜面反射？</p>
+<p><strong>深度解答</strong>：</p>
+<ol>
+<li><strong>正交 Procrustes 问题（Orthogonal Procrustes Problem）解析解</strong>：
+目标等价于最大化矩阵内积：
+\[\min_{Q^T Q = I} \|Q A - g_A\|_F^2 = \|A\|_F^2 + \|g_A\|_F^2 - 2\operatorname{tr}(Q A g_A^T)\]
+对矩阵 $M = g_A A^T$ 做奇异值分解（SVD）：$M = U \Sigma V^T$，则最优正交矩阵的闭式解为：
+\[Q^* = U V^T\]</li>
+<li><strong>使用行列式快速判断旋转 vs. 反射</strong>：
+直接计算 $\det(A)$ 与 $\det(g_A)$ 的符号（因为若 $g_A \approx Q A$，则 $\det(g_A) \approx \det(Q)\det(A)$）：
+<ul>
+<li>$\det(A) = 1.0 \times 0.5 - 2.0 \times (-0.2) = 0.5 + 0.4 = +0.90 > 0$；</li>
+<li>$\det(g_A) = 0.425 \times (-2.064) - (-0.068) \times (-0.970) \approx -0.877 - 0.066 = -0.943 < 0$。
+注意 $|\det(g_A)| \approx 0.943$ 与 $|\det(A)| = 0.90$ 非常接近（面积缩放因子一致），而符号相反，意味着 $\det(Q^*) = -1$！</li>
+</ul>
+</li>
+<li><strong>几何结论</strong>：生成器不仅对潜空间做了旋转，还叠加了一次<strong>镜面反射（Reflection）</strong>。在 $g_A \approx Q A$ 下，大约对应 $Q \approx g_A A^{-1} = \begin{bmatrix} 0.425 & -0.068 \\ -0.970 & -2.064 \end{bmatrix} \cdot \frac{1}{0.9}\begin{bmatrix} 0.5 & -2.0 \\ 0.2 & 1.0 \end{bmatrix} \approx \begin{bmatrix} 0.221 & -1.020 \\ -0.998 & -0.138 \end{bmatrix}$，可以看到两行长度均近似为 $1$ 且点积近似为 $0$（$Q Q^T \approx I_2$），完美印证了二维高斯的 $O(2)$ 正交不变性！</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：若要将本讲的 <code>GANLoss</code> 升级为 WGAN-GP（带梯度惩罚的 Wasserstein GAN），Needle 的自动微分引擎需要满足什么核心特性？</summary><div class="details-body"><p><strong>问题</strong>：Lecture 20 提到原始 GAN 在分布支撑集不重叠时 JS 散度恒为常数，而 <strong>WGAN-GP</strong> 通过在真实样本与伪造样本的随机插值点 $\hat{x} = \epsilon x + (1 - \epsilon) G(z)$ 上施加 1-Lipschitz 梯度惩罚来稳定训练：
+\[\mathcal{L}_D^{\text{WGAN-GP}} = \mathbb{E}[D(G(z))] - \mathbb{E}[D(x)] + \lambda \, \mathbb{E}_{\hat{x}}\Big[\big(\|\nabla_{\hat{x}} D(\hat{x})\|_2 - 1\big)^2\Big]\]
+在 Needle 中实现这一损失项，需要底层 Autograd 引擎具备什么能力？与本讲的 <code>detach()</code> 有何关联？</p>
+<p><strong>深度解答</strong>：</p>
+<ol>
+<li><strong>核心需求：高阶微分 / 二阶反向传播（Double Backward / Differentiable Adjoint Graph）</strong>。
+惩罚项中包含判别器输出对输入 $\hat{x}$ 的梯度 $\nabla_{\hat{x}} D(\hat{x})$，而优化判别器权重 $W_D$ 时，又需要对整个 $\mathcal{L}_D^{\text{WGAN-GP}}$ 关于 $W_D$ 再求一次导（即求混合二阶偏导 $\frac{\partial}{\partial W_D}\big(\|\nabla_{\hat{x}} D(\hat{x})\|_2 - 1\big)^2$）。</li>
+<li><strong>与 Lecture 04 Needle 设计的完美闭环</strong>：
+还记得 Lecture 04 中为什么强调 Needle 的 <code>Op.gradient(out_grad, node)</code> <strong>必须使用 Needle 自身的 <code>Tensor</code> 算子（而非底层 raw <code>NDArray</code> / NumPy）来构造伴随梯度</strong>吗？正是为了把“反向传播过程本身”也构建成一个可微的<strong>扩展计算图（Extended Computation Graph）</strong>！只要 <code>compute_gradient_of_variables</code> 返回的 <code>grad_x</code> 保留计算图（不调用 <code>.detach()</code>），就可以继续对其做平方、求和并再次调用 <code>.backward()</code> 把二阶梯度反传给 $W_D$。</li>
+<li><strong>关键注意点</strong>：
+<ul>
+<li>构造插值点 $\hat{x} = \epsilon \cdot \text{real\_X} + (1-\epsilon) \cdot \text{fake\_X.detach()}$ 时，依然必须对 <code>fake_X</code> 调用 <code>.detach()</code>，否则梯度惩罚项的二阶导会意外穿过插值点反传回生成器 $G$；</li>
+<li>判别器最后一层去掉 Softmax/Sigmoid，改为单标量输出（Critic，<code>nn.Linear(10, 1)</code>），且一般不能在判别器中使用 <code>BatchNorm</code>（因为 BatchNorm 引入跨样本耦合，破坏了逐样本独立计算 $\nabla_{\hat{x}_i} D(\hat{x}_i)$ 的前提，通常改用 <code>LayerNorm</code>）。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec20/"><span class="pager-dir">← 上一节 (Lec 20)</span><span class="pager-title">L20 生成模型（GAN/Diff）</span></a>
+        <a class="pager-card next" href="../lec22/"><span class="pager-dir">下一节 (Lec 22) →</span><span class="pager-title">L22 预训练模型定制微调</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#1-全课程系统定位与核心瓶颈context-amp-learning-map">1. 全课程系统定位与核心瓶颈（Context &amp;amp; Learning Map）</a></li><li class="toc-h2"><a href="#2-采样机制与二维高斯协方差的正交不变性推导">2. 采样机制与二维高斯协方差的正交不变性推导</a></li><li class="toc-h3"><a href="#21-行向量布局下的协方差矩阵为什么是-at-a">2.1 行向量布局下的协方差矩阵为什么是 $A^T A$？</a></li><li class="toc-h3"><a href="#22-为什么-ga-与-a-截然不同但-gat-ga-高度吻合">2.2 为什么 gA 与 A 截然不同，但 gA.T @ gA 高度吻合？</a></li><li class="toc-h3"><a href="#23-采样函数-sampleg-的张量与显存生命周期">2.3 采样函数 sample_G 的张量与显存生命周期</a></li><li class="toc-h2"><a href="#3-二分类-softmaxloss-与非饱和目标的梯度动力学推导">3. 二分类 SoftmaxLoss 与非饱和目标的梯度动力学推导</a></li><li class="toc-h3"><a href="#31-2-class-softmaxloss-iff-bcewithlogitsloss-的精确等价性">3.1 2-Class SoftmaxLoss $\iff$ BCEWithLogitsLoss 的精确等价性</a></li><li class="toc-h3"><a href="#32-为什么必须用非饱和目标替代原始-minimax-目标">3.2 为什么必须用非饱和目标替代原始 Minimax 目标？</a></li><li class="toc-h2"><a href="#4-needle-自动微分计算图与-detach-梯度分离深度剖析">4. Needle 自动微分计算图与 detach() 梯度分离深度剖析</a></li><li class="toc-h3"><a href="#41-updated-的计算图与-detach-截断机制">4.1 update_D 的计算图与 detach() 截断机制</a></li><li class="toc-h3"><a href="#42-updateg-的计算图与借道不更新现象">4.2 update_G 的计算图与“借道不更新”现象</a></li><li class="toc-h2"><a href="#5-ganloss-模块化抽象架构解耦与计算复用剖析">5. GANLoss 模块化抽象：架构解耦与计算复用剖析</a></li><li class="toc-h3"><a href="#两种实现方案的工程对比">两种实现方案的工程对比</a></li><li class="toc-h2"><a href="#6-训练循环细节与从-2d-toy-到真实大尺度-gan-的工程演进">6. 训练循环细节与从 2D Toy 到真实大尺度 GAN 的工程演进</a></li><li class="toc-h2"><a href="#7-深度推导与自测思考题">7. 深度推导与自测思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 02：机器学习基础复习与 Softmax 回归 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="交叉熵损失、矩阵化梯度推导、数值稳定性（Log-Sum-Exp）与小批量 SGD" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec02/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link active" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 02 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 02：机器学习基础复习与 Softmax 回归</h1>
+        <p class="chapter-subtitle">交叉熵损失、矩阵化梯度推导、数值稳定性（Log-Sum-Exp）与小批量 SGD</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec02/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲为 CMU 10-414 / 10-714 <em>Deep Learning Systems: Algorithms and Implementation</em>（Fall 2026，8 月 27 日，授课教师 Tim Dettmers 与 Tianqi Chen）第 2 讲完整讲义译注。本讲涵盖三个核心主题：<strong>mugrade 自动评测系统的使用流程</strong>、<strong>机器学习作为数据驱动编程的基本框架与三大要素</strong>，以及以 <strong>Softmax 回归（Softmax Regression）</strong> 为完整实例的建模、交叉熵损失、梯度下降、小批量随机梯度下降（SGD）与矩阵化梯度推导。</p>
+<hr>
+<h2 id="课程大纲slides-12">课程大纲（Slides 1–2）</h2>
+<p>本讲包含以下三个部分：</p>
+<ol>
+<li><strong>如何使用 mugrade（How to use mugrade）</strong>：课程作业在线注册、API Key 获取、Colab 提交与源码归档流程。</li>
+<li><strong>机器学习基础（Basics of machine learning）</strong>：数据驱动编程范式与机器学习算法的三大基本要素。</li>
+<li><strong>实例剖析：Softmax 回归（Example: softmax regression）</strong>：多分类问题形式化、线性假设函数与矩阵批量表示、分类误差与交叉熵损失、梯度下降与随机梯度下降，以及 Softmax 目标函数的矩阵梯度推导与端到端训练算法。</li>
+</ol>
+<hr>
+<h2 id="一mugrade-自动评测系统使用指南slides-38">一、mugrade 自动评测系统使用指南（Slides 3–8）</h2>
+<p>课程编程作业（HW0–HW4）通过 <strong>mugrade</strong> 平台进行在线自动评分与代码提交，具体操作流程如下：</p>
+<ol>
+<li><strong>课程注册与登录（Slide 4）</strong>：
+<ul>
+<li>访问课程注册链接：<code>https://mugrade.org/courses/1?enroll=664EqzbhsV5p99rbBYf0</code>。</li>
+<li>使用个人的 Andrew Google 账号（<code>@andrew.cmu.edu</code>）登录系统。</li>
+</ul>
+</li>
+<li><strong>进入课程页面（Slide 5）</strong>：
+<ul>
+<li>登录成功后，在课程列表中应可以看到 <strong>Deep Learning Systems</strong>（如 <code>10-714</code>）。点击课程卡片进入作业管理界面。</li>
+</ul>
+</li>
+<li><strong>获取 API Key（Slide 6）</strong>：
+<ul>
+<li>点击页面右上角的 <strong>“Show API Key”</strong> 按钮以查看个人 API Key。</li>
+<li>该 API Key 将用于作业的 Google Colab Notebook 中，以便通过命令行/脚本向 mugrade 服务器提交各题目的运行结果与评分请求。</li>
+</ul>
+</li>
+<li><strong>查看作业详情与各题得分（Slide 7–8）</strong>：
+<ul>
+<li>在 Assignments 列表中点击具体作业（例如 <code>hw0</code>），即可查看截止时间、提交记录、总分以及各子题目的独立得分。</li>
+<li>以 <code>hw0</code> 为例，包含的评测题目依次为：<code>add</code>（10 分）、<code>parse_mnist</code>（10 分）、<code>softmax_loss</code>（10 分）、<code>softmax_regression_epoch</code>（20 分）、<code>nn_epoch</code>（25 分）以及 <code>softmax_regression_epoch_cpp</code>（25 分），满分共 100 分。</li>
+</ul>
+</li>
+<li><strong>上传代码压缩包（Slide 8）</strong>：
+<ul>
+<li>在完成所有题目的在线评测提交后，需将本地或 Colab 中的全部代码文件打包为 <code>.zip</code> 压缩包，并点击作业页面底部的 <strong>“Upload Code Archive”</strong> 按钮上传至 mugrade。</li>
+<li>该源码压缩包不用于自动打分，而是供课程教师与助教进行代码核查与参考。</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2 id="二机器学习基础slides-912">二、机器学习基础（Slides 9–12）</h2>
+<h3 id="21-机器学习作为数据驱动编程slides-1011">2.1 机器学习作为数据驱动编程（Slides 10–11）</h3>
+<p>假设你需要编写一个程序，将手写数字图像自动分类到对应的类别 $0, 1, \dots, 9$（即经典的 <strong>MNIST 数据集</strong> 任务）。</p>
+<p>传统编程思路是：深入思考每个数字的几何与笔画特征，试图总结出“什么样的局部模式决定它是某个数字”的显式规则，并用代码将这些逻辑硬编码下来。然而，即使对于经验丰富的程序员，通过手工编写规则准确识别形态各异的手写数字也几乎是不可能完成的任务。</p>
+<p>相比之下，<strong>（监督）机器学习方法（Supervised ML Approach）</strong> 将其转化为<strong>数据驱动编程（Data-driven Programming）</strong>：收集一组带有已知真实标签（ground-truth labels）的图像构成<strong>训练集（training set）</strong>，将其输入到一个<strong>机器学习算法（machine learning algorithm）</strong>中；只要设计得当，算法便会自动产出一个能够解决该任务的“程序”（即模型 $h$）。</p>
+<figure class="book-figure"><img src="../assets/images/lec02_s11.png" alt="Slide 11：监督学习作为数据驱动编程的流程示意图——将带标签的手写数字训练样本输入机器学习算法，自动产出一个能将输入图像映射到对应数字标签的模型 h" loading="lazy" /><figcaption>Slide 11：监督学习作为数据驱动编程的流程示意图——将带标签的手写数字训练样本输入机器学习算法，自动产出一个能将输入图像映射到对应数字标签的模型 h</figcaption></figure>
+<p>如图所示，输入训练样本对 $(x^{(1)}, 4)$、$(x^{(2)}, 5)$、$(x^{(3)}, 8)$ 等经过机器学习算法训练后，得到模型 $h$，使其满足对输入手写图像 $4, 5, 8$ 分别输出近似于 $4, 5, 8$ 的预测结果。</p>
+<h3 id="22-机器学习算法的三大要素slide-12">2.2 机器学习算法的三大要素（Slide 12）</h3>
+<p>每一个机器学习算法都由以下三个不同的核心要素构成：</p>
+<ol>
+<li><strong>假设类（The hypothesis class）</strong>：即“程序结构”，通过一组<strong>参数（parameters）</strong>进行参数化，用来描述如何将输入（例如数字图像）映射到输出（例如类别标签，或各个类别标签的概率分布）。</li>
+<li><strong>损失函数（The loss function）</strong>：一个用于量化给定假设（即某一组具体参数选择）在目标任务上表现有多“好”（或误差有多大）的函数。</li>
+<li><strong>优化方法（An optimization method）</strong>：一套用于寻找一组参数的计算过程，使该组参数在训练集上的总损失（或平均损失）达到（近似）最小化。</li>
+</ol>
+<hr>
+<h2 id="三实例剖析softmax-回归slides-1326">三、实例剖析：Softmax 回归（Slides 13–26）</h2>
+<p>下面以 <strong>Softmax 回归</strong> 为例，逐一落实上述机器学习三大要素，并完整推导其优化与梯度计算公式。</p>
+<h3 id="31-多分类问题设定slide-14">3.1 多分类问题设定（Slide 14）</h3>
+<p>考虑一个 $k$ 分类问题（$k$-class classification setting），其基本符号定义如下：</p>
+<ul>
+<li><strong>训练数据</strong>：$\left(x^{(i)}, y^{(i)}\right)$，其中 $x^{(i)} \in \mathbb{R}^n$，$y^{(i)} \in \{1, \dots, k\}$，样本索引 $i = 1, \dots, m$。</li>
+<li>$n$：输入数据的特征维度（dimensionality of the input data）。</li>
+<li>$k$：不同类别 / 标签的总数（number of different classes / labels）。</li>
+<li>$m$：训练集中的样本点数（number of points in the training set）。</li>
+</ul>
+<p><strong>示例：$28 \times 28$ MNIST 手写数字分类任务</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">符号</th>
+<th style="text-align:left">含义</th>
+<th style="text-align:left">MNIST 取值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">$n$</td>
+<td style="text-align:left">单张图像展平后的像素维度</td>
+<td style="text-align:left">$n = 28 \cdot 28 = 784$</td>
+</tr>
+<tr>
+<td style="text-align:left">$k$</td>
+<td style="text-align:left">数字类别数（$0 \sim 9$）</td>
+<td style="text-align:left">$k = 10$</td>
+</tr>
+<tr>
+<td style="text-align:left">$m$</td>
+<td style="text-align:left">训练集图像总数</td>
+<td style="text-align:left">$m = 60{,}000$</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="32-线性假设函数与矩阵批量表示slides-1516">3.2 线性假设函数与矩阵批量表示（Slides 15–16）</h3>
+<h4>线性假设函数（Slide 15）</h4>
+<p>假设函数 $h$ 将输入向量 $x \in \mathbb{R}^n$ 映射为一个 $k$ 维实值向量：</p>
+<p>\[h : \mathbb{R}^n \to \mathbb{R}^k\]</p>
+<p>其中第 $i$ 个分量 $h_i(x)$ 表示模型对“该样本标签属于类别 $i$”的某种“置信度 / 信念（belief）”度量——因此，“最可能”的预测类别就是令 $h_i(x)$ 取得最大值的坐标 $i$（即 $\arg\max_i h_i(x)$）。</p>
+<p><strong>线性假设函数（Linear hypothesis function）</strong> 使用线性算子（即矩阵乘法）来实现这一变换：</p>
+<p>\[h_\theta(x) = \theta^T x\]</p>
+<p>其中模型<strong>参数（parameters）</strong>为矩阵 $\theta \in \mathbb{R}^{n \times k}$。</p>
+<h4>矩阵批量表示（Slide 16）</h4>
+<p>在理论表述中更简洁、同时也是实际编程中为了<strong>计算效率</strong>所必须采用的方式，是将数据与运算写成<strong>矩阵批量（matrix batch）</strong>形式。将 $m$ 个样本按行堆叠为输入矩阵 $X$，标签堆叠为向量 $y$：</p>
+<p>\[X \in \mathbb{R}^{m \times n} = \begin{bmatrix} - \; {x^{(1)}}^T \; - \\ \vdots \\ - \; {x^{(m)}}^T \; - \end{bmatrix}, \qquad y \in \{1, \dots, k\}^m = \begin{bmatrix} y^{(1)} \\ \vdots \\ y^{(m)} \end{bmatrix}\]</p>
+<p>此时，将线性假设函数批量应用于整个矩阵 $X$ 可紧凑地写为单次矩阵乘法：</p>
+<p>\[h_\theta(X) = \begin{bmatrix} - \; h_\theta(x^{(1)})^T \; - \\ \vdots \\ - \; h_\theta(x^{(m)})^T \; - \end{bmatrix} = \begin{bmatrix} - \; {x^{(1)}}^T \theta \; - \\ \vdots \\ - \; {x^{(m)}}^T \theta \; - \end{bmatrix} = X\theta \in \mathbb{R}^{m \times k}\]</p>
+<h3 id="33-损失函数设计slides-1718">3.3 损失函数设计（Slides 17–18）</h3>
+<h4>损失函数 #1：分类误差（Classification Error，Slide 17）</h4>
+<p>分类任务中最直观、最简单的损失函数是<strong>分类误差（0-1 损失）</strong>，即直接判断分类器是否预测出错：</p>
+<p>\[\ell_{\mathrm{err}}(h(x), y) = \begin{cases} 0 & \text{if } \arg\max_i h_i(x) = y \\ 1 & \text{otherwise} \end{cases}\]</p>
+<p>我们通常使用分类误差来<strong>评估（assess）</strong>分类器的最终质量（例如测试集错误率）。然而，分类误差作为<strong>优化（optimization）</strong>（即选择最优参数）的目标函数非常糟糕，因为它是<strong>不可微的（not differentiable）</strong>——它在绝大多数位置导数为零，而在决策边界处发生阶跃跳变，无法为基于梯度的优化算法提供有效更新方向。</p>
+<h4>损失函数 #2：Softmax / 交叉熵损失（Softmax / Cross-Entropy Loss，Slide 18）</h4>
+<p>为了构造光滑可微的替代损失函数，我们首先对假设函数的输出（logits）取指数并做归一化，使其所有分量严格为正且总和为 $1$，从而将其转化为“概率分布”：</p>
+<p>\[z_i = p(\text{label} = i) = \frac{\exp(h_i(x))}{\sum_{j=1}^k \exp(h_j(x))} \iff z \equiv \mathrm{softmax}(h(x))\]</p>
+<p>随后，将损失函数定义为真实类别 $y$ 所对应预测概率的<strong>负对数（negative log probability）</strong>，这就是 <strong>Softmax 损失</strong> 或 <strong>交叉熵损失（cross-entropy loss）</strong>：</p>
+<p>\[\ell_{\mathrm{ce}}(h(x), y) = -\log p(\text{label} = y) = -h_y(x) + \log \sum_{j=1}^k \exp\big(h_j(x)\big)\]</p>
+<h3 id="34-softmax-回归优化问题与梯度下降slides-1921">3.4 Softmax 回归优化问题与梯度下降（Slides 19–21）</h3>
+<h4>优化问题形式化（Slide 19）</h4>
+<p>机器学习算法的第三个要素是求解对应优化问题的方法，即最小化训练集上的平均损失：</p>
+<p>\[\operatorname*{minimize}_{\theta} \; \frac{1}{m} \sum_{i=1}^m \ell\big(h_\theta(x^{(i)}), y^{(i)}\big)\]</p>
+<p>对于 <strong>Softmax 回归</strong>（即选用线性假设类 $h_\theta(x) = \theta^T x$ 与 Softmax 交叉熵损失 $\ell_{\mathrm{ce}}$），其优化目标具体写为：</p>
+<p>\[\operatorname*{minimize}_{\theta} \; \frac{1}{m} \sum_{i=1}^m \ell_{\mathrm{ce}}\big(\theta^T x^{(i)}, y^{(i)}\big)\]</p>
+<p>那么，如何求得解决该优化问题的参数 $\theta$？</p>
+<h4>梯度定义与局部最速上升方向（Slide 20）</h4>
+<p>对于一个以矩阵为输入、标量为输出的函数 $f : \mathbb{R}^{n \times k} \to \mathbb{R}$，其<strong>梯度（gradient）</strong>定义为与输入矩阵同形状的偏导数矩阵：</p>
+<p>\[\nabla_\theta f(\theta) \in \mathbb{R}^{n \times k} = \begin{bmatrix} \dfrac{\partial f(\theta)}{\partial \theta_{11}} & \cdots & \dfrac{\partial f(\theta)}{\partial \theta_{1k}} \\ \vdots & \ddots & \vdots \\ \dfrac{\partial f(\theta)}{\partial \theta_{n1}} & \cdots & \dfrac{\partial f(\theta)}{\partial \theta_{nk}} \end{bmatrix}\]</p>
+<p>梯度 $\nabla_\theta f(\theta)$ 指向函数 $f$ 在当前点局部<strong>增长最快</strong>的方向（几何上垂直于当前点所在的等高线切线，指向函数值增大的一侧）。</p>
+<figure class="book-figure"><img src="../assets/images/lec02_s20.png" alt="Slide 20：矩阵输入标量输出函数的梯度定义与二维参数空间等高线上的梯度方向示意图" loading="lazy" /><figcaption>Slide 20：矩阵输入标量输出函数的梯度定义与二维参数空间等高线上的梯度方向示意图</figcaption></figure>
+<h4>梯度下降迭代更新与学习率影响（Slide 21）</h4>
+<p>为了<strong>最小化</strong>目标函数 $f(\theta)$，<strong>梯度下降（Gradient Descent）</strong>算法沿着负梯度方向反复执行迭代更新：</p>
+<p>\[\theta := \theta - \alpha \nabla_\theta f(\theta)\]</p>
+<p>其中 $\alpha > 0$ 称为<strong>步长（step size）</strong>或<strong>学习率（learning rate）</strong>。学习率的选取直接决定收敛行为：</p>
+<ul>
+<li><strong>$\alpha = 0.05$（偏小）</strong>：每步移动幅度较小，沿着最速下降轨迹平滑、单调地逼近极小值点，但所需迭代步数较多。</li>
+<li><strong>$\alpha = 0.2$（适中）</strong>：能够在较少步数内快速且稳定地收敛至极小值点。</li>
+<li><strong>$\alpha = 0.42$（偏大）</strong>：步长过大导致每次更新跨过峡谷底部，在等高线两侧剧烈震荡（zig-zag），收敛显著变慢（若进一步增大则会发散）。</li>
+</ul>
+<figure class="book-figure"><img src="../assets/images/lec02_s21.png" alt="Slide 21：梯度下降更新规则及三种不同学习率（α = 0.05、0.2、0.42）在二维等高线上的优化轨迹对比" loading="lazy" /><figcaption>Slide 21：梯度下降更新规则及三种不同学习率（α = 0.05、0.2、0.42）在二维等高线上的优化轨迹对比</figcaption></figure>
+<h3 id="35-随机梯度下降stochastic-gradient-descent-sgdslide-22">3.5 随机梯度下降（Stochastic Gradient Descent, SGD，Slide 22）</h3>
+<p>在机器学习中，目标函数通常是海量单个样本损失之和（或平均）。如果每做<strong>一次</strong>参数更新都必须遍历全部 $m$ 个训练样本以计算精确梯度，计算代价过于高昂。</p>
+<p>取而代之的是 <strong>随机梯度下降（SGD）</strong>：将数据集划分为若干<strong>小批量（minibatch）</strong>，每次仅基于一个小批量估计梯度并执行一次参数更新，从而在单次数据遍历（epoch）内完成多次高效的参数更新。</p>
+<p>算法流程如下：</p>
+<ul>
+<li><strong>重复（Repeat）</strong>：
+<ol>
+<li>采样一个小批量数据：$X \in \mathbb{R}^{B \times n},\; y \in \{1, \dots, k\}^B$（批量大小为 $B$）。</li>
+<li>更新参数：</li>
+</ol>
+</li>
+</ul>
+<p>\[\theta := \theta - \frac{\alpha}{B} \sum_{i=1}^B \nabla_\theta \ell\big(h_\theta(x^{(i)}), y^{(i)}\big)\]</p>
+<h3 id="36-softmax-目标函数的梯度推导slides-2325">3.6 Softmax 目标函数的梯度推导（Slides 23–25）</h3>
+<p>现在的核心问题是：如何计算单样本及批量形式下 Softmax 交叉熵损失对参数矩阵 $\theta$ 的梯度 $\nabla_\theta \ell_{\mathrm{ce}}(\theta^T x, y)$？</p>
+<h4>第一步：对 Logit 向量 $h$ 求梯度（Slide 23）</h4>
+<p>先求 Softmax 损失函数本身对输入向量 $h \in \mathbb{R}^k$ 的偏导数：</p>
+<p>\[\begin{aligned}
+\frac{\partial \ell_{\mathrm{ce}}(h, y)}{\partial h_i}
+&= \frac{\partial}{\partial h_i}\left(-h_y + \log \sum_{j=1}^k \exp h_j\right) \\
+&= -\mathbf{1}\{i = y\} + \frac{\exp h_i}{\sum_{j=1}^k \exp h_j}
+\end{aligned}\]</p>
+<p>其中 $\mathbf{1}\{i = y\}$ 为指示函数（当 $i = y$ 时取 $1$，否则取 $0$）。将其写为向量形式：</p>
+<p>\[\nabla_h \ell_{\mathrm{ce}}(h, y) = z - e_y, \qquad \text{where } z = \mathrm{softmax}(h)\]</p>
+<p>此处 $e_y \in \mathbb{R}^k$ 为第 $y$ 个分量等于 $1$、其余分量均为 $0$ 的标准基向量（one-hot 向量）。</p>
+<h4>第二步：计算 $\nabla_\theta \ell_{\mathrm{ce}}(\theta^T x, y)$ 的两种路径（Slide 24）</h4>
+<p>要进一步求出对参数矩阵 $\theta$ 的梯度，本质上需要应用多元微积分的<strong>链式法则（chain rule）</strong>，但涉及矩阵与向量的高阶张量维度会显得颇为繁琐。实践中存在两种主流思路：</p>
+<ul>
+<li><strong>方法 #1（即“正规 / 严格路线”，the right way）</strong>：使用严格的矩阵微分学（matrix differential calculus）、雅可比矩阵（Jacobians）、克罗内克积（Kronecker products）以及矩阵向量化（vectorization）进行严谨推导。</li>
+<li><strong>方法 #2（即“所有人实际都在用的速算技巧”，the hacky quick way that everyone actually does）</strong>：先将所有矩阵和向量“假装成标量”，按一元微积分的链式法则写出导数因子，再根据目标梯度的形状重新排列与转置各矩阵/向量以使维度严格匹配——<strong>并且务必通过数值梯度检验（numerical gradient check）来验证结果的正确性！</strong></li>
+</ul>
+<h4>维度匹配速算与批量矩阵梯度形式（Slide 25）</h4>
+<p>在标题为 <em>“The slide I'm embarrassed to include…”（让我不好意思放进 PPT 的一页……）</em> 的 Slide 25 中，讲义直观展示了方法 #2 的操作过程：</p>
+<ol>
+<li><strong>按标量链式法则形式化展开</strong>：</li>
+</ol>
+<p>\[\frac{\partial}{\partial \theta} \ell_{\mathrm{ce}}(\theta^T x, y) = \frac{\partial \ell_{\mathrm{ce}}(\theta^T x, y)}{\partial \theta^T x} \frac{\partial \theta^T x}{\partial \theta} = \underbrace{(z - e_y)}_{k\text{-dimensional}} \underbrace{(x)}_{n\text{-dimensional}}, \qquad \text{where } z = \mathrm{softmax}(\theta^T x)\]</p>
+<ol start="2">
+<li><strong>按目标形状 $\mathbb{R}^{n \times k}$ 对齐维度</strong>：由于 $\theta \in \mathbb{R}^{n \times k}$，其梯度也必须位于 $\mathbb{R}^{n \times k}$ 空间中，因此将 $n$ 维列向量 $x$ 与 $k$ 维行向量 $(z - e_y)^T$ 相乘（外积），即得单样本梯度：</li>
+</ol>
+<p>\[\nabla_\theta \ell_{\mathrm{ce}}(\theta^T x, y) \in \mathbb{R}^{n \times k} = x (z - e_y)^T\]</p>
+<ol start="3">
+<li><strong>推广至矩阵批量（matrix batch）形式</strong>：对于批量输入 $X \in \mathbb{R}^{B \times n}$，定义行级 Softmax 输出矩阵 $Z = \mathrm{softmax}(X\theta) \in \mathbb{R}^{B \times k}$ 以及对应的 one-hot 标签矩阵 $I_y \in \{0, 1\}^{B \times k}$（第 $i$ 行仅在真实类别列 $y^{(i)}$ 处为 $1$），按同样维度匹配原则（$X^T \in \mathbb{R}^{n \times B}$ 乘以 $(Z - I_y) \in \mathbb{R}^{B \times k}$）得到批量总损失的梯度：</li>
+</ol>
+<p>\[\nabla_\theta \ell_{\mathrm{ce}}(X\theta, y) \in \mathbb{R}^{n \times k} = X^T (Z - I_y), \qquad Z = \mathrm{softmax}(X\theta)\]</p>
+<figure class="book-figure"><img src="../assets/images/lec02_s25.png" alt="Slide 25：基于链式法则与维度匹配的 Softmax 回归梯度推导——单样本外积形式与矩阵批量乘法形式" loading="lazy" /><figcaption>Slide 25：基于链式法则与维度匹配的 Softmax 回归梯度推导——单样本外积形式与矩阵批量乘法形式</figcaption></figure>
+<h3 id="37-汇总完整的-softmax-回归算法slide-26">3.7 汇总：完整的 Softmax 回归算法（Slide 26）</h3>
+<p>尽管背后的微积分推导过程颇具技巧，但最终落地的算法却极其简洁。只需循环执行以下步骤，直至参数或损失收敛：</p>
+<ol>
+<li>遍历训练集中的各个小批量（minibatches）：$X \in \mathbb{R}^{B \times n},\; y \in \{1, \dots, k\}^B$。</li>
+<li>计算行级归一化概率矩阵 $Z = \mathrm{softmax}(X\theta)$ 并更新参数：</li>
+</ol>
+<p>\[\theta := \theta - \frac{\alpha}{B} X^T (Z - I_y)\]</p>
+<p>这就是 Softmax 回归算法的全部内容。正如你在作业（HW0）中将会亲手验证的那样，这个极其简洁的线性算法在 MNIST 手写数字分类任务上即可取得 <strong>低于 8% 的分类错误率</strong>，且完整训练仅需 <strong>几秒钟</strong>。</p>
+<p><strong>下讲预告</strong>：神经网络（Neural Networks，即更具表达能力的“花哨假设类” / fancier hypothesis classes）。</p>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec01/"><span class="pager-dir">← 上一节 (Lec 01)</span><span class="pager-title">L01 导论与课程全景</span></a>
+        <a class="pager-card next" href="../lec03/"><span class="pager-dir">下一节 (Lec 03) →</span><span class="pager-title">L03 手写网络与反向传播</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程大纲slides-12">课程大纲（Slides 1–2）</a></li><li class="toc-h2"><a href="#一mugrade-自动评测系统使用指南slides-38">一、mugrade 自动评测系统使用指南（Slides 3–8）</a></li><li class="toc-h2"><a href="#二机器学习基础slides-912">二、机器学习基础（Slides 9–12）</a></li><li class="toc-h3"><a href="#21-机器学习作为数据驱动编程slides-1011">2.1 机器学习作为数据驱动编程（Slides 10–11）</a></li><li class="toc-h3"><a href="#22-机器学习算法的三大要素slide-12">2.2 机器学习算法的三大要素（Slide 12）</a></li><li class="toc-h2"><a href="#三实例剖析softmax-回归slides-1326">三、实例剖析：Softmax 回归（Slides 13–26）</a></li><li class="toc-h3"><a href="#31-多分类问题设定slide-14">3.1 多分类问题设定（Slide 14）</a></li><li class="toc-h3"><a href="#32-线性假设函数与矩阵批量表示slides-1516">3.2 线性假设函数与矩阵批量表示（Slides 15–16）</a></li><li class="toc-h3"><a href="#33-损失函数设计slides-1718">3.3 损失函数设计（Slides 17–18）</a></li><li class="toc-h3"><a href="#34-softmax-回归优化问题与梯度下降slides-1921">3.4 Softmax 回归优化问题与梯度下降（Slides 19–21）</a></li><li class="toc-h3"><a href="#35-随机梯度下降stochastic-gradient-descent-sgdslide-22">3.5 随机梯度下降（Stochastic Gradient Descent, SGD，Slide 22）</a></li><li class="toc-h3"><a href="#36-softmax-目标函数的梯度推导slides-2325">3.6 Softmax 目标函数的梯度推导（Slides 23–25）</a></li><li class="toc-h3"><a href="#37-汇总完整的-softmax-回归算法slide-26">3.7 汇总：完整的 Softmax 回归算法（Slide 26）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

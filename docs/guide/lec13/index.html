@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 13：硬件加速与 NDArray 后端现场实现（Notebook） · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="Stride 视图零拷贝（transpose/reshape/broadcast）、Compact 与 C++/CUDA 绑定" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec13/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link active" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 13 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 13：硬件加速与 NDArray 后端现场实现（Notebook）</h1>
+        <p class="chapter-subtitle">Stride 视图零拷贝（transpose/reshape/broadcast）、Compact 与 C++/CUDA 绑定</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec13/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲是 Needle 从“依赖 NumPy 的教学原型”迈向“完整异构深度学习系统”的关键转折点。在前两讲建立 CPU 缓存分块（Cache Tiling / SIMD）与 GPU 并行编程模型（SIMT / Shared Memory）的理论基础之后，本讲落脚于<strong>系统脚手架的工程实现</strong>：如何将多维张量语义（Shape / Stride / Offset）保留在轻量级 Python 前端，而将高密度的扁平一维缓冲区计算下沉至通过 <code>pybind11</code> 绑定的 C++/CUDA 底层内核。</p>
+<hr>
+<h2 id="一系统分层与端到端调用架构">一、系统分层与端到端调用架构</h2>
+<p>在现代深度学习框架（PyTorch ATen、TVM <code>NDArray</code>、Needle <code>backend_ndarray</code>）中，最核心的架构决策是<strong>控制流与数据布局逻辑（Python 前端）</strong>与<strong>扁平内存计算内核（C++/CUDA 后端）</strong>的解耦。</p>
+<pre><code class="hljs language-text">+-----------------------------------------------------------------------------+
+|  Layer 1: Autograd &amp; Module Layer (python/needle/autograd.py, ops/, nn/)    |
+|    needle.Tensor  --(cached_data)--&gt;  NDArray                               |
+|    Op.compute() / Op.gradient() 只操作抽象数组接口，完全不感知 CPU/CUDA 细节  |
++--------------------------------------+--------------------------------------+
+                                       |
+                                       v
++-----------------------------------------------------------------------------+
+|  Layer 2: Strided NDArray Frontend (python/needle/backend_ndarray/ndarray.py)|
+|    五元组状态: (_handle, _shape, _strides, _offset, _device)                  |
+|    • 零拷贝视图变换: permute / reshape / broadcast_to / __getitem__            |
+|    • 连续性校验与物化: is_compact() -&gt; compact()                              |
+|    • 设备动态分发: BackendDevice.__getattr__(name) -&gt; getattr(self.mod, name) |
++-------------------+---------------------------+-----------------------------+
+                    |                           |                             |
+                    v                           v                             v
+         +---------------------+   +-------------------------+   +--------------------------+
+         | ndarray_backend_    |   | ndarray_backend_cpu.so  |   | ndarray_backend_cuda.so  |
+         | numpy.py (参考实现)  |   | (pybind11 + C++11/SIMD) |   | (pybind11 + nvcc/CUDA)   |
+         | 1D np.ndarray 桩代码 |   | AlignedArray (256B对齐)  |   | CudaArray (cudaMalloc)   |
+         +---------------------+   +-------------------------+   +--------------------------+
+</code></pre>
+<h3 id="为什么计算内核只处理扁平一维连续数组">为什么计算内核只处理“扁平一维连续数组”？</h3>
+<p>如果让每一个底层算子（<code>EwiseAdd</code>、<code>EwiseMul</code>、<code>Matmul</code>、<code>ReduceSum</code> 等）都原生支持任意维度的 <code>shape</code>、<code>strides</code> 与 <code>offset</code>，C++/CUDA 内核代码量将成倍膨胀，且内层循环引入的跨步索引计算会直接破坏 CPU 的 <strong>AVX2/AVX-512 向量化</strong>与 GPU 的 <strong>Warp 合并访存（Memory Coalescing）</strong>。</p>
+<p>Needle 采用的工程折中极为简洁：</p>
+<ol>
+<li><strong>所有元数据视图操作</strong>（转置、广播、切片、重塑）在 Python 层通过 $O(d)$ 代价的 <code>NDArray.make(...)</code> <strong>零拷贝</strong>完成；</li>
+<li><strong>仅保留 3 个感知 Stride 的底层内存重排内核</strong>：<code>Compact</code>、<code>EwiseSetitem</code>、<code>ScalarSetitem</code>；</li>
+<li><strong>所有其余计算内核</strong>在进入 C++/CUDA 前先由 Python 层调用 <code>self.compact()</code>，从而保证进入内核的 <code>_handle</code> 一定是 <code>offset == 0</code> 且行主序连续的扁平数组，内核只需执行极简一维遍历 <code>for (i = 0..N-1)</code> 或 1D Grid-Stride 映射 <code>gid = blockIdx.x * blockDim.x + threadIdx.x</code>。</li>
+</ol>
+<hr>
+<h2 id="二stride-offset-零拷贝视图代数">二、Stride / Offset 零拷贝视图代数</h2>
+<p>在 Needle 中，一个 <code>NDArray</code> 并不直接持有嵌套多维指针，而是由五元组 $(\text{handle}, \text{shape}, \text{strides}, \text{offset}, \text{device})$ 定义对一块扁平一维 <code>float32</code> 内存的逻辑解释。</p>
+<h3 id="1-多维逻辑坐标到一维物理索引的仿射映射">1. 多维逻辑坐标到一维物理索引的仿射映射</h3>
+<p>设张量维度为 $d = \text{ndim}$，形状为 $N = (N_0, N_1, \dots, N_{d-1})$，步长为 $s = (s_0, s_1, \dots, s_{d-1})$，偏移量为 $\text{offset}$。任意逻辑坐标 $(i_0, i_1, \dots, i_{d-1})$（满足 $0 \le i_k < N_k$）对应的底层一维缓冲区的<strong>元素索引</strong>为：</p>
+<p>\[\text{idx}_{\text{phys}}(i_0, i_1, \dots, i_{d-1}) = \text{offset} + \sum_{k=0}^{d-1} i_k \cdot s_k\]</p>
+<p>对应的字节地址偏移为 $\text{idx}_{\text{phys}} \times \text{sizeof}(\text{float})$（在 <code>float32</code> 下为 $4$ 字节）。</p>
+<h3 id="2-行主序紧凑步长compact-strides与-iscompact-双重判定">2. 行主序紧凑步长（Compact Strides）与 <code>is_compact()</code> 双重判定</h3>
+<p>当张量在内存中以 C 风格行主序（Row-Major）紧密排列时，最内层维度 $d-1$ 相邻元素紧邻（步长为 $1$），第 $k$ 维前进 1 步需跨过其右侧所有维度的元素总数：</p>
+<p>\[s_k^{\text{compact}} = \prod_{j=k+1}^{d-1} N_j, \qquad s_{d-1}^{\text{compact}} = 1\]</p>
+<p>这正是 <code>NDArray.compact_strides(shape)</code> 从右向左累乘计算的闭式解：</p>
+<ul>
+<li><code>shape = (2, 3)</code> $\implies$ <code>compact_strides = (3, 1)</code>；</li>
+<li><code>shape = (2, 3, 4)</code> $\implies$ <code>compact_strides = (12, 4, 1)</code>。</li>
+</ul>
+<p>然而，在 <code>ndarray.py</code> 中，<code>is_compact()</code> 的判定条件<strong>并非仅检查步长相等</strong>，而是必须同时满足两个条件：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">is_compact</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">bool</span>:
+    <span class="hljs-keyword">return</span> (
+        <span class="hljs-variable language_">self</span>._strides == <span class="hljs-variable language_">self</span>.compact_strides(<span class="hljs-variable language_">self</span>._shape)
+        <span class="hljs-keyword">and</span> prod(<span class="hljs-variable language_">self</span>.shape) == <span class="hljs-variable language_">self</span>._handle.size
+    )
+</code></pre>
+<div class="callout"><p><strong>关键工程不变量：为什么 <code>is_compact()</code> 必须同时校验 <code>prod(self.shape) == self._handle.size</code>？</strong></p>
+<p>底层 C++/CUDA 逐元素内核（如 <code>EwiseAdd(a, b, out)</code>）直接以 <code>a.size</code>（即底层 <code>_handle.size</code>）和 <code>a.ptr[0]</code> 为起点遍历整个物理缓冲区，并不接收 <code>offset</code> 或 <code>shape</code>。考虑一维数组 <code>x</code> 长度为 <code>6</code>（<code>_handle.size = 6</code>），对其做切片 <code>s = x[2:5]</code>：</p>
+<ul>
+<li>此时 <code>s.shape = (3,)</code>，<code>s.strides = (1,)</code>，与 <code>compact_strides((3,)) == (1,)</code> <strong>完全一致</strong>；</li>
+<li>但 <code>s._offset = 2</code> 且 <code>s._handle.size = 6 != 3</code>！</li>
+</ul>
+<p>如果不检查 <code>prod(self.shape) == self._handle.size</code>，<code>s</code> 会被误判为 compact，导致 <code>EwiseAdd</code> 从 <code>ptr[0]</code> 开始错误读取 <code>x[0..2]</code> 而非 <code>x[2..4]</code>，甚至产生越界写或维度不匹配错误。同时由于物理内存非负约束，只要 <code>strides</code> 为严格紧凑步长且总元素数恰好占满整个 <code>_handle.size</code>，即可反推 <code>offset</code> 必然为 <code>0</code>（除非存在越界构造）。</p>
+</div>
+<h3 id="3-交互式-stride-offset-零拷贝视图实验室">3. 交互式 Stride / Offset 零拷贝视图实验室</h3>
+<p>使用下方交互计算器动态切换 <code>原始 Compact</code>、<code>transpose(1, 0)</code>、切片 <code>[1:, ::2]</code> 与 <code>broadcast_to</code> 视图，实时观察 <code>shape</code>、<code>strides</code>、<code>offset</code> 与逻辑坐标 <code>[1, 1]</code> 物理索引的变化，以及 <code>is_compact()</code> 状态的翻转：</p>
+<div data-widget="dlsys-stride-lab"></div>
+<h3 id="4-四大零拷贝视图变换的精确代数规则">4. 四大零拷贝视图变换的精确代数规则</h3>
+<p>以下逐一推导 <code>ndarray.py</code> 中四个核心零拷贝方法的数学变换规则、前置约束及潜在陷阱。</p>
+<h4>（1）维度重排：<code>permute(new_axes)</code></h4>
+<p>给定维度排列 $\pi = (\pi_0, \pi_1, \dots, \pi_{d-1})$（为 $\{0, \dots, d-1\}$ 的一个置换）：</p>
+<p>\[N'_k = N_{\pi_k}, \qquad s'_k = s_{\pi_k}, \qquad \text{offset}' = \text{offset}\]</p>
+<p><strong>证明正确性</strong>：新视图中坐标 $(j_0, \dots, j_{d-1})$ 访问的物理位置为 $\text{offset} + \sum_k j_k s_{\pi_k}$，恰好等于原张量在坐标 $i_{\pi_k} = j_k$ 处的物理位置。例如 <code>BHWC</code> $\to$ <code>BCHW</code> 只需调用 <code>permute((0, 3, 1, 2))</code>，零内存拷贝完成通道前置。</p>
+<h4>（2）形状重塑：<code>reshape(new_shape)</code></h4>
+<p><strong>前置条件</strong>：</p>
+<ol>
+<li>总元素数守恒：$\prod_k N'_k = \prod_k N_k$；</li>
+<li>必须处于紧凑状态：<code>self.is_compact() == True</code>（在 Needle 中若不紧凑需先显式调用 <code>.compact()</code>，再 <code>.reshape(...)</code>）。</li>
+</ol>
+<p><strong>变换公式</strong>：</p>
+<p>\[N' = \text{new\_shape}, \qquad s' = \text{compact\_strides}(\text{new\_shape}), \qquad \text{offset}' = 0\]</p>
+<p><strong>为什么非紧凑张量一般不能零拷贝 <code>reshape</code>？</strong>
+假设将 $2 \times 3$ 矩阵转置为 $3 \times 2$ 视图（<code>shape=(3,2), strides=(1,3)</code>），其逻辑展平顺序对应的物理索引序列为 <code>[0, 3, 1, 4, 2, 5]</code>。若试图将其零拷贝 <code>reshape((6,))</code>，单个一维步长 $s'_0$ 只能生成等差数列 $\text{offset} + i \cdot s'_0$，而 <code>[0, 3, 1, 4, 2, 5]</code> 的相邻差值在 $+3$ 与 $-2$ 之间交替，<strong>无法用任何仿射步长表示</strong>，因此必须先 <code>compact()</code> 拷贝重排。</p>
+<h4>（3）零步长广播：<code>broadcast_to(new_shape)</code></h4>
+<p><strong>前置条件</strong>：<code>len(new_shape) == self.ndim</code>，且对每一维 $k \in \{0, \dots, d-1\}$，要么 $N_k = N'_k$，要么 $N_k = 1$。</p>
+<p><strong>变换公式</strong>：</p>
+<p>\[s'_k = \begin{cases} 0, & \text{若 } N_k = 1 \text{ 且 } N'_k \ge 1 \\ s_k, & \text{若 } N_k = N'_k \end{cases}, \qquad \text{offset}' = \text{offset}\]</p>
+<p>对应课堂笔记本中的示例：将 <code>shape=(2, 3), strides=(3, 1)</code> 扩展出第 2 维构造 <code>b = NDArray.make(shape=(2, 3, 4), strides=(3, 1, 0), handle=z._handle, offset=0)</code> 时，由于 $s_2 = 0$，任意 $i_2 \in \{0, 1, 2, 3\}$ 都映射到同一个物理地址 $3 i_0 + i_1 + 0 \cdot i_2$，实现了 $4\times$ 逻辑扩容而<strong>零额外显存占用</strong>。</p>
+<blockquote>
+<p><strong>工程警示（内存别名竞争）</strong>：步长为 <code>0</code> 的广播视图中，多个不同逻辑坐标指向<strong>同一个物理地址</strong>（aliasing）。因此，绝对禁止对广播后的视图执行原地写操作（in-place <code>setitem</code>），否则会引发数据覆盖与 GPU 写-写竞争条件（data race）。</p>
+</blockquote>
+<h4>（4）多维切片：<code>__getitem__(idxs)</code></h4>
+<p>Needle 提供的 <code>process_slice(sl, dim)</code> 已将每一维的切片或整数规范化为显式的正向三元组 $(\text{start}_k, \text{stop}_k, \text{step}_k)$，满足 $0 \le \text{start}_k < \text{stop}_k \le N_k$ 且 $\text{step}_k > 0$。</p>
+<p>设切片后各维的新索引为 $j_k \in \{0, 1, \dots, N'_k - 1\}$，它对应原张量该维的逻辑坐标 $i_k = \text{start}_k + j_k \cdot \text{step}_k$。代入仿射映射公式立即得到：</p>
+<p>\[\text{offset} + \sum_{k=0}^{d-1} (\text{start}_k + j_k \cdot \text{step}_k) \cdot s_k = \underbrace{\left(\text{offset} + \sum_{k=0}^{d-1} \text{start}_k \cdot s_k\right)}_{\text{offset}'} + \sum_{k=0}^{d-1} j_k \cdot \underbrace{(s_k \cdot \text{step}_k)}_{s'_k}\]</p>
+<p>新形状 $N'_k$ 为半开区间 $[\text{start}_k, \text{stop}_k)$ 按步长 $\text{step}_k$ 采样的点数（向上取整）：</p>
+<p>\[N'_k = \left\lceil \frac{\text{stop}_k - \text{start}_k}{\text{step}_k} \right\rceil = \frac{\text{stop}_k - \text{start}_k + \text{step}_k - 1}{\text{step}_k}\]</p>
+<p>验证课堂笔记本中的切片示例：原数组 <code>[1, 2, 3, 4]</code> 视作 $2 \times 2$ 矩阵 <code>y</code>（<code>shape=(2, 2), strides=(2, 1), offset=0</code>），取第 1 列 <code>y[:, 1:2]</code> 对应 <code>slices = (slice(0, 2, 1), slice(1, 2, 1))</code>：</p>
+<ul>
+<li>$N' = (2, 1)$；</li>
+<li>$s' = (2 \times 1, 1 \times 1) = (2, 1)$；</li>
+<li>$\text{offset}' = 0 + 0 \times 2 + 1 \times 1 = 1$；
+恰好精确复现笔记中的 <code>z = NDArray.make(shape=(2, 1), strides=(2, 1), handle=x._handle, offset=1)</code>，其值为 <code>[[2], [4]]</code>！</li>
+</ul>
+<h3 id="5-四大视图操作属性总览表">5. 四大视图操作属性总览表</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">视图操作</th>
+<th style="text-align:left">新 <code>shape</code></th>
+<th style="text-align:left">新 <code>strides</code></th>
+<th style="text-align:left">新 <code>offset</code></th>
+<th style="text-align:left">拷贝内存？</th>
+<th style="text-align:left">保留 <code>is_compact()</code>？</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>permute(axes)</code></td>
+<td style="text-align:left"><code>(shape[a] for a in axes)</code></td>
+<td style="text-align:left"><code>(strides[a] for a in axes)</code></td>
+<td style="text-align:left">不变</td>
+<td style="text-align:left">否（共享 <code>_handle</code>）</td>
+<td style="text-align:left">仅恒等排列或单元素维重排时保留，一般为 <code>False</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>reshape(new_shape)</code></td>
+<td style="text-align:left"><code>new_shape</code></td>
+<td style="text-align:left"><code>compact_strides(new_shape)</code></td>
+<td style="text-align:left"><code>0</code>（要求原图紧凑）</td>
+<td style="text-align:left">否（共享 <code>_handle</code>）</td>
+<td style="text-align:left"><code>True</code>（前提是输入本身 <code>is_compact()</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>broadcast_to(new_shape)</code></td>
+<td style="text-align:left"><code>new_shape</code></td>
+<td style="text-align:left">扩展维置 <code>0</code>，其余不变</td>
+<td style="text-align:left">不变</td>
+<td style="text-align:left">否（共享 <code>_handle</code>）</td>
+<td style="text-align:left">仅无真实广播且原图紧凑时保留，否则为 <code>False</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>__getitem__(slices)</code></td>
+<td style="text-align:left"><code>ceil((stop-start)/step)</code></td>
+<td style="text-align:left"><code>strides[k] * step_k</code></td>
+<td style="text-align:left"><code>offset + sum(start_k * strides[k])</code></td>
+<td style="text-align:left">否（共享 <code>_handle</code>）</td>
+<td style="text-align:left">仅当选中全量元素且 <code>step=1</code> 时保留，否则为 <code>False</code></td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="三compact-物化算法cpu-里程表-vs-cuda-混合进制解码">三、<code>compact()</code> 物化算法：CPU 里程表 vs. CUDA 混合进制解码</h2>
+<p>当非连续视图需要参与 <code>EwiseAdd</code>、<code>Matmul</code> 等密集计算时，Python 层调用 <code>self.compact()</code> 分配一块大小为 <code>prod(self.shape)</code> 的新 <code>_handle</code>，并调用底层 <code>Compact</code> 内核把源视图按逻辑行主序写入连续目标缓冲区 <code>out</code>。</p>
+<p>这里最核心的工程难题是：<strong>张量的维度 <code>ndim = shape.size()</code> 是在运行时动态传入的，无法在 C++/CUDA 中写死固定层数的嵌套 <code>for</code> 循环</strong>。CPU 与 CUDA 因硬件执行模型不同，必须采用两种截然不同的索引算法。</p>
+<h3 id="1-cpu-后端变维里程表进位算法odometer-loop">1. CPU 后端：变维里程表进位算法（Odometer Loop）</h3>
+<p>CPU 是单线程顺序执行（或外层并行），最适合维护一个长度为 <code>ndim</code> 的当前坐标数组 <code>idxs = {0, 0, ..., 0}</code>，像汽车里程表一样每次将最内层坐标 <code>idxs[ndim - 1]</code> 加 1 并向左逐位进位：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Compact</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+             std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-type">size_t</span> ndim = shape.<span class="hljs-built_in">size</span>();
+  <span class="hljs-type">size_t</span> total = <span class="hljs-number">1</span>;
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int32_t</span> d : shape) total *= d;
+  <span class="hljs-function">std::vector&lt;<span class="hljs-type">int32_t</span>&gt; <span class="hljs-title">idxs</span><span class="hljs-params">(ndim, <span class="hljs-number">0</span>)</span></span>;
+
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> cnt = <span class="hljs-number">0</span>; cnt &lt; total; ++cnt) {
+    <span class="hljs-comment">// 1. 根据当前多维坐标计算源数组物理索引</span>
+    <span class="hljs-type">size_t</span> in_idx = offset;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> k = <span class="hljs-number">0</span>; k &lt; ndim; ++k) {
+      in_idx += <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(idxs[k]) * strides[k];
+    }
+    out-&gt;ptr[cnt] = a.ptr[in_idx];
+
+    <span class="hljs-comment">// 2. 里程表从最内层向最外层进位</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(ndim) - <span class="hljs-number">1</span>; k &gt;= <span class="hljs-number">0</span>; --k) {
+      idxs[k]++;
+      <span class="hljs-keyword">if</span> (idxs[k] &lt; shape[k]) <span class="hljs-keyword">break</span>;
+      idxs[k] = <span class="hljs-number">0</span>;
+    }
+  }
+}
+</code></pre>
+<p><strong>复杂度分析</strong>：虽然进位循环最坏情况执行 $O(d)$ 步，但类似二进制计数器，整个遍历过程中总进位次数满足摊还上界 $\sum_{k=0}^{d-1} \frac{\text{total}}{\prod_{j=k}^{d-1} N_j} < 2 \cdot \text{total}$，因此每次迭代的进位维护是<strong>均摊 $O(1)$</strong>。进一步优化时，还可将 <code>in_idx</code> 做增量更新（仅加减发生进位的维度步长），省去内层乘法求和循环。</p>
+<p><code>EwiseSetitem</code> 与 <code>ScalarSetitem</code> 与 <code>Compact</code> 完全对称，仅需反转读写方向：</p>
+<ul>
+<li><code>Compact</code>：<code>out-&gt;ptr[cnt] = a.ptr[strided_idx]</code>（从非连续源读，向连续目标写）；</li>
+<li><code>EwiseSetitem</code>：<code>out-&gt;ptr[strided_idx] = a.ptr[cnt]</code>（从连续源读，向非连续视图写）；</li>
+<li><code>ScalarSetitem</code>：<code>out-&gt;ptr[strided_idx] = val</code>（向非连续视图写入标量）。</li>
+</ul>
+<h3 id="2-cuda-后端无状态混合进制解码mixed-radix-unraveling与-cudavec">2. CUDA 后端：无状态混合进制解码（Mixed-Radix Unraveling）与 <code>CudaVec</code></h3>
+<p>在 GPU SIMT 执行模型中，数万个线程并发启动，每个线程只知道自己的全局一维线性编号 <code>gid = blockIdx.x * blockDim.x + threadIdx.x</code>，线程之间<strong>无法共享顺序递增的里程表状态</strong>。</p>
+<p>因此，每个 CUDA 线程必须独立、无状态地将输出位置 <code>gid</code> 反向解码为多维逻辑坐标 $(i_0, i_1, \dots, i_{d-1})$，再映射为源数组的物理索引 <code>in_idx</code>。</p>
+<h4>混合进制反解码推导</h4>
+<p>在行主序紧凑输出数组 <code>out</code> 中，线性索引 <code>gid</code> 满足混合进制展开式：</p>
+<p>\[\text{gid} = \sum_{k=0}^{d-1} i_k \prod_{j=k+1}^{d-1} N_j = \left(\cdots \left((i_0 N_1 + i_1) N_2 + i_2\right) \cdots \right) N_{d-1} + i_{d-1}\]</p>
+<p>从最内层 $k = d-1$ 向最外层 $k = 0$ 迭代执行取模与整除，即可逐位剥离每个维度坐标 $i_k$：</p>
+<p>\[\text{rem} \leftarrow \text{gid}; \qquad \text{for } k = d-1 \text{ down to } 0:\;\; \begin{cases} i_k = \text{rem} \bmod N_k \\ \text{rem} \leftarrow \lfloor \text{rem} / N_k \rfloor \\ \text{in\_idx} \mathrel{+}= i_k \cdot s_k \end{cases}\]</p>
+<h4>为什么 CUDA 内核必须使用 <code>CudaVec</code> 而不能传入 <code>std::vector</code>？</h4>
+<p>在 <code>src/ndarray_backend_cuda.cu</code> 中，Needle 定义了一个定长结构体 <code>CudaVec</code>：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_VEC_SIZE 8</span>
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">CudaVec</span> {
+  <span class="hljs-type">uint32_t</span> size;
+  <span class="hljs-type">int32_t</span> data[MAX_VEC_SIZE];
+};
+</code></pre>
+<p><strong>硬件级原因</strong>：<code>std::vector&lt;int32_t&gt;</code> 内部持有的是指向<strong>主机端堆内存（Host RAM）</strong>的指针；若将其直接传给 <code>__global__</code> 设备内核，GPU 线程解引用该指针会立刻触发 <code>cudaErrorIllegalAddress</code> 非法访存。而 <code>CudaVec</code> 是纯值语义的 POD 结构体（仅占 $4 + 8 \times 4 = 36$ 字节），通过 CUDA kernel 参数按值传递，由驱动自动拷贝到 GPU 的<strong>常量参数空间（Constant Memory / Parameter Bank）</strong>，所有 Warp 内线程读取 <code>shape.data[k]</code> 与 <code>strides.data[k]</code> 时触发常量缓存广播（Constant Cache Broadcast），几乎零访存延迟！</p>
+<h4><code>CompactKernel</code> 完整实现与访存特征分析</h4>
+<pre><code class="hljs language-cpp"><span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">CompactKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size,
+                              CudaVec shape, CudaVec strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &gt;= size) <span class="hljs-keyword">return</span>;
+
+  <span class="hljs-type">size_t</span> rem = gid;
+  <span class="hljs-type">size_t</span> in_idx = offset;
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(shape.size) - <span class="hljs-number">1</span>; k &gt;= <span class="hljs-number">0</span>; --k) {
+    <span class="hljs-type">size_t</span> coord = rem % shape.data[k];
+    rem /= shape.data[k];
+    in_idx += coord * strides.data[k];
+  }
+  out[gid] = a[in_idx];
+}
+</code></pre>
+<p><strong>硬件访存特征</strong>：</p>
+<ul>
+<li><strong>写入端 <code>out[gid]</code></strong>：同一 Warp 内连续 32 个线程写入连续 128 字节，实现 <strong>100% 合并写入（Coalesced Store）</strong>；</li>
+<li><strong>读取端 <code>a[in_idx]</code></strong>：取决于源视图最内维步长 $s_{d-1}$。若为步长 0 的广播视图（$s_{d-1}=0$），Warp 内全部 32 线程命中同一缓存行并广播；若为大矩阵转置（$s_{d-1} = N$ 很大），读取呈大跨步非合并访问（Strided Load），需消耗多个 32B 内存事务（进阶优化可参考 Shared Memory 分块转置，在片上 SRAM 中完成合并读写转换）。</li>
+</ul>
+<hr>
+<h2 id="四pybind11-ccuda-后端绑定与跨设备内存生命周期">四、<code>pybind11</code> C++/CUDA 后端绑定与跨设备内存生命周期</h2>
+<p>理解 <code>NDArray</code> 如何穿过 Python、C++ 与 CUDA Runtime 边界，是避免段错误（Segfault）、显存泄漏与静默数值 Bug 的核心。</p>
+<h3 id="1-完整端到端执行链路剖析">1. 完整端到端执行链路剖析</h3>
+<p>以本讲笔记本中的四行核心代码为例，追踪每一次跨语言边界调用：</p>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], device=nd.cuda())   <span class="hljs-comment"># Step 1: 构造 + H2D 拷贝</span>
+y = x + <span class="hljs-number">1</span>                                     <span class="hljs-comment"># Step 2: 算子分发 + CUDA Kernel 启动</span>
+y.numpy()                                     <span class="hljs-comment"># Step 3: D2H 拷贝 + NumPy 视图封装</span>
+</code></pre>
+<pre><code class="hljs language-text">Step 1: nd.NDArray([1, 2, 3], device=nd.cuda())
+  └─&gt; NDArray.__init__ -&gt; np.array([1, 2, 3])
+  └─&gt; NDArray.make(shape=(3,), device=cuda())
+        └─&gt; cuda().Array(3)  [pybind11] -&gt; new CudaArray(3) -&gt; cudaMalloc(&amp;ptr, 12B)
+  └─&gt; cuda().from_numpy(np.ascontiguousarray(other), array._handle)
+        └─&gt; [pybind11] cudaMemcpy(out-&gt;ptr, a.request().ptr, 12B, cudaMemcpyHostToDevice)
+
+Step 2: y = x + 1
+  └─&gt; NDArray.__add__(1)
+  └─&gt; NDArray.ewise_or_scalar(other=1, ewise_func=device.ewise_add, scalar_func=device.scalar_add)
+        └─&gt; out = NDArray.make(self.shape, device=self.device)  # cudaMalloc 12B
+        └─&gt; self.device.scalar_add(self.compact()._handle, 1, out._handle)
+              └─&gt; BackendDevice.__getattr__(&quot;scalar_add&quot;) -&gt; ndarray_backend_cuda.scalar_add
+              └─&gt; [pybind11] ScalarAdd(a, val=1.0f, out)
+                    └─&gt; CudaOneDim(3) -&gt; grid=(1,1,1), block=(256,1,1)
+                    └─&gt; ScalarAddKernel&lt;&lt;&lt;grid, block&gt;&gt;&gt;(a.ptr, 1.0f, out-&gt;ptr, 3)
+
+Step 3: y.numpy()
+  └─&gt; self.device.to_numpy(self._handle, self.shape, self.strides, self._offset)
+        └─&gt; [pybind11] numpy_strides[k] = strides[k] * sizeof(float)
+        └─&gt; host_ptr = malloc(a.size * 4)
+        └─&gt; cudaMemcpy(host_ptr, a.ptr, a.size * 4, cudaMemcpyDeviceToHost)  # 隐式同步等待 Kernel 完成!
+        └─&gt; py::capsule deallocate_buffer(host_ptr, [](void* p){ free(p); })
+        └─&gt; return py::array_t&lt;float&gt;(shape, numpy_strides, host_ptr + offset, deallocate_buffer)
+</code></pre>
+<h3 id="2-底层内存对齐与-raii-所有权管理">2. 底层内存对齐与 RAII 所有权管理</h3>
+<h4>（1）CPU <code>AlignedArray</code> 的 256 字节对齐</h4>
+<pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">define</span> ALIGNMENT 256</span>
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">AlignedArray</span> {
+  <span class="hljs-built_in">AlignedArray</span>(<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> size) {
+    <span class="hljs-type">int</span> ret = <span class="hljs-built_in">posix_memalign</span>((<span class="hljs-type">void</span>**)&amp;ptr, ALIGNMENT, size * ELEM_SIZE);
+    <span class="hljs-keyword">if</span> (ret != <span class="hljs-number">0</span>) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">bad_alloc</span>();
+    <span class="hljs-keyword">this</span>-&gt;size = size;
+  }
+  ~<span class="hljs-built_in">AlignedArray</span>() { <span class="hljs-built_in">free</span>(ptr); }
+  <span class="hljs-type">scalar_t</span>* ptr;
+  <span class="hljs-type">size_t</span> size;
+};
+</code></pre>
+<p>为什么不用普通的 <code>malloc</code> 或 <code>new float[size]</code>？标准 <code>malloc</code> 在 64 位平台上通常仅保证 16 字节对齐；而在 CPU 分块矩阵乘法 <code>AlignedDot</code> 中，编译器依靠 <code>__builtin_assume_aligned(a, TILE * ELEM_SIZE)</code>（当 <code>TILE=8, ELEM_SIZE=4</code> 时为 32 字节，对应 AVX2 256-bit 寄存器宽度）生成无惩罚的对齐向量加载指令（<code>vmovaps</code>）。使用 <code>posix_memalign(..., 256, ...)</code> 一步到位同时满足 AVX2（32B）、AVX-512（64B）与 L1 Cache Line（64B）边界对齐。</p>
+<h4>（2）GPU <code>CudaArray</code> 与 <code>pybind11</code> 引用计数无缝对接</h4>
+<pre><code class="hljs language-cpp">py::class_&lt;CudaArray&gt;(m, <span class="hljs-string">&quot;Array&quot;</span>)
+    .<span class="hljs-built_in">def</span>(py::<span class="hljs-built_in">init</span>&lt;<span class="hljs-type">size_t</span>&gt;(), py::return_value_policy::take_ownership)
+    .<span class="hljs-built_in">def_readonly</span>(<span class="hljs-string">&quot;size&quot;</span>, &amp;CudaArray::size)
+    .<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ptr&quot;</span>, &amp;CudaArray::ptr_as_int);
+</code></pre>
+<p>通过 <code>take_ownership</code> 与 C++ 析构函数 <code>~CudaArray() { cudaFree(ptr); }</code> 的 RAII 组合，Python 解释器自动接管 GPU 显存生命周期。<strong>更巧妙的是对零拷贝视图的天然安全支持</strong>：当 <code>z = x.permute((1, 0))</code> 与 <code>x</code> 共享同一个 <code>x._handle</code> 时，Python 会将底层 <code>CudaArray</code> 对象的引用计数加 1；即使原始对象 <code>x</code> 被 <code>del x</code> 销毁，只要视图 <code>z</code> 仍存活，引用计数不为 0，<code>cudaFree</code> 就不会提前触发，彻底杜绝悬空显存指针（dangling GPU pointer）。</p>
+<h3 id="3-fromnumpy-tonumpy-的三大-ffi-关键细节">3. <code>from_numpy</code> / <code>to_numpy</code> 的三大 FFI 关键细节</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">FFI 边界环节</th>
+<th style="text-align:left">底层实现机制</th>
+<th style="text-align:left">若忽略将导致的故障</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>步长单位换算</strong></td>
+<td style="text-align:left">Needle 的 <code>strides</code> 以<strong>元素个数</strong>为单位；<code>py::array_t</code> 遵循 NumPy Buffer Protocol，以<strong>字节数</strong>为单位，因此 <code>to_numpy</code> 中必须执行 <code>c * ELEM_SIZE</code>（即 <code>× 4</code>）</td>
+<td style="text-align:left">NumPy 按字节步长读取导致每错位 1 字节拼接出彻底损坏的 <code>NaN</code> / 垃圾浮点数</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>CUDA 主机缓冲区所有权 (<code>py::capsule</code>)</strong></td>
+<td style="text-align:left">CUDA <code>to_numpy</code> 用 <code>std::malloc</code> 申请 <code>host_ptr</code> 并执行 <code>cudaMemcpyDeviceToHost</code>，通过 <code>py::capsule(host_ptr, [](void* p){ free(p); })</code> 作为 <code>base</code> 对象绑定到 <code>py::array_t</code></td>
+<td style="text-align:left">若不传 <code>capsule</code>，<code>py::array_t</code> 默认执行一次额外深拷贝，导致原始 <code>host_ptr</code> 永久<strong>内存泄漏</strong>；若手动 <code>free(host_ptr)</code> 则 NumPy 读取已释放内存引发 Segfault</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>from_numpy</code> 连续性前置条件</strong></td>
+<td style="text-align:left"><code>NDArray.__init__</code> 在调用 <code>from_numpy</code> 前强制执行 <code>np.ascontiguousarray(other)</code>（且应保证 <code>float32</code> 类型匹配）</td>
+<td style="text-align:left"><code>from_numpy</code> 内部只做原始 <code>memcpy</code> / <code>cudaMemcpyHostToDevice</code>，直接传入转置后的非连续 NumPy 数组会把未重排的物理字节原样拷入设备，导致结果错乱</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="4-新增算子与-ccuda-扩展调试工作流">4. 新增算子与 C++/CUDA 扩展调试工作流</h3>
+<p>按本讲规范，向 Needle 添加一个全新算子（例如 <code>EwiseMul</code> / <code>ScalarMul</code>）需完成四步闭环：</p>
+<ol>
+<li><strong>编写设备内核与主机启动器</strong>（<code>src/ndarray_backend_cuda.cu</code>）：<pre><code class="hljs language-cpp"><span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">ScalarMulKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span> val, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = a[gid] * val;
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarMul</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, <span class="hljs-type">scalar_t</span> val, CudaArray* out)</span> </span>{
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+  ScalarMulKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, val, out-&gt;ptr, out-&gt;size);
+}
+</code></pre>
+</li>
+<li><strong>注册 <code>pybind11</code> 导出符号</strong>：在文件末尾 <code>PYBIND11_MODULE(ndarray_backend_cuda, m)</code> 中取消注释或添加 <code>m.def(&quot;scalar_mul&quot;, ScalarMul);</code>（忘记此步会在 Python 侧抛出 <code>AttributeError: module '...ndarray_backend_cuda' has no attribute 'scalar_mul'</code>）。</li>
+<li><strong>接入前端 <code>NDArray</code> 方法</strong>：在 <code>ndarray.py</code> 中通过 <code>self.ewise_or_scalar(other, self.device.ewise_mul, self.device.scalar_mul)</code> 绑定 <code>__mul__</code>。</li>
+<li><strong>重新编译并用独立进程测试</strong>：
+<ul>
+<li>运行 <code>!make</code> 重新编译 <code>.so</code>；</li>
+<li><strong>为什么必须用 <code>!python tests/mytest.py</code> 而非在 Jupyter/Colab 单元格内直接 <code>importlib.reload</code>？</strong> 因为 CPython 加载 <code>.so</code> 扩展底层依赖操作系统的 <code>dlopen()</code>，同一进程内动态链接库一旦载入即驻留进程地址空间，Python 的 <code>importlib.reload</code> 无法卸载并重映射新的 <code>.so</code> 符号表。每次用子进程 <code>!python tests/mytest.py</code> 或 <code>!nvprof python test_mul.py</code> 执行，才能确保加载最新编译的二进制，并在需要性能分析时精确捕获单次进程内的所有 CUDA Kernel 时间线。</li>
+</ul>
+</li>
+</ol>
+<div class="callout"><p><strong>系统工程总结：Needle 硬件加速脚手架的四条设计公理</strong></p>
+<ol>
+<li><strong>前端管视图，后端管算力</strong>：<code>NDArray</code> 在 Python 层用 <code>(shape, strides, offset)</code> 零拷贝完成一切结构变换，C++/CUDA 后端只为紧凑一维内存写极致高效的计算内核。</li>
+<li><strong>紧凑性 = 步长匹配 $\land$ 尺寸吻合</strong>：进入 flat-buffer 内核前必须通过 <code>is_compact()</code> 双重校验，否则经由 <code>compact()</code> 物化。</li>
+<li><strong>CPU 里程表，GPU 混合进制</strong>：动态维度 <code>ndim</code> 在 CPU 上靠均摊 $O(1)$ 的进位数组遍历，在 GPU 上靠每线程独立的混合进制反解码 + 按值传递的常量结构体 <code>CudaVec</code>。</li>
+<li><strong>FFI 边界严守三大契约</strong>：单位换算（元素步长 vs 字节步长）、RAII 所有权（<code>take_ownership</code> 与 <code>py::capsule</code>）、独立进程重载（规避 <code>dlopen</code> 共享库缓存）。</li>
+</ol>
+</div>
+<hr>
+<h2 id="五深度推导与自测思考题">五、深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1：复合零拷贝视图手算推演（permute + slice + broadcast_to）与 CUDA 混合进制解码</summary><div class="details-body"><p><strong>题目</strong>：设有一维连续数组 <code>x = nd.NDArray(np.arange(12), device=nd.cuda())</code>（底层缓冲为 <code>[0, 1, ..., 11]</code>）。依次执行如下零拷贝操作：</p>
+<ol>
+<li><code>a = x.reshape((3, 4))</code></li>
+<li><code>b = a.permute((1, 0))</code></li>
+<li><code>c = b[1:4:2, 0:2]</code></li>
+<li><code>d = c.reshape(...)</code> 能否零拷贝执行？若改作在最后一维扩展：先把 <code>c</code> 视为 <code>shape=(2, 2, 1), strides=(c.strides[0], c.strides[1], 1)</code>，再 <code>broadcast_to((2, 2, 3))</code> 得到视图 <code>e</code>。</li>
+</ol>
+<p>请完整推导 <code>a, b, c, e</code> 的 <code>(shape, strides, offset)</code>，计算逻辑元素 <code>e[1, 1, 2]</code> 的物理索引，并手工追踪 <code>CompactKernel</code> 在线程 <code>gid = 11</code> 处解码 <code>e</code> 的每一步计算。</p>
+<p><strong>解答</strong>：</p>
+<ol>
+<li><strong><code>a = x.reshape((3, 4))</code></strong>：
+<ul>
+<li><code>x</code> 是紧凑的，<code>shape = (3, 4)</code>，<code>strides = (4, 1)</code>，<code>offset = 0</code>，<code>is_compact() = True</code>。</li>
+</ul>
+</li>
+<li><strong><code>b = a.permute((1, 0))</code></strong>：
+<ul>
+<li>交换形状与步长：<code>shape = (4, 3)</code>，<code>strides = (1, 4)</code>，<code>offset = 0</code>，<code>is_compact() = False</code>。</li>
+</ul>
+</li>
+<li><strong><code>c = b[1:4:2, 0:2]</code></strong>：
+<ul>
+<li>规范化切片：<code>slice(1, 4, 2)</code> 与 <code>slice(0, 2, 1)</code>；</li>
+<li>新形状：$N'_0 = \lceil (4-1)/2 \rceil = 2$，$N'_1 = \lceil (2-0)/1 \rceil = 2 \implies \text{shape} = (2, 2)$；</li>
+<li>新步长：$s'_0 = 1 \times 2 = 2$，$s'_1 = 4 \times 1 = 4 \implies \text{strides} = (2, 4)$；</li>
+<li>新偏移：$\text{offset}' = 0 + 1 \times 1 + 0 \times 4 = 1$；</li>
+<li>物理验证：<code>c[0,0]=1, c[0,1]=5, c[1,0]=3, c[1,1]=7</code>，与原矩阵 $a = \begin{bmatrix}0&1&2&3\\4&5&6&7\\8&9&10&11\end{bmatrix}$ 转置后取第 $1, 3$ 行、第 $0, 1$ 列的结果完全一致！</li>
+</ul>
+</li>
+<li><strong><code>c</code> 能否零拷贝 <code>reshape</code>？</strong>
+<ul>
+<li><strong>不能</strong>。<code>c.is_compact()</code> 为 <code>False</code>（<code>strides=(2,4) != (2,1)</code> 且 <code>prod(shape)=4 != 12</code>），必须先 <code>c.compact()</code> 才能调用 <code>reshape</code>。</li>
+</ul>
+</li>
+<li><strong>广播视图 <code>e</code></strong>：
+<ul>
+<li><code>shape = (2, 2, 3)</code>，<code>strides = (2, 4, 0)</code>，<code>offset = 1</code>。</li>
+<li>逻辑元素 <code>e[1, 1, 2]</code> 的物理索引：
+\[\text{idx}_{\text{phys}}(1, 1, 2) = 1 + 1 \times 2 + 1 \times 4 + 2 \times 0 = 7\]</li>
+</ul>
+</li>
+<li><strong>追踪 <code>CompactKernel</code> 线程 <code>gid = 11</code></strong>：
+<ul>
+<li>初始化 <code>rem = 11</code>，<code>in_idx = offset = 1</code>；</li>
+<li>$k = 2$（$N_2 = 3, s_2 = 0$）：<code>coord = 11 % 3 = 2</code>，<code>rem = 11 / 3 = 3</code>，<code>in_idx += 2 * 0</code> $\implies$ <code>in_idx = 1</code>；</li>
+<li>$k = 1$（$N_1 = 2, s_1 = 4$）：<code>coord = 3 % 2 = 1</code>，<code>rem = 3 / 2 = 1</code>，<code>in_idx += 1 * 4</code> $\implies$ <code>in_idx = 5</code>；</li>
+<li>$k = 0$（$N_0 = 2, s_0 = 2$）：<code>coord = 1 % 2 = 1</code>，<code>rem = 1 / 2 = 0</code>，<code>in_idx += 1 * 2</code> $\implies$ <code>in_idx = 7</code>；</li>
+<li>最终写入 <code>out[11] = a[7] = 7.0f</code>，与 <code>e[1, 1, 2]</code> 的物理索引完全吻合！</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2：<code>is_compact()</code> 的边界反例分析（为什么不能只看 strides，也不必单独检查 offset？）</summary><div class="details-body"><p><strong>题目</strong>：</p>
+<ol>
+<li>构造两个具体的 <code>NDArray</code> 视图：
+<ul>
+<li><strong>反例 A</strong>：<code>_strides == compact_strides(_shape)</code> 且 <code>_offset == 0</code>，但仍<strong>不能</strong>直接送入 <code>EwiseAdd(a, b, out)</code>；</li>
+<li><strong>反例 B</strong>：<code>_strides == compact_strides(_shape)</code> 且 <code>_offset &gt; 0</code>，同样不能直接送入 <code>EwiseAdd</code>。</li>
+</ul>
+</li>
+<li>在满足 Needle 正常 API 构造（不越界访问底层缓冲区）的前提下，若同时满足 <code>_strides == compact_strides(_shape)</code> 与 <code>prod(_shape) == _handle.size</code>，是否一定能推导出 <code>_offset == 0</code>？请给出数学证明。</li>
+</ol>
+<p><strong>解答</strong>：</p>
+<ol>
+<li><strong>具体反例</strong>：
+<ul>
+<li><strong>反例 A（前缀切片）</strong>：设 <code>x</code> 形状为 <code>(4, 3)</code>（<code>_handle.size = 12</code>），取前两行 <code>v = x[0:2, :]</code>。此时 <code>v.shape = (2, 3)</code>，<code>v.strides = (3, 1) == compact_strides((2, 3))</code>，甚至 <code>v._offset = 0</code>！但 <code>v._handle.size = 12</code>，而 <code>out = NDArray.make((2, 3))</code> 的 <code>out._handle.size = 6</code>。如果把 <code>v</code> 直接传给 <code>EwiseAdd</code>（循环条件为 <code>i &lt; a.size</code>），不仅循环次数为 12 造成 <code>out-&gt;ptr[6..11]</code> <strong>堆内存越界写（Heap Buffer Overflow）</strong>，还破坏了内存安全性。</li>
+<li><strong>反例 B（后缀切片）</strong>：取后两行 <code>w = x[2:4, :]</code>。此时 <code>w.shape = (2, 3)</code>，<code>w.strides = (3, 1)</code>，<code>w._offset = 6</code>，同样满足步长相等但起始位置偏移了 6 个元素。</li>
+</ul>
+</li>
+<li><strong>数学证明（为什么无需额外显式检查 <code>_offset == 0</code>）</strong>：
+<ul>
+<li>设张量非空（$\prod_k N_k \ge 1$），当 <code>strides</code> 等于 <code>compact_strides(shape)</code> 时，最大逻辑坐标 $(N_0-1, \dots, N_{d-1}-1)$ 对应的最大物理索引为：
+\[\text{idx}_{\max} = \text{offset} + \sum_{k=0}^{d-1} (N_k - 1) \prod_{j=k+1}^{d-1} N_j = \text{offset} + \left(\prod_{k=0}^{d-1} N_k\right) - 1\]</li>
+<li>合法视图不能越过物理缓冲区末尾，即 $\text{idx}_{\max} \le \text{\_handle.size} - 1$，且 $\text{offset} \ge 0$。</li>
+<li>当第二条件 $\prod_{k=0}^{d-1} N_k = \text{\_handle.size}$ 成立时，代入不等式立得：
+\[\text{offset} + \text{\_handle.size} - 1 \le \text{\_handle.size} - 1 \implies \text{offset} \le 0\]</li>
+<li>结合 $\text{offset} \ge 0$，必有 $\text{offset} = 0$。因此 Needle 中 <code>is_compact()</code> 的两个条件合取已经严格等价于“零偏移 + 全覆盖 + 行主序连续”。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：C++/CUDA + pybind11 工程高频 Bug 排查手册</summary><div class="details-body"><p><strong>题目</strong>：在实现并调试 <code>ndarray_backend_cpu.cc</code> 与 <code>ndarray_backend_cuda.cu</code> 时，遇到以下 4 种典型故障现象，请分别指出根本原因及修复方案：</p>
+<ol>
+<li>修改 <code>ndarray_backend_cuda.cu</code> 并成功运行 <code>!make</code> 后，在当前 Colab 单元格重跑测试代码，却依然报修改前的旧错误。</li>
+<li>在 CUDA 后端运行 <code>x * 2</code> 时，Python 抛出 <code>AttributeError: module 'needle.backend_ndarray.ndarray_backend_cuda' has no attribute 'scalar_mul'</code>。</li>
+<li>实现 CUDA <code>CompactKernel</code> 时，运行测试立刻触发 <code>CUDA error: an illegal memory access was encountered</code>，或 <code>y.numpy()</code> 返回全零/随机数。</li>
+<li>在 <code>ndarray_backend_cuda.cu</code> 中某个 Kernel 出现数组越界，但 Python 调用该算子那一行并没有报错，直到后续调用 <code>y.numpy()</code> 时才抛出 <code>cudaErrorIllegalAddress</code>。</li>
+</ol>
+<p><strong>解答</strong>：</p>
+<ol>
+<li><strong>共享库进程内缓存问题</strong>：Python 解释器已通过操作系统 <code>dlopen</code> 将旧版 <code>.so</code> 映射到内存，<code>!make</code> 虽然覆盖了磁盘上的 <code>.so</code>，但当前 IPython 内核进程不会重新加载它。<strong>修复</strong>：改用命令行子进程运行独立测试脚本 <code>!python tests/mytest.py</code>，或重启 Colab 运行时。</li>
+<li><strong>缺少 <code>pybind11</code> 符号导出</strong>：C++/CUDA 函数虽然已定义并编译进 <code>.o</code>，但在文件底部 <code>PYBIND11_MODULE(...)</code> 中对应的 <code>m.def(&quot;scalar_mul&quot;, ScalarMul);</code> 仍处于注释状态或拼写不匹配。<strong>修复</strong>：检查并取消对应 <code>m.def(...)</code> 注释后重新 <code>make</code>。</li>
+<li><strong>常见根因有二</strong>：
+<ul>
+<li>其一，忘记在 <code>CompactKernel</code> 开头加边界保护 <code>if (gid &gt;= size) return;</code>（当 <code>size</code> 不是 <code>BASE_THREAD_NUM=256</code> 的整数倍时，末尾 Block 的多余线程越界读写 <code>out[gid]</code>）；</li>
+<li>其二，在 Host 侧传入了主机指针或 <code>std::vector</code> 内部指针而非 <code>CudaVec</code> 值对象，或在 <code>CompactKernel</code> 中循环变量 <code>k</code> 使用了无符号类型 <code>size_t</code> 执行 <code>for (size_t k = size - 1; k &gt;= 0; --k)</code> 导致 <code>0 - 1</code> 下溢为 <code>SIZE_MAX</code> 死循环越界。<strong>修复</strong>：加上 <code>gid &gt;= size</code> 守卫，并用有符号 <code>int k</code> 进行倒序循环。</li>
+</ul>
+</li>
+<li><strong>CUDA Kernel 的异步发射机制</strong>：<code>Kernel&lt;&lt;&lt;grid, block&gt;&gt;&gt;(...)</code> 启动是非阻塞的，CPU 发射完命令后立刻返回 Python，并不等待 GPU 执行完毕；直到后续调用隐式同步操作 <code>cudaMemcpyDeviceToHost</code>（即 <code>y.numpy()</code>）时，CUDA 驱动才会把此前异步 Kernel 产生的粘性错误（sticky error）报告出来。<strong>修复</strong>：调试阶段可在 Kernel 启动后临时加入 <code>cudaDeviceSynchronize()</code> 配合 <code>cudaGetLastError()</code>，或设置环境变量 <code>CUDA_LAUNCH_BLOCKING=1</code> 精确定位出错的算子行号。</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec12/"><span class="pager-dir">← 上一节 (Lec 12)</span><span class="pager-title">L12 GPU 架构与并行加速</span></a>
+        <a class="pager-card next" href="../lec14/"><span class="pager-dir">下一节 (Lec 14) →</span><span class="pager-title">L14 卷积网络现场实现</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一系统分层与端到端调用架构">一、系统分层与端到端调用架构</a></li><li class="toc-h3"><a href="#为什么计算内核只处理扁平一维连续数组">为什么计算内核只处理“扁平一维连续数组”？</a></li><li class="toc-h2"><a href="#二stride-offset-零拷贝视图代数">二、Stride / Offset 零拷贝视图代数</a></li><li class="toc-h3"><a href="#1-多维逻辑坐标到一维物理索引的仿射映射">1. 多维逻辑坐标到一维物理索引的仿射映射</a></li><li class="toc-h3"><a href="#2-行主序紧凑步长compact-strides与-iscompact-双重判定">2. 行主序紧凑步长（Compact Strides）与 is_compact() 双重判定</a></li><li class="toc-h3"><a href="#3-交互式-stride-offset-零拷贝视图实验室">3. 交互式 Stride / Offset 零拷贝视图实验室</a></li><li class="toc-h3"><a href="#4-四大零拷贝视图变换的精确代数规则">4. 四大零拷贝视图变换的精确代数规则</a></li><li class="toc-h3"><a href="#5-四大视图操作属性总览表">5. 四大视图操作属性总览表</a></li><li class="toc-h2"><a href="#三compact-物化算法cpu-里程表-vs-cuda-混合进制解码">三、compact() 物化算法：CPU 里程表 vs. CUDA 混合进制解码</a></li><li class="toc-h3"><a href="#1-cpu-后端变维里程表进位算法odometer-loop">1. CPU 后端：变维里程表进位算法（Odometer Loop）</a></li><li class="toc-h3"><a href="#2-cuda-后端无状态混合进制解码mixed-radix-unraveling与-cudavec">2. CUDA 后端：无状态混合进制解码（Mixed-Radix Unraveling）与 CudaVec</a></li><li class="toc-h2"><a href="#四pybind11-ccuda-后端绑定与跨设备内存生命周期">四、pybind11 C++/CUDA 后端绑定与跨设备内存生命周期</a></li><li class="toc-h3"><a href="#1-完整端到端执行链路剖析">1. 完整端到端执行链路剖析</a></li><li class="toc-h3"><a href="#2-底层内存对齐与-raii-所有权管理">2. 底层内存对齐与 RAII 所有权管理</a></li><li class="toc-h3"><a href="#3-fromnumpy-tonumpy-的三大-ffi-关键细节">3. from_numpy / to_numpy 的三大 FFI 关键细节</a></li><li class="toc-h3"><a href="#4-新增算子与-ccuda-扩展调试工作流">4. 新增算子与 C++/CUDA 扩展调试工作流</a></li><li class="toc-h2"><a href="#五深度推导与自测思考题">五、深度推导与自测思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

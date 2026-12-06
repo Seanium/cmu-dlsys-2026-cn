@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 03：手动构建多层神经网络与反向传播 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="两层 ReLU MLP 矩阵链式法则、维度对齐检查与计算图前驱直觉" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec03/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link active" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 03 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 03：手动构建多层神经网络与反向传播</h1>
+        <p class="chapter-subtitle">两层 ReLU MLP 矩阵链式法则、维度对齐检查与计算图前驱直觉</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec03/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲对应 CMU 10-414 / 10-714 <em>Deep Learning Systems: Algorithms and Implementation</em>（Fall 2026，9 月 1 日）第三讲 <strong>“Manual” Neural Networks（手动构建神经网络与反向传播）</strong>，由 Tim Dettmers 主讲（课程共同讲师 Tianqi Chen），原版讲义共 22 页（<code>L03_pdf.pdf</code>）。本讲承接上一讲的线性 Softmax 回归，系统阐述为何需要非线性假设类、多层神经网络的数学形式与表达能力，以及如何通过矩阵形式的反向传播高效计算全部参数梯度，并最终自然引出下一讲的自动微分（Automatic Differentiation）。</p>
+<h2 id="课程大纲slides-13">课程大纲（Slides 1–3）</h2>
+<p>本讲分为三个核心部分：</p>
+<ol>
+<li><strong>从线性假设类到非线性假设类（From linear to nonlinear hypothesis classes）</strong></li>
+<li><strong>神经网络（Neural networks）</strong></li>
+<li><strong>反向传播：梯度计算（Backpropagation, i.e., computing gradients）</strong></li>
+</ol>
+<hr>
+<h2 id="一从线性假设类到非线性假设类slides-47">一、从线性假设类到非线性假设类（Slides 4–7）</h2>
+<h3 id="11-线性假设类的局限性slide-4">1.1 线性假设类的局限性（Slide 4）</h3>
+<p>回顾上一讲（Lecture 2）：我们需要一个假设函数（hypothesis function），将输入向量 $x \in \mathbb{R}^n$ 映射到输出（类别 logits）$\mathbb{R}^k$。为此，我们最初采用了<strong>线性假设类（linear hypothesis class）</strong>：</p>
+<p>\[
+h_\theta(x) = \theta^T x, \qquad \theta \in \mathbb{R}^{n \times k}
+\]</p>
+<p>这一分类器的本质是对输入构造 $k$ 个线性函数，并预测得分（logit）最大的那一类。从几何视角看，这等价于将整个输入空间划分为 $k$ 个对应于各个类别的<strong>线性区域（linear regions）</strong>。</p>
+<figure class="book-figure"><img src="../assets/images/lec03_s04.png" alt="Lecture 3 Slide 4：线性假设类在二维输入空间中将特征平面划分为 k 个线性凸区域，蓝色圆点、橙色星形与绿色方块分别位于由线性边界分隔的区域内" loading="lazy" /><figcaption>Lecture 3 Slide 4：线性假设类在二维输入空间中将特征平面划分为 k 个线性凸区域，蓝色圆点、橙色星形与绿色方块分别位于由线性边界分隔的区域内</figcaption></figure>
+<h3 id="12-非线性分类边界与特征映射slide-5">1.2 非线性分类边界与特征映射（Slide 5）</h3>
+<p>如果面对的数据<strong>无法</strong>被一组线性区域分隔（例如下图所示的同心环状分布：内层绿色方块、中层蓝色圆点、外层橙色星形），线性假设类就会失效。我们希望找到一种方法，能够通过一组<strong>非线性分类边界（nonlinear class boundaries）</strong>来分隔这些数据点。</p>
+<p><strong>一个核心思路</strong>：先将数据映射到某些（可能维度更高的）<strong>特征（features）</strong>空间，再在这些特征上应用线性分类器：</p>
+<p>\[
+h_\theta(x) = \theta^T \phi(x), \qquad \theta \in \mathbb{R}^{d \times k},\quad \phi : \mathbb{R}^n \to \mathbb{R}^d
+\]</p>
+<figure class="book-figure"><img src="../assets/images/lec03_s05.png" alt="Lecture 3 Slide 5：同心分布的三类样本无法用线性边界分隔，引入非线性特征映射 φ(x) 将输入变换至 d 维特征空间后再施加线性分类器" loading="lazy" /><figcaption>Lecture 3 Slide 5：同心分布的三类样本无法用线性边界分隔，引入非线性特征映射 φ(x) 将输入变换至 d 维特征空间后再施加线性分类器</figcaption></figure>
+<h3 id="13-如何构造特征函数-phislide-6">1.3 如何构造特征函数 $\phi$？（Slide 6）</h3>
+<p>特征函数 $\phi : \mathbb{R}^n \to \mathbb{R}^d$ 有两条构造路径：</p>
+<ol>
+<li><strong>人工特征工程（Manual engineering）</strong>：针对具体任务手工设计相关特征（机器学习的“传统”做法）。</li>
+<li><strong>从数据中自动学习（Learned from data）</strong>：以可学习的方式直接从数据中习得特征表示（机器学习的“现代”做法）。</li>
+</ol>
+<p><strong>初步尝试</strong>：如果我们再次为 $\phi$ 选择一个线性函数，即令</p>
+<p>\[
+\phi(x) = W^T x
+\]</p>
+<p>这能否解决问题？答案是<strong>不能</strong>，因为它等价于另一个单一的线性分类器：</p>
+<p>\[
+h_\theta(x) = \theta^T \phi(x) = \theta^T W^T x = \tilde{\theta}^T x \qquad (\text{记 } \tilde{\theta} = W \theta \text{，讲义简写为 } \tilde{\theta} x)
+\]</p>
+<p>连续叠加多个线性变换不会带来任何非线性表达能力。</p>
+<h3 id="14-非线性特征slide-7">1.4 非线性特征（Slide 7）</h3>
+<p>那么真正有效的方法是什么？答案是：对线性特征施加<strong>几乎任意的非线性函数（nonlinear function）</strong>：</p>
+<p>\[
+\phi(x) = \sigma(W^T x)
+\]</p>
+<p>其中 $W \in \mathbb{R}^{n \times d}$，而 $\sigma : \mathbb{R}^d \to \mathbb{R}^d$ 几乎可以是任意非线性函数。</p>
+<ul>
+<li><strong>示例——随机傅里叶特征（Random Fourier Features）</strong>：令 $W$ 为一个（固定的）独立同分布随机高斯采样矩阵，令 $\sigma$ 为余弦函数 $\cos(\cdot)$，由此得到的 $\phi(x) = \cos(W^T x)$ 即为随机傅里叶特征，在许多问题上都表现出色。</li>
+<li><strong>进一步追问</strong>：我们是否可以<strong>一并训练矩阵 $W$</strong> 来最小化损失函数？甚至将<strong>多层特征复合（compose）</strong>在一起？这便直接引出了神经网络。</li>
+</ul>
+<hr>
+<h2 id="二神经网络与深度网络slides-814">二、神经网络与深度网络（Slides 8–14）</h2>
+<h3 id="21-神经网络与深度学习的现代定义slide-9">2.1 神经网络与深度学习的现代定义（Slide 9）</h3>
+<p><strong>神经网络（neural network）</strong>指的是一类特定的假设类，它由<strong>多个参数化的可微函数（又称“层”，layers）以任意方式复合（composed）在一起</strong>构成最终输出。</p>
+<ul>
+<li>尽管“神经网络”一词源自生物学启发，但在现代机器学习语境下，几乎<strong>任何</strong>满足上述“多层参数化可微函数复合”形式的假设函数都被称为神经网络。</li>
+<li><strong>“深度网络（deep network）”只是“神经网络”的同义词</strong>，而“深度学习（deep learning）”就是“采用神经网络假设类的机器学习”——我们应当停止假装所谓“深度”在“不仅仅是线性”之外还存在什么神秘的硬性门槛。</li>
+<li>当然，现代神经网络确实常常将大量函数复合在一起，因此用“深度（deep）”来修饰通常也是恰当的。</li>
+</ul>
+<h3 id="22-两层神经网络slide-10">2.2 “两层”神经网络（Slide 10）</h3>
+<p>我们从最简单形式的神经网络起步：本质上就是前文提出的非线性特征模型，但此时<strong>两组权重参数均可学习</strong>：</p>
+<p>\[
+h_\theta(x) = W_2^T \sigma(W_1^T x), \qquad \theta = \left\{ W_1 \in \mathbb{R}^{n \times d},\; W_2 \in \mathbb{R}^{d \times k} \right\}
+\]</p>
+<p>其中 $\sigma : \mathbb{R} \to \mathbb{R}$ 是一个<strong>逐元素（elementwise）</strong>作用于向量的非线性激活函数（例如 Sigmoid、ReLU）。</p>
+<pre><code class="hljs language-text">  x ∈ R^n  ──( W₁ )──▶  σ(W₁ᵀ x) ∈ R^d  ──( W₂ )──▶  h_θ(x) ∈ R^k
+</code></pre>
+<p>按惯例，将包含 $m$ 个样本的小批量输入组织为行矩阵 $X \in \mathbb{R}^{m \times n}$（每一行对应一个样本 $x^{(i)T}$），则两层神经网络的<strong>批处理矩阵形式（batch matrix form）</strong>写作：</p>
+<p>\[
+h_\theta(X) = \sigma(X W_1) W_2
+\]</p>
+<p>其中 $X W_1 \in \mathbb{R}^{m \times d}$，$\sigma(X W_1) \in \mathbb{R}^{m \times d}$，最终输出 logits $h_\theta(X) \in \mathbb{R}^{m \times k}$。</p>
+<h3 id="23-万能函数逼近定理slides-1112">2.3 万能函数逼近定理（Slides 11–12）</h3>
+<p>单隐藏层（两层）神经网络的表达能力究竟有多强？下面的经典定理给出了一维情形下的直观回答：</p>
+<p><strong>定理（1D 情形，Universal Function Approximation）</strong>：给定任意光滑函数 $f : \mathbb{R} \to \mathbb{R}$、有界闭区间 $\mathcal{D} \subset \mathbb{R}$ 以及任意精度 $\epsilon > 0$，总可以构造一个单隐藏层神经网络 $\hat{f}$，使得</p>
+<p>\[
+\max_{x \in \mathcal{D}} \left| f(x) - \hat{f}(x) \right| \le \epsilon
+\]</p>
+<p><strong>证明思路（Slide 11）</strong>：在区间 $\mathcal{D}$ 上选取一组足够稠密的采样点 $\left(x^{(i)}, f(x^{(i)})\right)$，构造一个精确穿过所有这些采样点的单隐藏层神经网络（见 Slide 12）。由于该神经网络构成的函数是<strong>分段线性（piecewise linear）</strong>的，而目标函数 $f$ 是光滑的，只要将采样点 $x^{(i)}$ 选得足够密集，就可以在区间 $\mathcal{D}$ 上以任意高的精度一致逼近 $f$。</p>
+<p><strong>ReLU 网络的视觉构造（Slide 12）</strong>：假设采用带偏置项的单隐藏层 ReLU 网络：</p>
+<p>\[
+\hat{f}(x) = \sum_{i=1}^d \pm \max\!\left\{0,\; w_i x + b_i\right\}
+\]</p>
+<p>由于每个神经元 $\pm \max\{0, w_i x + b_i\}$ 在折点 $x_i^* = -b_i / w_i$ 左侧恒为 $0$、右侧为斜率 $\pm w_i$ 的射线，因此沿着 $x$ 轴从左向右依次在每个采样点放置一个 ReLU 单元并调节其斜率增量，就能精确拼出穿过全部采样点的分段线性折线，从而紧贴任意光滑曲线 $f(x)$。</p>
+<h3 id="24-全连接深度网络slide-13">2.4 全连接深度网络（Slide 13）</h3>
+<p>将两层结构推广到任意深度，即可得到一般的 <strong>$L$ 层神经网络</strong>——也称为<strong>多层感知机（Multi-Layer Perceptron, MLP）</strong>、<strong>前馈网络（feedforward network）</strong>或<strong>全连接网络（fully-connected network）</strong>。其批处理矩阵形式定义为：</p>
+<p>\[
+Z_{i+1} = \sigma_i(Z_i W_i), \qquad i = 1, \dots, L
+\]</p>
+<p>\[
+Z_1 = X, \qquad h_\theta(X) = Z_{L+1}
+\]</p>
+<p>其中各层激活矩阵与权重矩阵的维度满足：</p>
+<p>\[
+Z_i \in \mathbb{R}^{m \times n_i}, \qquad W_i \in \mathbb{R}^{n_i \times n_{i+1}}
+\]</p>
+<p>非线性函数 $\sigma_i : \mathbb{R} \to \mathbb{R}$ 逐元素作用（对于分类任务的输出层，$\sigma_L$ 通常取恒等映射），模型参数集合为：</p>
+<p>\[
+\theta = \{W_1, \dots, W_L\}
+\]</p>
+<p>（实际网络中还可以按需为每一层加上可选的偏置项 bias term。）</p>
+<pre><code class="hljs language-text">  Z₁ (= X) ──( W₁ )──▶ Z₂ ──( W₂ )──▶ ··· ──( W_L )──▶ Z_{L+1} (= h_θ(X))
+</code></pre>
+<h3 id="25-为什么使用深层网络slide-14">2.5 为什么使用深层网络？（Slide 14）</h3>
+<p>既然单隐藏层网络在理论上已经满足万能函数逼近定理，为什么实践中我们还要构建深层网络？讲义用极其直白的方式辨析了三种常见说法：</p>
+<figure class="book-figure"><img src="../assets/images/lec03_s14.png" alt="Lecture 3 Slide 14：关于“为何使用深层网络”的三种常见观点辨析——类脑隐喻、深层电路理论效率与固定参数量下的经验优势" loading="lazy" /><figcaption>Lecture 3 Slide 14：关于“为何使用深层网络”的三种常见观点辨析——类脑隐喻、深层电路理论效率与固定参数量下的经验优势</figcaption></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">常见论点</th>
+<th style="text-align:left">讲义评析</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>“它们像人脑一样工作！”（They work like the brain!）</strong></td>
+<td style="text-align:left"><strong>……并不像！（… no they don't!）</strong> 生物神经系统与反向传播矩阵乘的机制截然不同。</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>“深层电路在理论上可证明更高效！”（Deep circuits are provably more efficient!）</strong></td>
+<td style="text-align:left"><strong>……仅针对神经网络实际上根本学不会的函数（如奇偶校验 parity）！（… at representing functions neural networks cannot actually learn!）</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>“在固定参数量下，深层网络在经验上似乎表现更好！”（Empirically it seems like they work better for a fixed parameter count!）</strong></td>
+<td style="text-align:left"><strong>……好吧，这点成立！（… okay!）</strong> 归根结底，在相同参数预算下深层架构具有更优的经验泛化与拟合表现，这是采用深层网络最扎实、最诚实的理由。</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="三反向传播高效计算梯度slides-1522">三、反向传播：高效计算梯度（Slides 15–22）</h2>
+<h3 id="31-机器学习三要素中的神经网络slide-16">3.1 机器学习三要素中的神经网络（Slide 16）</h3>
+<p>回顾 Lecture 2 提出的机器学习算法“三要素”：神经网络仅仅指定了其中的<strong>假设类（hypothesis class）</strong>，我们仍然需要：</p>
+<ul>
+<li><strong>损失函数（Loss function）</strong>：与上一讲相同，仍然使用交叉熵损失（cross-entropy loss）$\ell_{\text{ce}}$；</li>
+<li><strong>优化过程（Optimization procedure）</strong>：与上一讲相同，仍然使用随机梯度下降（SGD）。</li>
+</ul>
+<p>换言之，我们依然求解如下经验风险最小化问题：</p>
+<p>\[
+\underset{\theta}{\text{minimize}}\; \frac{1}{m} \sum_{i=1}^m \ell_{\text{ce}}\!\left(h_\theta(x^{(i)}),\, y^{(i)}\right)
+\]</p>
+<p>只不过此时的 $h_\theta(x)$ 不再是线性函数，而是一个神经网络。要运行 SGD，关键需求就是对参数集合 $\theta$ 中的每一个权重矩阵计算梯度 $\nabla_\theta \ell_{\text{ce}}\!\left(h_\theta(x^{(i)}),\, y^{(i)}\right)$。</p>
+<h3 id="32-两层网络的梯度推导slides-1718">3.2 两层网络的梯度推导（Slides 17–18）</h3>
+<p>下面以批处理矩阵形式，手动推导简单两层神经网络的梯度：</p>
+<p>\[
+\nabla_{\{W_1, W_2\}} \ell_{\text{ce}}\!\left(\sigma(X W_1) W_2,\, y\right)
+\]</p>
+<p>（注：讲义为书写简洁，推导过程中先略去批平均系数 $\frac{1}{m}$，等价于对批次内样本损失求和；实际实现平均损失时只需将最终梯度除以 $m$。）</p>
+<h4>对 $W_2$ 的梯度（Slide 17）</h4>
+<p>关于第二层权重 $W_2$ 的梯度与上一讲的 Softmax 回归情形完全一致：将 $\sigma(X W_1)$ 视作第二层的输入特征，应用链式法则：</p>
+<p>\[
+\frac{\partial \ell_{\text{ce}}(\sigma(X W_1) W_2, y)}{\partial W_2} = \frac{\partial \ell_{\text{ce}}(\sigma(X W_1) W_2, y)}{\partial (\sigma(X W_1) W_2)} \cdot \frac{\partial (\sigma(X W_1) W_2)}{\partial W_2} = (S - I_y) \cdot \big(\sigma(X W_1)\big)
+\]</p>
+<p>其中 $S = \operatorname{normalize}\!\left(\exp(\sigma(X W_1) W_2)\right) \in \mathbb{R}^{m \times k}$ 为按行归一化的 Softmax 概率矩阵，$I_y \in \mathbb{R}^{m \times k}$ 为标签对应的 one-hot 指示矩阵。</p>
+<p>根据矩阵维度匹配原则（$\nabla_{W_2} \ell \in \mathbb{R}^{d \times k}$，$\sigma(X W_1) \in \mathbb{R}^{m \times d}$，$S - I_y \in \mathbb{R}^{m \times k}$），得到真实的矩阵梯度：</p>
+<p>\[
+\nabla_{W_2} \ell_{\text{ce}}\!\left(\sigma(X W_1) W_2,\, y\right) = \sigma(X W_1)^T (S - I_y)
+\]</p>
+<h4>对 $W_1$ 的梯度（Slide 18）</h4>
+<p>深吸一口气，继续利用链式法则推导关于第一层权重 $W_1$ 的梯度：</p>
+<p>\[
+\begin{aligned}
+\frac{\partial \ell_{\text{ce}}(\sigma(X W_1) W_2, y)}{\partial W_1} &= \frac{\partial \ell_{\text{ce}}(\sigma(X W_1) W_2, y)}{\partial (\sigma(X W_1) W_2)} \cdot \frac{\partial (\sigma(X W_1) W_2)}{\partial \sigma(X W_1)} \cdot \frac{\partial \sigma(X W_1)}{\partial (X W_1)} \cdot \frac{\partial (X W_1)}{\partial W_1} \\
+&= (S - I_y) \cdot (W_2) \cdot \big(\sigma'(X W_1)\big) \cdot (X)
+\end{aligned}
+\]</p>
+<p>将上述符号化乘积按矩阵维度配对转化为真实矩阵运算（$\nabla_{W_1} \ell \in \mathbb{R}^{n \times d}$，$X \in \mathbb{R}^{m \times n}$，$(S - I_y) W_2^T \in \mathbb{R}^{m \times d}$，$\sigma'(X W_1) \in \mathbb{R}^{m \times d}$），得到：</p>
+<p>\[
+\nabla_{W_1} \ell_{\text{ce}}\!\left(\sigma(X W_1) W_2,\, y\right) = X^T \Big( \big((S - I_y) W_2^T\big) \circ \sigma'(X W_1) \Big)
+\]</p>
+<p>其中 $\circ$ 表示<strong>逐元素乘法（elementwise / Hadamard multiplication）</strong>。讲义在此幽默地发问：“……开始觉得好玩了吗（… having fun yet?）”——当网络更深时，手写一长串连乘显然不可持续，我们必须提炼出一般化的递推规律。</p>
+<h3 id="33-一般情形的反向传播slide-19">3.3 一般情形的反向传播（Slide 19）</h3>
+<p>看似繁杂的链式法则背后其实存在极其规整的结构。考虑前文定义的一般 $L$ 层全连接网络：</p>
+<p>\[
+Z_{i+1} = \sigma_i(Z_i W_i), \qquad i = 1, \dots, L
+\]</p>
+<p>采用更紧凑的记号写出损失对第 $i$ 层权重 $W_i$ 的链式法则展开：</p>
+<p>\[
+\frac{\partial \ell(Z_{L+1}, y)}{\partial W_i} = \underbrace{\frac{\partial \ell}{\partial Z_{L+1}} \cdot \frac{\partial Z_{L+1}}{\partial Z_L} \cdot \frac{\partial Z_L}{\partial Z_{L-1}} \cdots \frac{\partial Z_{i+2}}{\partial Z_{i+1}}}_{G_{i+1} \,=\, \frac{\partial \ell(Z_{L+1}, y)}{\partial Z_{i+1}}} \cdot \frac{\partial Z_{i+1}}{\partial W_i}
+\]</p>
+<p>（注：原版 Slide 19 排版中第三项存在笔误印作 $\frac{\partial Z_{L-1}}{\partial Z_{L-2}}$，此处已按标准链式索引修正为 $\frac{\partial Z_L}{\partial Z_{L-1}}$。）</p>
+<p>定义中间梯度张量 $G_{i+1} = \frac{\partial \ell(Z_{L+1}, y)}{\partial Z_{i+1}}$ 后，各层之间的 $G_i$ 满足一个极为简洁的<strong>反向递推关系（backward iteration）</strong>：</p>
+<p>\[
+G_i = G_{i+1} \cdot \frac{\partial Z_{i+1}}{\partial Z_i} = G_{i+1} \cdot \frac{\partial \sigma_i(Z_i W_i)}{\partial (Z_i W_i)} \cdot \frac{\partial (Z_i W_i)}{\partial Z_i} = G_{i+1} \cdot \sigma_i'(Z_i W_i) \cdot W_i
+\]</p>
+<h3 id="34-还原为真实矩阵梯度slide-20">3.4 还原为“真实”矩阵梯度（Slide 20）</h3>
+<p>要将上述符号递推式转化为可执行的真实矩阵运算，只需考察各张量的形状：</p>
+<p>\[
+G_i = \frac{\partial \ell(Z_{L+1}, y)}{\partial Z_i} = \nabla_{Z_i} \ell(Z_{L+1}, y) \in \mathbb{R}^{m \times n_i}
+\]</p>
+<p>由于 $G_{i+1} \in \mathbb{R}^{m \times n_{i+1}}$、$\sigma_i'(Z_i W_i) \in \mathbb{R}^{m \times n_{i+1}}$ 且 $W_i \in \mathbb{R}^{n_i \times n_{i+1}}$，采用真实矩阵乘法与逐元素乘法即可写出：</p>
+<p>\[
+G_i = G_{i+1} \cdot \sigma_i'(Z_i W_i) \cdot W_i = \big(G_{i+1} \circ \sigma_i'(Z_i W_i)\big) W_i^T
+\]</p>
+<p>同理，对于第 $i$ 层的参数梯度 $\nabla_{W_i} \ell(Z_{L+1}, y) \in \mathbb{R}^{n_i \times n_{i+1}}$：</p>
+<p>\[
+\frac{\partial \ell(Z_{L+1}, y)}{\partial W_i} = G_{i+1} \cdot \frac{\partial \sigma_i(Z_i W_i)}{\partial (Z_i W_i)} \cdot \frac{\partial (Z_i W_i)}{\partial W_i} = G_{i+1} \cdot \sigma_i'(Z_i W_i) \cdot Z_i
+\]</p>
+<p>结合 $Z_i \in \mathbb{R}^{m \times n_i}$ 的维度配对，立即得到真实的权重梯度公式：</p>
+<p>\[
+\nabla_{W_i} \ell(Z_{L+1}, y) = Z_i^T \big(G_{i+1} \circ \sigma_i'(Z_i W_i)\big)
+\]</p>
+<h3 id="35-反向传播完整流程前向传播与反向传播slide-21">3.5 反向传播完整流程：前向传播与反向传播（Slide 21）</h3>
+<p>将上述步骤整合起来，我们只需按照以下两阶段流程，即可一次性高效地求出深度网络中<strong>所有</strong>参数所需的梯度：</p>
+<ol>
+<li><strong>前向传播（Forward pass）</strong>：
+<ul>
+<li>初始化：$Z_1 = X$</li>
+<li>迭代计算（$i = 1, \dots, L$）：
+\[
+     Z_{i+1} = \sigma_i(Z_i W_i)
+     \]</li>
+</ul>
+</li>
+<li><strong>反向传播（Backward pass）</strong>：
+<ul>
+<li>初始化：
+\[
+     G_{L+1} = \nabla_{Z_{L+1}} \ell(Z_{L+1}, y) = S - I_y
+     \]</li>
+<li>反向迭代计算（$i = L, \dots, 1$）：
+\[
+     G_i = \big(G_{i+1} \circ \sigma_i'(Z_i W_i)\big) W_i^T
+     \]</li>
+</ul>
+</li>
+<li><strong>顺路计算各层权重梯度</strong>：在反向迭代第 $i$ 步中，直接复用已算出的 $G_{i+1}$ 与前向缓存的 $Z_i$，得到：
+\[
+   \nabla_{W_i} \ell(Z_{L+1}, y) = Z_i^T \big(G_{i+1} \circ \sigma_i'(Z_i W_i)\big)
+   \]
+（注：原版 Slide 21 公式左侧下标笔误写作 $Z_{k+1}$，实为输出层 $Z_{L+1}$。）</li>
+</ol>
+<p>讲义用一句话高度概括了反向传播的本质：</p>
+<blockquote>
+<p><strong>“反向传播”本质上就是链式法则加上对中间结果的智能缓存（“Backpropagation” is just chain rule + intelligent caching of intermediate results）。</strong></p>
+</blockquote>
+<h3 id="36-深入审视反向操作向量-雅可比积slide-22">3.6 深入审视反向操作：向量-雅可比积（Slide 22）</h3>
+<p>回顾反向迭代每一步究竟在做什么：</p>
+<p>\[
+\frac{\partial \ell(Z_{L+1}, y)}{\partial W_i} = \underbrace{\frac{\partial \ell}{\partial Z_{L+1}} \cdot \frac{\partial Z_{L+1}}{\partial Z_L} \cdots \frac{\partial Z_{i+2}}{\partial Z_{i+1}}}_{G_{i+1}} \cdot \frac{\partial Z_{i+1}}{\partial W_i}
+\]</p>
+<figure class="book-figure"><img src="../assets/images/lec03_s22.png" alt="Lecture 3 Slide 22：反向传播链式法则分解图——将上游传入的反向梯度 G_{i+1} 与第 i 层的局部导数 ∂Z_{i+1}/∂W_i 相乘，即构成向量-雅可比积（VJP）" loading="lazy" /><figcaption>Lecture 3 Slide 22：反向传播链式法则分解图——将上游传入的反向梯度 G_{i+1} 与第 i 层的局部导数 ∂Z_{i+1}/∂W_i 相乘，即构成向量-雅可比积（VJP）</figcaption></figure>
+<p>可以看到，每一层在反向传播时所需要完成的核心职责高度模块化：只需能够将<strong>“上游传入的反向梯度（incoming backward gradient）”$G_{i+1}$</strong> 与<strong>本层的局部导数</strong>（如 $\frac{\partial Z_{i+1}}{\partial W_i}$ 或 $\frac{\partial Z_{i+1}}{\partial Z_i}$）相乘即可。这一运算被称为<strong>向量-雅可比积（Vector-Jacobian Product, VJP）</strong>。</p>
+<p>更重要的是，这一机制并不局限于链式堆叠的全连接网络，而是可以推广到<strong>任意有向无环计算图（arbitrary computation graphs）</strong>——这正是下一讲（Lecture 4）将系统展开的<strong>自动微分（Automatic Differentiation）</strong>的核心过程。</p>
+<hr>
+<h2 id="本讲核心符号与公式速查表">本讲核心符号与公式速查表</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">符号</th>
+<th style="text-align:left">维度 / 类型</th>
+<th style="text-align:left">含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">$X = Z_1$</td>
+<td style="text-align:left">$\mathbb{R}^{m \times n}$</td>
+<td style="text-align:left">批大小为 $m$、输入特征维度为 $n$ 的输入矩阵</td>
+</tr>
+<tr>
+<td style="text-align:left">$W_i$</td>
+<td style="text-align:left">$\mathbb{R}^{n_i \times n_{i+1}}$</td>
+<td style="text-align:left">第 $i$ 层线性变换权重矩阵（两层网络中 $n_1=n, n_2=d, n_3=k$）</td>
+</tr>
+<tr>
+<td style="text-align:left">$Z_i$</td>
+<td style="text-align:left">$\mathbb{R}^{m \times n_i}$</td>
+<td style="text-align:left">第 $i$ 层输入激活矩阵（前向递推 $Z_{i+1} = \sigma_i(Z_i W_i)$）</td>
+</tr>
+<tr>
+<td style="text-align:left">$\sigma_i, \sigma_i'$</td>
+<td style="text-align:left">$\mathbb{R} \to \mathbb{R}$</td>
+<td style="text-align:left">第 $i$ 层逐元素非线性激活函数及其一阶导数</td>
+</tr>
+<tr>
+<td style="text-align:left">$S$</td>
+<td style="text-align:left">$\mathbb{R}^{m \times k}$</td>
+<td style="text-align:left">输出层 logits 经按行 Softmax 归一化后的概率矩阵</td>
+</tr>
+<tr>
+<td style="text-align:left">$I_y$</td>
+<td style="text-align:left">$\mathbb{R}^{m \times k}$</td>
+<td style="text-align:left">样本真实标签对应的 one-hot 编码矩阵</td>
+</tr>
+<tr>
+<td style="text-align:left">$G_i$</td>
+<td style="text-align:left">$\mathbb{R}^{m \times n_i}$</td>
+<td style="text-align:left">损失函数关于激活矩阵 $Z_i$ 的梯度 $\nabla_{Z_i}\ell(Z_{L+1}, y)$</td>
+</tr>
+<tr>
+<td style="text-align:left">$\circ$</td>
+<td style="text-align:left">逐元素运算</td>
+<td style="text-align:left">Hadamard 积（两同形矩阵对应元素相乘）</td>
+</tr>
+</tbody>
+</table></div>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec02/"><span class="pager-dir">← 上一节 (Lec 02)</span><span class="pager-title">L02 ML 复习与 Softmax</span></a>
+        <a class="pager-card next" href="../lec04/"><span class="pager-dir">下一节 (Lec 04) →</span><span class="pager-title">L04 自动微分（AD）原理</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程大纲slides-13">课程大纲（Slides 1–3）</a></li><li class="toc-h2"><a href="#一从线性假设类到非线性假设类slides-47">一、从线性假设类到非线性假设类（Slides 4–7）</a></li><li class="toc-h3"><a href="#11-线性假设类的局限性slide-4">1.1 线性假设类的局限性（Slide 4）</a></li><li class="toc-h3"><a href="#12-非线性分类边界与特征映射slide-5">1.2 非线性分类边界与特征映射（Slide 5）</a></li><li class="toc-h3"><a href="#13-如何构造特征函数-phislide-6">1.3 如何构造特征函数 $\phi$？（Slide 6）</a></li><li class="toc-h3"><a href="#14-非线性特征slide-7">1.4 非线性特征（Slide 7）</a></li><li class="toc-h2"><a href="#二神经网络与深度网络slides-814">二、神经网络与深度网络（Slides 8–14）</a></li><li class="toc-h3"><a href="#21-神经网络与深度学习的现代定义slide-9">2.1 神经网络与深度学习的现代定义（Slide 9）</a></li><li class="toc-h3"><a href="#22-两层神经网络slide-10">2.2 “两层”神经网络（Slide 10）</a></li><li class="toc-h3"><a href="#23-万能函数逼近定理slides-1112">2.3 万能函数逼近定理（Slides 11–12）</a></li><li class="toc-h3"><a href="#24-全连接深度网络slide-13">2.4 全连接深度网络（Slide 13）</a></li><li class="toc-h3"><a href="#25-为什么使用深层网络slide-14">2.5 为什么使用深层网络？（Slide 14）</a></li><li class="toc-h2"><a href="#三反向传播高效计算梯度slides-1522">三、反向传播：高效计算梯度（Slides 15–22）</a></li><li class="toc-h3"><a href="#31-机器学习三要素中的神经网络slide-16">3.1 机器学习三要素中的神经网络（Slide 16）</a></li><li class="toc-h3"><a href="#32-两层网络的梯度推导slides-1718">3.2 两层网络的梯度推导（Slides 17–18）</a></li><li class="toc-h3"><a href="#33-一般情形的反向传播slide-19">3.3 一般情形的反向传播（Slide 19）</a></li><li class="toc-h3"><a href="#34-还原为真实矩阵梯度slide-20">3.4 还原为“真实”矩阵梯度（Slide 20）</a></li><li class="toc-h3"><a href="#35-反向传播完整流程前向传播与反向传播slide-21">3.5 反向传播完整流程：前向传播与反向传播（Slide 21）</a></li><li class="toc-h3"><a href="#36-深入审视反向操作向量-雅可比积slide-22">3.6 深入审视反向操作：向量-雅可比积（Slide 22）</a></li><li class="toc-h2"><a href="#本讲核心符号与公式速查表">本讲核心符号与公式速查表</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

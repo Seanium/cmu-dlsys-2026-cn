@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 05：自动微分现场实现（Needle Autograd Notebook） · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="Value / Op / Tensor 类设计、Lazy Evaluation 与 compute_gradient_of_variables" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec05/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link active" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 05 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 05：自动微分现场实现（Needle Autograd Notebook）</h1>
+        <p class="chapter-subtitle">Value / Op / Tensor 类设计、Lazy Evaluation 与 compute_gradient_of_variables</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec05/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲由陈天奇（Tianqi Chen）于 2026 年秋季学期（9 月 8 日）主讲，主题为<strong>自动微分框架的实现（Automatic Differentiation Framework Implementation）</strong>。本讲以实操演示 Notebook（<code>L05_ipynb.ipynb</code>，<a href="https://colab.research.google.com/github/dlsyscourse/lecture5/blob/main/5_automatic_differentiation_implementation.ipynb">在 Colab 中打开</a>）为主线，系统拆解教学与实践框架 <strong>Needle</strong> 的核心设计要素与代码骨架。</p>
+<blockquote>
+<p>注：本讲本身不会现场编写完整的自动微分反向传播代码（该部分属于课后作业 HW1 的核心任务），而是完整走读支撑整个自动微分框架运行的所有底层脚手架（scaffolds）。</p>
+</blockquote>
+<h2 id="环境准备与代码库获取">环境准备与代码库获取</h2>
+<p>首先，在 Google Colab 环境中挂载 Google Drive、创建课程目录并克隆 <code>lecture5</code> 代码仓库，然后通过软链接将代码库映射至 <code>/content/needle</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p 10714f26
+%cd /content/drive/MyDrive/10714f26
+<span class="hljs-comment"># <span class="hljs-doctag">NOTE:</span> Run the following line</span>
+<span class="hljs-comment"># - uncomment the following line if you run this section for the first time</span>
+<span class="hljs-comment"># - comment and skip the following line when you run this section for a second time</span>
+<span class="hljs-comment">#   so you will have a local copy of lecture5 under 10714f25/lecture5 that you can</span>
+<span class="hljs-comment">#   continue to edit and play with</span>
+<span class="hljs-comment"># !git clone https://github.com/dlsyscourse/lecture5</span>
+!ln -s /content/drive/MyDrive/10714f26/lecture5 /content/needle
+</code></pre>
+<p>随后运行以下命令，使该 Python 包的路径同时对 Colab 环境变量与 <code>PYTHONPATH</code> 生效：</p>
+<pre><code class="hljs language-python">%set_env PYTHONPATH /content/needle/python:/env/python
+<span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&quot;/content/needle/python&quot;</span>)
+</code></pre>
+<h2 id="needle-代码库走读">Needle 代码库走读</h2>
+<p>点击左侧文件面板，可以看到如下目录与文件结构（注：原 Notebook 文本中 <code>autograd.py</code> 有一处拼写笔误 <code>auograd.py</code>）：</p>
+<ul>
+<li><code>needle/python/needle</code>
+<ul>
+<li><code>__init__.py</code></li>
+<li><code>autograd.py</code>（原讲义列表作 <code>auograd.py</code>）</li>
+<li><code>backend_numpy.py</code></li>
+<li><code>ops/</code></li>
+</ul>
+</li>
+</ul>
+<p>我们的深度学习框架名为 <strong>Needle</strong>，它是 <strong>ne</strong>cessary <strong>e</strong>lements of <strong>d</strong>eep <strong>le</strong>arning（深度学习核心要素）的缩写。同时也可以将其形象地理解为一枚缝衣针（sewing needle）：它穿梭于“布料”之间编织出（神经）网络结构，并沿途留下用于自动微分的执行轨迹（traces）。</p>
+<blockquote>
+<p>注：原 Notebook 此处内嵌了一张 Needle 架构与自动微分“穿针引线”示意图（抓取时内嵌图片未导出），其核心层次关系如下：</p>
+</blockquote>
+<pre><code class="hljs language-text">+-------------------------------------------------------------------+
+|  User API &amp; Operator Overloading:  y = x + 1,  v4 = v2 * v3       |
++-------------------------------------------------------------------+
+                                 |  穿针引线：动态记录计算图轨迹
+                                 v
++-------------------------------------------------------------------+
+|  needle/autograd.py                                               |
+|    - Value / Tensor : 计算图节点 (op, inputs, cached_data, grad)  |
+|    - Op / TensorOp  : 算子抽象 (compute 前向, gradient 反向)       |
++-------------------------------------------------------------------+
+             |                                      |
+             v                                      v
++---------------------------+          +----------------------------+
+|  needle/ops/              |          |  needle/backend_numpy.py   |
+|  EWiseAdd, AddScalar,     |  -----&gt;  |  array_api (= numpy)       |
+|  EWiseMul, Exp, MatMul... |  调用底层 |  (后续替换为自研 NDArray)  |
++---------------------------+          +----------------------------+
+</code></pre>
+<h3 id="张量的创建与操作tensor-creation-and-manipulation">张量的创建与操作（Tensor Creation and Manipulation）</h3>
+<p>导入 <code>needle</code> 包：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+</code></pre>
+<p>我们可以直接在 Needle 的 <code>Tensor</code> 上执行数组运算。下面的代码演示了如何创建张量 <code>x</code>，并通过给 <code>x</code> 加上一个常量标量来创建新的张量 <code>y</code>：</p>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">x
+</code></pre>
+<p>课堂现场演示中依次执行了以下交互单元，测试 <code>Tensor</code> 构造、运算符重载、显式函数调用以及向 NumPy 数组的转换：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+</code></pre>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">x
+</code></pre>
+<pre><code class="hljs language-python">y = x + <span class="hljs-number">1</span>
+</code></pre>
+<pre><code class="hljs language-python">y.numpy()
+</code></pre>
+<pre><code class="hljs language-python">y = ndl.add_scalar(x, <span class="hljs-number">1</span>)
+</code></pre>
+<pre><code class="hljs language-python">y
+</code></pre>
+<p>Needle 提供了常见的运算符重载（operator overloadings），因此可以直接书写 <code>+</code>，该调用会自动重定向至 <code>ndl.add_scalar</code>：</p>
+<pre><code class="hljs language-python">y = x + <span class="hljs-number">1</span>
+</code></pre>
+<pre><code class="hljs language-python">y
+</code></pre>
+<p>我们可以调用 <code>y.numpy()</code> 将 Needle <code>Tensor</code> 显式转换为 <code>numpy.ndarray</code>。需要注意：对于当前的 NumPy 后端而言，Needle 张量底层直接由 <code>numpy.ndarray</code> 支撑，因此二者看起来差异不大；但在后续课程中，我们将实现基于不同硬件设备的非 NumPy 后端（自研 <code>NDArray</code>），届时 <code>.numpy()</code> 就会负责把设备端张量拷贝回主机端 NumPy 数组：</p>
+<pre><code class="hljs language-python">y.numpy()
+</code></pre>
+<p>接下来检查张量 <code>y</code> 的继承关系以及其记录的算子对象与属性字典（<code>y</code> 是 <code>Value</code> 的实例，<code>y.op</code> 为 <code>AddScalar</code> 实例，<code>y.op.__dict__</code> 中保存着 <code>{'scalar': 1}</code>）：</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">isinstance</span>(y, ndl.autograd.Value)
+</code></pre>
+<pre><code class="hljs language-python">y.op
+</code></pre>
+<pre><code class="hljs language-python">y.op.__dict__
+</code></pre>
+<h3 id="核心数据结构key-data-structures">核心数据结构（Key Data Structures）</h3>
+<p>Needle 包含以下两个最核心的基础数据结构：</p>
+<ul>
+<li><strong><code>Value</code></strong>：表示计算图中的一个值“节点（node）”。
+<ul>
+<li><code>Tensor</code> 是 <code>Value</code> 的子类。</li>
+<li>未来我们还会引入其他类型的 <code>Value</code>（例如表示张量元组的 <code>TensorTuple</code>）。</li>
+</ul>
+</li>
+<li><strong><code>Op</code></strong>：表示我们在每个节点上所执行的计算（算子）类型。</li>
+</ul>
+<h2 id="计算图computational-graph">计算图（Computational Graph）</h2>
+<p>在执行数组计算的过程中，Needle 不仅会完成实际的算术运算，还会沿途自动构建出一张<strong>计算图（computational graph）</strong>。</p>
+<blockquote>
+<p>注：原 Notebook 此处内嵌了如下前向计算图示意图（抓取时内嵌图片未导出），对应 $v_1 \xrightarrow{\exp} v_2 \xrightarrow{+1} v_3$ 以及 $(v_2, v_3) \xrightarrow{\times} v_4$：</p>
+</blockquote>
+<pre><code class="hljs language-text">        exp               AddScalar(1)
+  [v1] ------&gt; [v2] --------------------&gt; [v3]
+                 \                         /
+                  \       EWiseMul        /
+                   +--------&gt; [v4] &lt;-----+
+</code></pre>
+<p>下面通过代码构建该计算图，并验证节点间的指针引用关系（<code>v4.inputs[0]</code> 指向 <code>v2</code>，而 <code>v2.inputs[0]</code> 即指向 <code>v1</code>）：</p>
+<pre><code class="hljs language-python">v1 = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+v2 = ndl.exp(v1)
+v3 = v2 + <span class="hljs-number">1</span>
+v4 = v2 * v3
+
+v4.inputs[<span class="hljs-number">0</span>].inputs[<span class="hljs-number">0</span>] <span class="hljs-keyword">is</span> v1
+</code></pre>
+<p>定义一个辅助打印函数 <code>print_node</code>，观察 <code>v4</code> 与 <code>v3</code> 的对象内存标识 <code>id</code>、绑定的算子 <code>op</code> 以及输入节点列表 <code>inputs</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">print_node</span>(<span class="hljs-params">node</span>):
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;id=<span class="hljs-subst">{<span class="hljs-built_in">id</span>(node)}</span>&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;op=<span class="hljs-subst">{node.op}</span>&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{[<span class="hljs-built_in">id</span>(x) <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> node.inputs]}</span>&quot;</span>)
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;v4&quot;</span>)
+print_node(v4)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;v3&quot;</span>)
+print_node(v3)
+
+</code></pre>
+<p>验证 <code>v4</code> 的第二个输入节点正是 <code>v3</code>：</p>
+<pre><code class="hljs language-python">v4.inputs[<span class="hljs-number">1</span>] <span class="hljs-keyword">is</span> v3
+</code></pre>
+<blockquote>
+<p><strong>提示（NOTE）</strong>：在课堂初始代码库中，我们需要先打开 <code>ops/</code> 目录下的算子实现文件并补全 <code>exp</code> 算子的实现，才能让下面这段代码正常运行。</p>
+</blockquote>
+<pre><code class="hljs language-python">v1 = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+v2 = ndl.exp(v1)
+v3 = v2 + <span class="hljs-number">1</span>
+v4 = v2 * v3
+</code></pre>
+<p><code>v4.inputs</code> 中存放着该运算的输入值节点列表：</p>
+<pre><code class="hljs language-python">v4.inputs
+</code></pre>
+<p>进一步确认 <code>v4.inputs == [v2, v3]</code>（按对象身份 <code>is</code> 比对，确保指向同一图节点对象）：</p>
+<pre><code class="hljs language-python">v4.inputs[<span class="hljs-number">0</span>] <span class="hljs-keyword">is</span> v2 <span class="hljs-keyword">and</span> v4.inputs[<span class="hljs-number">1</span>] <span class="hljs-keyword">is</span> v3
+</code></pre>
+<p>除了 <code>inputs</code> 字段外，<code>v4</code> 还包含一个 <code>op</code> 字段用于记录执行的算子。在此例中，该算子为逐元素乘法算子 <code>EWiseMul</code>（讲义中简述为 <code>EWiseMulOp</code>）：</p>
+<pre><code class="hljs language-python">v4.op
+</code></pre>
+<p><code>v3</code> 是一个标量加法（<code>AddScalar</code>）节点，表示对输入张量加上一个常量标量：</p>
+<pre><code class="hljs language-python">v3.op
+</code></pre>
+<p><code>v3</code> 仅包含一个张量输入节点（即 <code>v2</code>）：</p>
+<pre><code class="hljs language-python">v3.inputs
+</code></pre>
+<p>而 <code>v3</code> 的 <code>op</code> 对象内部还包含一个属性字段，专门用于保存常量标量 <code>1</code>：</p>
+<pre><code class="hljs language-python">v3.op.__dict__
+</code></pre>
+<h2 id="执行计算executing-the-computation">执行计算（Executing the Computation）</h2>
+<p>现在，我们来深入剖析执行一次数组运算时底层究竟发生了什么，特别是运行 Needle 计算时的完整调用链以及计算图的生命周期管理。</p>
+<p>首先构造两个标量张量并执行加法，查看结果张量的 <code>shape</code> 与底层缓存数据 <code>cached_data</code>：</p>
+<pre><code class="hljs language-python">x1 = ndl.Tensor([<span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+x2 = ndl.Tensor([<span class="hljs-number">4</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">y = x1 + x2
+</code></pre>
+<pre><code class="hljs language-python">y = x1 + x2
+</code></pre>
+<pre><code class="hljs language-python">y.shape
+y.cached_data
+</code></pre>
+<p>接下来，课堂通过一个 100 步累加循环演示<strong>计算图无限增长与内存泄漏陷阱</strong>，以及如何使用 <code>.detach()</code> 截断计算图：</p>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">2</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">sum_loss = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">100</span>):
+    sum_loss = sum_loss + x * x
+</code></pre>
+<p>若不调用 <code>.detach()</code>，<code>sum_loss</code> 会通过 <code>.inputs</code> 链式持有全部 100 次迭代产生的所有中间计算图节点与张量数据：</p>
+<pre><code class="hljs language-python">sum_loss.inputs[<span class="hljs-number">0</span>].inputs
+</code></pre>
+<pre><code class="hljs language-python">sum_loss.inputs
+</code></pre>
+<p>现在改用 <code>(sum_loss + x * x).detach()</code>，每次迭代都将累加结果从计算图中剥离为新的叶节点：</p>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">sum_loss = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">100</span>):
+    sum_loss = (sum_loss + x * x).detach()
+</code></pre>
+<p>检查此时的 <code>sum_loss.inputs</code>，它变为空列表 <code>[]</code>，不再持有历史计算图：</p>
+<pre><code class="hljs language-python">sum_loss.inputs
+</code></pre>
+<p>进一步验证 <code>detach()</code> 的行为：<code>y_detached</code> 共享底层数据，但其 <code>op</code> 属性为 <code>None</code>（即成为一个计算图叶节点）：</p>
+<pre><code class="hljs language-python">y = x + <span class="hljs-number">1</span>
+</code></pre>
+<pre><code class="hljs language-python">y_detached = y.detach()
+</code></pre>
+<pre><code class="hljs language-python">y_detached.op <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>
+</code></pre>
+<p>下面通过 <code>x3 = x1 * 2</code> 追踪一次运算从前端表达式到底层数值计算的完整调用路径：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+x1 = ndl.Tensor([<span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+x2 = ndl.Tensor([<span class="hljs-number">4</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+x3 = x1 * <span class="hljs-number">2</span>
+x3.numpy()
+</code></pre>
+<p>打开代码浏览器，顺着以下调用链查看各个函数的实现：</p>
+<ol>
+<li><code>autograd.TensorOp.__call__</code> 调用：</li>
+<li><code>autograd.Tensor.make_from_op</code> 调用：</li>
+<li><code>autograd.Tensor.realize_cached_data</code> 调用：</li>
+<li><code>x3.op.compute</code></li>
+</ol>
+<p>这里有几个需要特别注意的关键点：</p>
+<ul>
+<li><code>make_from_op</code> 负责构造计算图节点（绑定 <code>op</code> 和 <code>inputs</code>）。</li>
+<li>真正的数值计算并不会在构造节点前发生，而是推迟到调用 <code>realize_cached_data</code> 时才触发 <code>op.compute</code>。</li>
+</ul>
+<p>可以通过检查 <code>__code__</code> 属性来定位 <code>compute</code> 方法的源码位置：</p>
+<pre><code class="hljs language-python">x3.op.compute.__code__
+</code></pre>
+<p>上述代码可以帮助我们快速找到算子 <code>compute</code> 的具体实现文件：</p>
+<ul>
+<li>当前阶段，<code>array_api</code> 直接指向 <code>numpy</code>。</li>
+<li>在后续课程中，我们将把 <code>array_api</code> 替换为我们自己实现的 <code>NDArray</code> 后端。</li>
+</ul>
+<p>每个 <code>Value</code> 节点都保存着一个 <code>cached_data</code> 字段，用于存放已经计算完成的底层数组数据。由于当前使用 NumPy 作为 <code>array_api</code>，这里的 <code>cached_data</code> 就是一个 <code>numpy.ndarray</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">type</span>(x3.cached_data)
+</code></pre>
+<pre><code class="hljs language-python">x3.cached_data
+</code></pre>
+<h3 id="惰性求值lazy-evaluation">惰性求值（Lazy Evaluation）</h3>
+<p>Needle 同样支持<strong>惰性求值（lazy evaluation）</strong>模式。在该模式下，构造计算图节点时不会立即计算 <code>cached_data</code>；只有当我们真正需要获取数值结果时（例如调用 <code>x3.data</code>、<code>x3.numpy()</code> 或其他读取数据的操作），才会触发底层计算。</p>
+<p>开启全局标志 <code>ndl.autograd.LAZY_MODE = True</code> 并执行乘法：</p>
+<pre><code class="hljs language-python">ndl.autograd.LAZY_MODE = <span class="hljs-literal">True</span>
+x1 = ndl.Tensor([<span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+x2 = ndl.Tensor([<span class="hljs-number">4</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+x3 = x1 * x2
+</code></pre>
+<p>此时可以看到，<code>x3</code> 的 <code>cached_data</code> 字段尚未就绪（为 <code>None</code>）。但一旦我们调用 <code>x3.numpy()</code>，就会触发 <code>x3.realize_cached_data()</code>，递归求值并计算出实际数值：</p>
+<pre><code class="hljs language-python">x3.cached_data <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>
+</code></pre>
+<pre><code class="hljs language-python">x3.numpy()
+</code></pre>
+<pre><code class="hljs language-python">x.cached_data
+</code></pre>
+<p>默认情况下，Needle 使用<strong>即时求值模式（eager evaluation mode，<code>LAZY_MODE = False</code>）</strong>，即每次创建计算图节点后立即物化（realize）数值结果；但惰性求值在后续实现高级图优化（如算子融合、延迟编译等）时也会非常有用。</p>
+<h2 id="反向模式自动微分reverse-mode-ad">反向模式自动微分（Reverse Mode AD）</h2>
+<p>现在我们进入<strong>反向模式自动微分（Reverse-Mode Automatic Differentiation）</strong>的实现环节。回顾上一讲的内容：我们需要按<strong>逆拓扑序（reverse topological order）</strong>遍历前向计算图，并在遍历过程中构造出新的伴随梯度（adjoint）节点（它们同样是 <code>Tensor</code> 对象）。</p>
+<blockquote>
+<p>注：原 Notebook 此处内嵌了前向图与反向伴随图的双层结构示意图（抓取时内嵌图片未导出），其完整拓扑与梯度流如下：</p>
+</blockquote>
+<pre><code class="hljs language-text">前向计算图（Forward Graph）：
+         exp               + 1
+  [v1] ------&gt; [v2] --------------&gt; [v3]
+                 \                   /
+                  \        *        /
+                   +----&gt; [v4] &lt;---+
+
+反向伴随图（Adjoint Graph，按逆拓扑序 v4 -&gt; v3 -&gt; v2 -&gt; v1 构造）：
+                                     [v4_bar = 1]
+                                     /          \
+                  v2adj = v4_bar*v3 /            \ v3adj = v4_bar*v2
+                                   v              v
+  [v1_bar] &lt;--- exp_grad &lt;--- [v2_bar] &lt;---(+)--- [v3_bar]
+      (v2_bar * exp(v1))       (v2adj + v3_bar)
+</code></pre>
+<p>在课后作业中，你需要补全 <code>autograd.py</code> 中的相关实现以启用 <code>.backward()</code> 函数：该函数负责计算输出关于各节点的梯度，并将结果存入每个输入 <code>Tensor</code> 的 <code>.grad</code> 字段中。</p>
+<p>下面先单独演示如何调用 <code>v4.op.gradient_as_tuple</code>，将输出伴随梯度 <code>out_grad</code>（此处为 <code>[1]</code>）反向传播一步，得到关于 <code>v4</code> 两个输入（<code>v2</code> 与 <code>v3</code>）的偏伴随梯度（partial adjoints）<code>v2adj</code> 与 <code>v3adj</code>：</p>
+<pre><code class="hljs language-python">v2adj, v3adj = v4.op.gradient_as_tuple(
+    ndl.Tensor([<span class="hljs-number">1</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>),
+    v4,
+)
+</code></pre>
+<p>重新构建前向计算图，并调用 <code>v4.backward()</code> 触发完整的反向传播：</p>
+<pre><code class="hljs language-python">v1 = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+v2 = ndl.exp(v1)
+v3 = v2 + <span class="hljs-number">1</span>
+v4 = v2 * v3
+</code></pre>
+<pre><code class="hljs language-python">v4.backward()
+</code></pre>
+<p>检查 <code>v2adj.inputs</code> 可以看到，伴随梯度 <code>v2adj</code> 本身也是一个计算图中的 <code>Tensor</code> 节点（它的输入包含了上游伴随梯度 <code>out_grad</code> 与前向节点 <code>v3</code>）：</p>
+<pre><code class="hljs language-python">v2adj.inputs
+</code></pre>
+<p>每个算子（<code>Op</code>）都定义了一个 <code>gradient</code> 函数，用来规定如何把输出端的伴随梯度（output adjoint）反向传播为各个输入端的偏伴随梯度（partial adjoints）。可以通过检查 <code>__code__</code> 来定位 <code>v4.op</code>（即乘法算子 <code>EWiseMul</code>）的梯度实现代码：</p>
+<pre><code class="hljs language-python">v4.op.gradient.__code__
+</code></pre>
+<pre><code class="hljs language-python">v4.op
+</code></pre>
+<p>概言之，<code>gradient</code> 函数定义了单步反向传播规则——将当前节点的输出伴随梯度映射为其所有输入节点的偏伴随梯度；而整个反向模式自动微分引擎，则是按逆拓扑序反复调用各节点的 <code>gradient_as_tuple</code> 并累加来自不同下游分支的偏伴随梯度。</p>
+<h2 id="补充说明additional-remarks">补充说明（Additional Remarks）</h2>
+<p>尽管 Needle 被设计为一个极简框架，但它完整涵盖了现代标准深度学习框架（如 PyTorch、JAX）的核心机制与工程细节：</p>
+<ul>
+<li>深入阅读并思考 <code>Tensor</code>、<code>array_api</code> 与底层 <code>NDArray</code> 之间的分层解耦关系。</li>
+<li>深入思考各算子的 <code>gradient</code> 方法是如何借助 <code>Tensor</code> 运算而非直接操作底层数组来实现的（以及这一设计带来的高阶微分能力）。</li>
+</ul>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec04/"><span class="pager-dir">← 上一节 (Lec 04)</span><span class="pager-title">L04 自动微分（AD）原理</span></a>
+        <a class="pager-card next" href="../lec06/"><span class="pager-dir">下一节 (Lec 06) →</span><span class="pager-title">L06 优化算法与初始化</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#环境准备与代码库获取">环境准备与代码库获取</a></li><li class="toc-h2"><a href="#needle-代码库走读">Needle 代码库走读</a></li><li class="toc-h3"><a href="#张量的创建与操作tensor-creation-and-manipulation">张量的创建与操作（Tensor Creation and Manipulation）</a></li><li class="toc-h3"><a href="#核心数据结构key-data-structures">核心数据结构（Key Data Structures）</a></li><li class="toc-h2"><a href="#计算图computational-graph">计算图（Computational Graph）</a></li><li class="toc-h2"><a href="#执行计算executing-the-computation">执行计算（Executing the Computation）</a></li><li class="toc-h3"><a href="#惰性求值lazy-evaluation">惰性求值（Lazy Evaluation）</a></li><li class="toc-h2"><a href="#反向模式自动微分reverse-mode-ad">反向模式自动微分（Reverse Mode AD）</a></li><li class="toc-h2"><a href="#补充说明additional-remarks">补充说明（Additional Remarks）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

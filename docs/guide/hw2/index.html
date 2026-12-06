@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW2 源码精解：Needle `nn`、`optim`、`init` 与 `data` 全栈实现 · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="Kaiming/Xavier 初始化、LayerNorm/BatchNorm、SGD/Adam 与 CIFAR/MNIST 训练" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../hw2/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link active" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 2 · 交互精学版</div>
+        <h1 class="chapter-title">HW2 源码精解：Needle `nn`、`optim`、`init` 与 `data` 全栈实现</h1>
+        <p class="chapter-subtitle">Kaiming/Xavier 初始化、LayerNorm/BatchNorm、SGD/Adam 与 CIFAR/MNIST 训练</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../hw2/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>HW2 是 <strong>Needle</strong> 从“裸自动微分计算器（HW1）”跃迁为“PyTorch 级模块化神经网络库”的关键里程碑。如果说 HW1 解决的是<strong>单步前向/反向传播的微积分引擎</strong>，那么 HW2 解决的就是<strong>工程规模化训练的五大核心基础设施</strong>：方差保持的参数初始化（<code>init</code>）、数值稳定的对数归约算子（<code>ops_logarithmic</code>）、解耦的可组合网络层与归一化（<code>nn</code>）、带状态记忆且不泄漏计算图的优化器（<code>optim</code>），以及流式数据增强与批加载管线（<code>data</code>）。</p>
+<p>本精学指南将逐模块展开每一条公式背后的数学推导、显存与计算图隔离机制、易踩的 <code>mugrade</code> 边界陷阱，并在可折叠代码块中提供经完整推导校验的参考实现。</p>
+<hr>
+<h2 id="一hw2-在-needle-架构中的全景位置">一、HW2 在 Needle 架构中的全景位置</h2>
+<p>在深入单个模块之前，先明确 HW2 六大模块之间的<strong>数据流</strong>与<strong>计算图边界（Autograd Firewall）</strong>：</p>
+<pre><code class="hljs language-text">+-----------------------+       +-------------------------+
+|  needle.data          |       |  needle.init            |
+|  Dataset / Transform  |       |  xavier_* / kaiming_*   |
+|  DataLoader (shuffle) |       |  ones / zeros / randb   |
++-----------+-----------+       +------------+------------+
+            | mini-batch (X, y)              | Parameter 初始化 (weights-first)
+            v                                v
++---------------------------------------------------------+
+|  needle.nn (Module 树: _unpack_params / _child_modules) |
+|  Linear -&gt; BatchNorm1d/LayerNorm1d -&gt; ReLU -&gt; Dropout   |
+|  Residual / Sequential / Flatten -&gt; SoftmaxLoss         |
++---------------------------+-----------------------------+
+                            | 调用底层可微 TensorOp
+                            v
++---------------------------------------------------------+
+|  needle.ops + needle.autograd (HW1 引擎 + HW2 对数算子)  |
+|  ops_mathematic + ops_logarithmic (LogSumExp/LogSoftmax)|
+|  loss.backward() 反向拓扑遍历 -&gt; 填充每个 p.grad         |
++---------------------------+-----------------------------+
+                            |
+=============== .data / .detach() 计算图防火墙 ===============
+                            |  (严禁将优化器更新或 BN 滑动统计量接入计算图!)
+                            v
++---------------------------------------------------------+
+|  needle.optim (SGD / Adam)                              |
+|  1) grad = p.grad.data + wd * p.data   (不就地改 p.grad) |
+|  2) 更新一阶/二阶矩 u / m, v            (全在 detached 域) |
+|  3) p.data = p.data - lr * step        (保持 float32)    |
++---------------------------------------------------------+
+</code></pre>
+<div class="callout"><p><strong>HW2 全程三条铁律（90% 报错的根源）</strong>：</p>
+<ol>
+<li><strong>无隐式广播</strong>：Needle 的张量算子不会自动将 <code>(D,)</code> 扩展为 <code>(B, D)</code>，凡是偏置、均值、方差、缩放系数参与逐元素运算，必须显式 <code>.reshape(...).broadcast_to(target_shape)</code>。</li>
+<li><strong>计算图防火墙（<code>.data</code> / <code>.detach()</code>）</strong>：在 <code>BatchNorm1d</code> 更新 <code>running_mean</code>/<code>running_var</code>，以及在 <code>SGD</code>/<code>Adam</code> 更新状态与参数时，必须操作 <code>.data</code>，否则每次迭代会把上一轮的整个计算图挂在参数上，导致 <code>TENSOR_COUNTER</code> 爆炸，直接挂掉 <code>memory_check</code> 测试。</li>
+<li><strong>严格 <code>float32</code> 与初始化顺序</strong>：所有新建张量确保 <code>dtype=&quot;float32&quot;</code>；任何层的 <code>weight</code> 必须先于 <code>bias</code> 初始化，且网络层构造顺序必须与前向执行顺序一致，确保 PRNG 消耗与评分基准完全对齐。</li>
+</ol>
+</div>
+<hr>
+<h2 id="二question-1xavier-与-kaiming-初始化方差保持推导">二、Question 1：Xavier 与 Kaiming 初始化方差保持推导</h2>
+<h3 id="21-为什么不能直接用固定方差-mathcaln0-001-初始化">2.1 为什么不能直接用固定方差 $\mathcal{N}(0, 0.01)$ 初始化？</h3>
+<p>考虑一个无偏置线性层 $y = W x$（$x \in \mathbb{R}^{n_{\text{in}}}$，$y \in \mathbb{R}^{n_{\text{out}}}$，$W \in \mathbb{R}^{n_{\text{out}} \times n_{\text{in}}}$），假设输入分量 $x_i$ 与权重 $W_{ji}$ 相互独立、零均值，且分别具有同方差 $\text{Var}(x)$ 与 $\text{Var}(W)$。则输出第 $j$ 个分量的方差为：</p>
+<p>\[
+\text{Var}(y_j) = \text{Var}\!\left(\sum_{i=1}^{n_{\text{in}}} W_{ji} x_i\right) = \sum_{i=1}^{n_{\text{in}}} \text{Var}(W_{ji} x_i) = \sum_{i=1}^{n_{\text{in}}} \mathbb{E}[W_{ji}^2]\mathbb{E}[x_i^2] = n_{\text{in}}\,\text{Var}(W)\,\text{Var}(x)
+\]</p>
+<p>若经过 $L$ 层堆叠，输出方差将按 $\big(n_{\text{in}}\text{Var}(W)\big)^L$ 呈指数级缩放：只要 $n_{\text{in}}\text{Var}(W) \ne 1$，深层激活值就会迅速<strong>爆炸（$>1$）</strong>或<strong>坍缩为零（$<1$）</strong>。</p>
+<p>同理，在反向传播 $\frac{\partial \mathcal{L}}{\partial x} = W^T \frac{\partial \mathcal{L}}{\partial y}$ 中，输入梯度的方差满足：</p>
+<p>\[
+\text{Var}\!\left(\frac{\partial \mathcal{L}}{\partial x_i}\right) = n_{\text{out}}\,\text{Var}(W)\,\text{Var}\!\left(\frac{\partial \mathcal{L}}{\partial y_j}\right)
+\]</p>
+<h3 id="22-xavierglorot与-kaiminghe公式推导">2.2 Xavier（Glorot）与 Kaiming（He）公式推导</h3>
+<ol>
+<li>
+<p><strong>Xavier / Glorot 初始化（适用于线性或对称饱和激活如 Tanh）</strong>：</p>
+<ul>
+<li>前向保方差要求 $\text{Var}(W) = \frac{1}{n_{\text{in}}}$，反向保方差要求 $\text{Var}(W) = \frac{1}{n_{\text{out}}}$。当 $n_{\text{in}} \ne n_{\text{out}}$ 时，取二者的<strong>调和平均</strong>：
+\[
+     \text{Var}(W) = \text{gain}^2 \cdot \frac{2}{n_{\text{in}} + n_{\text{out}}}
+     \]</li>
+<li><strong>正态分布</strong>：直接令 $\text{std} = \sqrt{\text{Var}(W)} = \text{gain}\sqrt{\frac{2}{n_{\text{in}} + n_{\text{out}}}}$。</li>
+<li><strong>均匀分布 $\mathcal{U}(-a, a)$</strong>：因为连续均匀分布 $\mathcal{U}(-a, a)$ 的方差为：
+\[
+     \text{Var}(\mathcal{U}(-a, a)) = \frac{(a - (-a))^2}{12} = \frac{a^2}{3}
+     \]
+令 $\frac{a^2}{3} = \text{gain}^2 \frac{2}{n_{\text{in}} + n_{\text{out}}}$，立即解得：
+\[
+     a = \text{gain} \times \sqrt{\frac{6}{n_{\text{in}} + n_{\text{out}}}}
+     \]</li>
+</ul>
+</li>
+<li>
+<p><strong>Kaiming / He 初始化（针对 ReLU 非线性）</strong>：</p>
+<ul>
+<li>若上一层输出 $z_{l-1}$ 对称分布且零均值，经过 $x_l = \text{ReLU}(z_{l-1}) = \max(0, z_{l-1})$ 后，负半轴被截断为 $0$，其二阶矩恰好减半：
+\[
+     \mathbb{E}[x_l^2] = \frac{1}{2}\mathbb{E}[z_{l-1}^2] = \frac{1}{2}\text{Var}(z_{l-1})
+     \]</li>
+<li>为抵消这一半方差损失，前向保方差条件变为 $\frac{1}{2} n_{\text{in}} \text{Var}(W) = 1$，即：
+\[
+     \text{Var}(W) = \frac{2}{n_{\text{in}}} = \frac{\text{gain}^2}{n_{\text{in}}}, \quad \text{其中 } \text{gain} = \sqrt{2}
+     \]</li>
+<li>对应正态分布 $\text{std} = \frac{\text{gain}}{\sqrt{n_{\text{in}}}}$；对应均匀分布 $\frac{\text{bound}^2}{3} = \frac{\text{gain}^2}{n_{\text{in}}} \implies \text{bound} = \text{gain}\sqrt{\frac{3}{n_{\text{in}}}}$。</li>
+</ul>
+</li>
+</ol>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">初始化方法</th>
+<th style="text-align:left">目标方差 $\text{Var}(W)$</th>
+<th style="text-align:left">分布参数</th>
+<th style="text-align:left">推荐适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>xavier_uniform</code></td>
+<td style="text-align:left">$\text{gain}^2 \cdot \frac{2}{\text{fan\_in} + \text{fan\_out}}$</td>
+<td style="text-align:left">$\mathcal{U}(-a, a),\; a = \text{gain}\sqrt{\frac{6}{\text{fan\_in} + \text{fan\_out}}}$</td>
+<td style="text-align:left">线性层、Tanh / Sigmoid</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>xavier_normal</code></td>
+<td style="text-align:left">$\text{gain}^2 \cdot \frac{2}{\text{fan\_in} + \text{fan\_out}}$</td>
+<td style="text-align:left">$\mathcal{N}(0, \text{std}^2),\; \text{std} = \text{gain}\sqrt{\frac{2}{\text{fan\_in} + \text{fan\_out}}}$</td>
+<td style="text-align:left">线性层、Attention 投影</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kaiming_uniform</code></td>
+<td style="text-align:left">$\frac{\text{gain}^2}{\text{fan\_in}}$（ReLU 时 $\text{gain}=\sqrt{2}$）</td>
+<td style="text-align:left">$\mathcal{U}(-b, b),\; b = \text{gain}\sqrt{\frac{3}{\text{fan\_in}}}$</td>
+<td style="text-align:left">ReLU MLP / Conv（HW2 <code>Linear</code> 默认）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>kaiming_normal</code></td>
+<td style="text-align:left">$\frac{\text{gain}^2}{\text{fan\_in}}$（ReLU 时 $\text{gain}=\sqrt{2}$）</td>
+<td style="text-align:left">$\mathcal{N}(0, \text{std}^2),\; \text{std} = \frac{\text{gain}}{\sqrt{\text{fan\_in}}}$</td>
+<td style="text-align:left">深层 ReLU 网络 / ResNet</td>
+</tr>
+</tbody>
+</table></div>
+<details class="problem-details"><summary>参考实现：<code>python/needle/init/init_initializers.py</code></summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">import</span> math
+<span class="hljs-keyword">from</span> .init_basic <span class="hljs-keyword">import</span> *
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Any</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">xavier_uniform</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, gain: <span class="hljs-built_in">float</span> = <span class="hljs-number">1.0</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    a = gain * math.sqrt(<span class="hljs-number">6.0</span> / (fan_in + fan_out))
+    <span class="hljs-keyword">return</span> rand(fan_in, fan_out, low=-a, high=a, **kwargs)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">xavier_normal</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, gain: <span class="hljs-built_in">float</span> = <span class="hljs-number">1.0</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    std = gain * math.sqrt(<span class="hljs-number">2.0</span> / (fan_in + fan_out))
+    <span class="hljs-keyword">return</span> randn(fan_in, fan_out, mean=<span class="hljs-number">0.0</span>, std=std, **kwargs)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">kaiming_uniform</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, nonlinearity: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;relu&quot;</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    <span class="hljs-keyword">assert</span> nonlinearity == <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-string">&quot;Only relu supported currently&quot;</span>
+    gain = math.sqrt(<span class="hljs-number">2.0</span>)
+    bound = gain * math.sqrt(<span class="hljs-number">3.0</span> / fan_in)
+    <span class="hljs-keyword">return</span> rand(fan_in, fan_out, low=-bound, high=bound, **kwargs)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">kaiming_normal</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, nonlinearity: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;relu&quot;</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    <span class="hljs-keyword">assert</span> nonlinearity == <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-string">&quot;Only relu supported currently&quot;</span>
+    gain = math.sqrt(<span class="hljs-number">2.0</span>)
+    std = gain / math.sqrt(fan_in)
+    <span class="hljs-keyword">return</span> randn(fan_in, fan_out, mean=<span class="hljs-number">0.0</span>, std=std, **kwargs)
+</code></pre>
+<p><strong>实现要点</strong>：</p>
+<ul>
+<li>务必透传 <code>**kwargs</code>（其中包含 <code>device</code>、<code>dtype</code>、<code>requires_grad</code>）。</li>
+<li>底层 <code>rand(fan_in, fan_out, ...)</code> 内部先调用 <code>device.rand(*shape)</code> 生成 <code>[0, 1)</code>，再线性映射到 <code>[low, high)</code> 并转为 <code>float32</code> <code>Tensor</code>，与测试集 PRNG 序列逐 bit 对齐。</li>
+</ul>
+</div></details>
+<hr>
+<h2 id="三question-2a数值稳定的对数算子opslogarithmicpy">三、Question 2A：数值稳定的对数算子（<code>ops_logarithmic.py</code>）</h2>
+<h3 id="31-logsumexpaxes-前向与反向推导">3.1 <code>LogSumExp(axes)</code> 前向与反向推导</h3>
+<p>对输入张量 $Z$ 沿轴集合 $\mathcal{A} = \text{axes}$ 执行 Log-Sum-Exp 归约。令 $M = \max_{\mathcal{A}}(Z)$（保留维度以便逐元素相减）：</p>
+<p>\[
+y = \text{LSE}_{\mathcal{A}}(Z) = \log\!\left(\sum_{\mathcal{A}} \exp(Z - M)\right) + M_{\text{reduced}}
+\]</p>
+<p><strong>反向伴随量（VJP）推导</strong>：对任意归约维度上的分量 $Z_j$，由链式法则：</p>
+<p>\[
+\frac{\partial y}{\partial Z_j}
+= \frac{1}{\sum_i \exp(Z_i - M)} \cdot \exp(Z_j - M)
+= \frac{\exp(Z_j - M)}{\sum_i \exp(Z_i - M)}
+= \operatorname{softmax}_{\mathcal{A}}(Z)_j
+= \exp(Z_j - y)
+\]</p>
+<p>因此给定上游伴随梯度 $\bar{y} = \text{out\_grad}$（形状与归约后的 $y$ 相同），输入梯度为：</p>
+<p>\[
+\bar{Z} = \operatorname{broadcast}(\bar{y}) \odot \operatorname{softmax}_{\mathcal{A}}(Z)
+\]</p>
+<div class="callout"><p><strong>数值稳定性深度对比：为什么 <code>exp(Z - max_z) / sum(exp(Z - max_z))</code> 比 <code>exp(Z - node)</code> 更稳健？</strong>
+在数学上 $\exp(Z - y) = \frac{\exp(Z - M)}{\sum_i \exp(Z_i - M)}$ 恒等，但在 <code>float32</code> 浮点算术下二者存在微妙差异：</p>
+<ul>
+<li>当 $Z = [10^9, 10^9]$ 时，精确值 $y = 10^9 + \ln 2 \approx 10^9 + 0.6931$。但在 <code>float32</code> 中，$10^9$ 的最小相邻浮点间隔（ULP）高达 $64.0$，因此 $y$ 会被舍入回 $10^9$！此时直接算 <code>exp(Z - node)</code> 会得到 <code>exp(0) = [1.0, 1.0]</code>，<strong>概率之和变成 2.0 而非 1.0</strong>！</li>
+<li>而若先用常量 <code>max_z</code> 计算 <code>exp_z = exp(Z - max_z)</code> 再除以 <code>summation(exp_z)</code>，则 <code>Z - max_z = [0.0, 0.0]</code>，<code>exp_z = [1.0, 1.0]</code>，相除精确得到 <code>[0.5, 0.5]</code>，彻底规避大数吃小数（catastrophic cancellation），同时仍完全由可微 Needle <code>TensorOp</code> 构成，支持高阶求导！</li>
+</ul>
+</div>
+<p><strong>维度恢复技巧</strong>：若输入 $Z$ 的形状为 <code>(3, 3, 3)</code> 且 <code>axes=(1, 2)</code>，则 <code>out_grad</code> 形状为 <code>(3,)</code>。恢复形状时构造：</p>
+<ul>
+<li>若 <code>self.axes is None</code>：<code>new_shape = (1,) * len(Z.shape)</code>；</li>
+<li>否则将 <code>self.axes</code> 中每个轴位置置为 <code>1</code>（兼容 <code>int</code> 与 <code>tuple</code>，并处理负轴 <code>ax % len(Z.shape)</code>），再执行 <code>.reshape(new_shape).broadcast_to(Z.shape)</code>。</li>
+</ul>
+<h3 id="32-logsoftmax-前向与反向推导">3.2 <code>LogSoftmax</code> 前向与反向推导</h3>
+<p>对二维输入 $Z \in \mathbb{R}^{B \times C}$ 沿 <code>axis=1</code>：</p>
+<p>\[
+Y_{i,k} = \text{LogSoftmax}(Z)_{i,k} = Z_{i,k} - \text{LSE}(Z_i)
+\]</p>
+<p>对其求偏导（雅可比矩阵）：</p>
+<p>\[
+\frac{\partial Y_{i,k}}{\partial Z_{i,j}} = \delta_{kj} - \frac{\partial \text{LSE}(Z_i)}{\partial Z_{i,j}} = \delta_{kj} - \operatorname{softmax}(Z_i)_j = \delta_{kj} - \exp(Y_{i,j})
+\]</p>
+<p>代入反向模式 AD 伴随累加公式 $\bar{Z}_{i,j} = \sum_{k=1}^C \bar{Y}_{i,k} \frac{\partial Y_{i,k}}{\partial Z_{i,j}}$：</p>
+<p>\[
+\bar{Z}_{i,j} = \sum_{k=1}^C \bar{Y}_{i,k} \delta_{kj} - \exp(Y_{i,j}) \sum_{k=1}^C \bar{Y}_{i,k}
+= \bar{Y}_{i,j} - \exp(Y_{i,j}) \cdot \left(\sum_{k=1}^C \bar{Y}_{i,k}\right)
+\]</p>
+<p>注意这里 $Y = \text{node}$ 恒满足 $Y_{i,j} \le 0$，因此 $\exp(Y_{i,j}) \in [0, 1]$ 绝不会上溢（即使面对 <code>test_op_logsoftmax_stable_forward_1</code> 中 <code>mult=1e5</code> 的极端输入也完全稳定）！</p>
+<details class="problem-details"><summary>参考实现：<code>python/needle/ops/ops_logarithmic.py</code></summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Optional</span>, <span class="hljs-type">Any</span>, <span class="hljs-type">Union</span>
+<span class="hljs-keyword">from</span> ..autograd <span class="hljs-keyword">import</span> NDArray
+<span class="hljs-keyword">from</span> ..autograd <span class="hljs-keyword">import</span> Op, Tensor, Value, TensorOp
+<span class="hljs-keyword">from</span> ..autograd <span class="hljs-keyword">import</span> TensorTuple, TensorTupleOp
+
+<span class="hljs-keyword">from</span> .ops_mathematic <span class="hljs-keyword">import</span> *
+
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> array_api
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LogSoftmax</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, Z: NDArray</span>) -&gt; NDArray:
+        max_z = array_api.<span class="hljs-built_in">max</span>(Z, axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)
+        lse = array_api.log(array_api.<span class="hljs-built_in">sum</span>(array_api.exp(Z - max_z), axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)) + max_z
+        <span class="hljs-keyword">return</span> Z - lse
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad: Tensor, node: Tensor</span>):
+        <span class="hljs-comment"># node = LogSoftmax(Z), 因此 exp(node) == softmax(Z) 且数值上恒 &lt;= 1</span>
+        sum_out_grad = summation(out_grad, axes=(<span class="hljs-number">1</span>,)).reshape((out_grad.shape[<span class="hljs-number">0</span>], <span class="hljs-number">1</span>)).broadcast_to(out_grad.shape)
+        <span class="hljs-keyword">return</span> out_grad - exp(node) * sum_out_grad
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">logsoftmax</span>(<span class="hljs-params">a: Tensor</span>) -&gt; Tensor:
+    <span class="hljs-keyword">return</span> LogSoftmax()(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LogSumExp</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">tuple</span>] = <span class="hljs-literal">None</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-variable language_">self</span>.axes = axes
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, Z: NDArray</span>) -&gt; NDArray:
+        max_z_keep = array_api.<span class="hljs-built_in">max</span>(Z, axis=<span class="hljs-variable language_">self</span>.axes, keepdims=<span class="hljs-literal">True</span>)
+        max_z = array_api.<span class="hljs-built_in">max</span>(Z, axis=<span class="hljs-variable language_">self</span>.axes)
+        <span class="hljs-keyword">return</span> array_api.log(array_api.<span class="hljs-built_in">sum</span>(array_api.exp(Z - max_z_keep), axis=<span class="hljs-variable language_">self</span>.axes)) + max_z
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad: Tensor, node: Tensor</span>):
+        Z = node.inputs[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.axes <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            new_shape = (<span class="hljs-number">1</span>,) * <span class="hljs-built_in">len</span>(Z.shape)
+            axes_tuple = <span class="hljs-literal">None</span>
+        <span class="hljs-keyword">else</span>:
+            axes_tuple = (<span class="hljs-variable language_">self</span>.axes,) <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(<span class="hljs-variable language_">self</span>.axes, <span class="hljs-built_in">int</span>) <span class="hljs-keyword">else</span> <span class="hljs-variable language_">self</span>.axes
+            norm_axes = <span class="hljs-built_in">set</span>(ax % <span class="hljs-built_in">len</span>(Z.shape) <span class="hljs-keyword">for</span> ax <span class="hljs-keyword">in</span> axes_tuple)
+            new_shape = <span class="hljs-built_in">tuple</span>(<span class="hljs-number">1</span> <span class="hljs-keyword">if</span> i <span class="hljs-keyword">in</span> norm_axes <span class="hljs-keyword">else</span> s <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(Z.shape))
+
+        <span class="hljs-comment"># 使用 max_z 平移后显式构造 softmax，避免 float32 大数值下 Z - node 发生精度吞噬</span>
+        max_z_np = Z.realize_cached_data().<span class="hljs-built_in">max</span>(axis=axes_tuple, keepdims=<span class="hljs-literal">True</span>)
+        max_z = Tensor(max_z_np, device=Z.device, dtype=Z.dtype, requires_grad=<span class="hljs-literal">False</span>)
+        exp_z = exp(Z - max_z.broadcast_to(Z.shape))
+        sum_exp_z = summation(exp_z, axes=axes_tuple).reshape(new_shape).broadcast_to(Z.shape)
+        grad_bcast = out_grad.reshape(new_shape).broadcast_to(Z.shape)
+        <span class="hljs-keyword">return</span> grad_bcast * (exp_z / sum_exp_z)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">logsumexp</span>(<span class="hljs-params">a: Tensor, axes: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">tuple</span>] = <span class="hljs-literal">None</span></span>) -&gt; Tensor:
+    <span class="hljs-keyword">return</span> LogSumExp(axes=axes)(a)
+</code></pre>
+</div></details>
+<hr>
+<h2 id="四question-2b神经网络核心模块nnbasicpy">四、Question 2B：神经网络核心模块（<code>nn_basic.py</code>）</h2>
+<h3 id="41-moduleparameter-与递归参数发现机制">4.1 <code>Module</code>、<code>Parameter</code> 与递归参数发现机制</h3>
+<p>在动手写每个层之前，先看懂 <code>nn_basic.py</code> 已经提供的核心反射机制：</p>
+<ul>
+<li><code>class Parameter(Tensor)</code>：本质上只是 <code>Tensor</code> 的空子类，起到<strong>类型标记</strong>作用。</li>
+<li><code>Module.parameters()</code> 调用 <code>_unpack_params(self.__dict__)</code>，递归遍历属性、<code>Module</code>、<code>dict</code>、<code>list</code>、<code>tuple</code>，只收集 <code>isinstance(v, Parameter)</code> 的对象。</li>
+<li><strong>关键推论</strong>：
+<ul>
+<li><code>Linear.weight</code>、<code>Linear.bias</code>、<code>LayerNorm1d.weight/bias</code>、<code>BatchNorm1d.weight/bias</code> <strong>必须</strong>用 <code>Parameter(...)</code> 包裹；</li>
+<li><code>BatchNorm1d.running_mean</code> 与 <code>running_var</code> <strong>绝不能</strong>用 <code>Parameter(...)</code> 包裹，否则优化器会把滑动统计量当成可训练权重去梯度下降！</li>
+</ul>
+</li>
+<li><code>Module.train()</code> / <code>Module.eval()</code> 通过 <code>_child_modules(self.__dict__)</code> 递归切换整个子模块树中所有模块的 <code>training</code> 标志。</li>
+</ul>
+<h3 id="42-逐模块核心设计要点与易错陷阱">4.2 逐模块核心设计要点与易错陷阱</h3>
+<ol>
+<li><strong><code>Linear(in_features, out_features, bias=True, device=None, dtype=&quot;float32&quot;)</code></strong>：
+<ul>
+<li><strong>形状约定</strong>：与 PyTorch 将权重存为 <code>(out_features, in_features)</code> 不同，Needle HW2 将权重直接存为 <strong><code>(in_features, out_features)</code></strong>，因此前向矩阵乘法是 <code>X @ self.weight</code>（无需转置）。</li>
+<li><strong>初始化顺序与 <code>bias</code> 形状（高频踩坑点）</strong>：
+<ul>
+<li>必须先初始化 <code>self.weight</code>（<code>kaiming_uniform(in_features, out_features, ...)</code>），再初始化 <code>self.bias</code>（<code>kaiming_uniform(out_features, 1, ...).reshape((out_features,))</code>）。</li>
+<li>注意 <code>test_nn_linear_bias_init_1</code> 检查 <code>self.bias</code> 为一维形状 <code>(out_features,)</code>！同时 <code>test_nn_linear_forward_3</code> 会传入三维输入 <code>(1, 3, 10)</code>，因此前向加偏置时应写：
+<code>self.bias.reshape((1,) * (len(out.shape) - 1) + (self.out_features,)).broadcast_to(out.shape)</code>，完美兼容 2D、3D 及任意批量前缀维度。</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong><code>ReLU</code> 与 HW1 <code>ops.ReLU.gradient</code> 检查</strong>：
+<ul>
+<li><code>nn.ReLU.forward</code> 直接委托给 <code>ops.relu(x)</code>。</li>
+<li>请务必检查你从 HW1 复制过来的 <code>ops_mathematic.py</code> 中 <code>ReLU.gradient</code>：必须采用 <code>out_grad * Tensor(a.realize_cached_data() &gt; 0, device=out_grad.device, dtype=out_grad.dtype, requires_grad=False)</code>，绝不可用 <code>relu(a) / a</code>（在 $a=0$ 处产生 <code>0/0 = NaN</code>）。</li>
+</ul>
+</li>
+<li><strong><code>SoftmaxLoss</code></strong>：
+<ul>
+<li>输入 <code>logits</code> 形状 <code>(N, K)</code>，<code>y</code> 形状 <code>(N,)</code>（整数类别标签）。</li>
+<li>利用 <code>init.one_hot(logits.shape[1], y, device=logits.device, dtype=logits.dtype)</code> 提取真实类别对应的 logit $z_y = \sum_{j=1}^K \text{logits}_{:, j} \cdot \mathbb{I}(j = y)$，再计算 batch 平均：
+\[
+     \mathcal{L} = \frac{1}{N}\sum_{i=1}^N \Big(\operatorname{LogSumExp}(z^{(i)}) - z^{(i)}_{y_i}\Big)
+     \]</li>
+</ul>
+</li>
+<li><strong><code>LayerNorm1d</code> vs <code>BatchNorm1d</code> 归一化维度直观对比</strong>：</li>
+</ol>
+<pre><code class="hljs language-text">输入张量 X，形状 (B, D) —— B 个样本 × D 个特征通道
+
+  LayerNorm1d (沿 axis=1，对每个样本单独归一化)         BatchNorm1d (沿 axis=0，对每个通道跨样本归一化)
+       特征 D                                                特征 D
+     ┌───────────────────┐  -&gt; μ_0, σ²_0                   ┌───┬───┬───┬───┐
+   样│ █████████████████ │                               样│ █ │ ▓ │ ▒ │ ░ │
+   本├───────────────────┤  -&gt; μ_1, σ²_1                 本│ █ │ ▓ │ ▒ │ ░ │
+   B │ █████████████████ │                               B │ █ │ ▓ │ ▒ │ ░ │
+     ├───────────────────┤  -&gt; μ_2, σ²_2                   │ █ │ ▓ │ ▒ │ ░ │
+     │ █████████████████ │                                 └───┴───┴───┴───┘
+     └───────────────────┘                                   ↓   ↓   ↓   ↓
+                                                            μ_0 μ_1 μ_2 μ_3 (每个特征一组统计量)
+  · 归约轴: axes=(1,)，reshape 为 (B, 1) 再广播            · 归约轴: axes=(0,)，reshape 为 (1, D) 再广播
+  · 无跨样本依赖，train 与 eval 行为完全一致               · 训练用 batch 统计量 + 更新 running_mean/var
+  · 有偏方差: sum((x - μ)^2, axis=1) / D                  · 推理(eval)用 running_mean/var (无须重算统计量)
+</code></pre>
+<ul>
+<li><strong>BatchNorm1d 两大工程陷阱</strong>：
+<ol>
+<li>更新滑动统计量时<strong>必须通过 <code>.data</code> 断开计算图</strong>：
+<code>self.running_mean.data = (1 - self.momentum) * self.running_mean.data + self.momentum * batch_mean.data</code>
+如果忘了 <code>.data</code>，前一个 mini-batch 的整个前向计算图会被 <code>running_mean</code> 长期持有，导致 <code>test_optim_adam_z_memory_check_1</code> 失败且显存线性暴涨！</li>
+<li>在 <code>eval</code> 模式下，虽然使用 <code>self.running_mean</code> 和 <code>self.running_var</code> 做归一化，但<strong>仍然必须施加可学习仿射变换</strong> <code>weight * norm + bias</code>（原题 Notebook 的评估公式笔误省略了 $w, b$，官方测试用例 <code>test_optim_adam_batchnorm_eval_mode_1</code> 验证必须包含仿射变换）。</li>
+</ol>
+</li>
+</ul>
+<ol start="5">
+<li><strong><code>Dropout(p=0.5)</code></strong>：
+<ul>
+<li>Inverted Dropout：训练时生成伯努利掩码 $M \sim \text{Bernoulli}(1 - p)$，令 $y = \frac{x \odot M}{1 - p}$；评估时直接返回 $x$。</li>
+<li><strong>PRNG 对齐细节</strong>：必须调用 <code>init.randb(*x.shape, p=1 - self.p, dtype=&quot;float32&quot;, device=x.device)</code>（而非用 <code>p=self.p</code> 再取反），因为 <code>init.randb</code> 底层实现是 <code>device.rand(*shape) &lt;= p</code>，只有传入 <code>1 - self.p</code> 才能与 <code>test_nn_dropout_forward_1</code> 的掩码逐元素一致。</li>
+</ul>
+</li>
+</ol>
+<details class="problem-details"><summary>参考实现：<code>python/needle/nn/nn_basic.py</code></summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Linear</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        in_features: <span class="hljs-built_in">int</span>,
+        out_features: <span class="hljs-built_in">int</span>,
+        bias: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">True</span>,
+        device: <span class="hljs-type">Any</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+        dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span>,
+    </span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.in_features = in_features
+        <span class="hljs-variable language_">self</span>.out_features = out_features
+
+        <span class="hljs-comment"># 严格遵循先 weight 后 bias 的初始化顺序</span>
+        <span class="hljs-variable language_">self</span>.weight = Parameter(
+            init.kaiming_uniform(
+                in_features,
+                out_features,
+                device=device,
+                dtype=dtype,
+                requires_grad=<span class="hljs-literal">True</span>,
+            )
+        )
+        <span class="hljs-keyword">if</span> bias:
+            <span class="hljs-variable language_">self</span>.bias = Parameter(
+                init.kaiming_uniform(
+                    out_features,
+                    <span class="hljs-number">1</span>,
+                    device=device,
+                    dtype=dtype,
+                    requires_grad=<span class="hljs-literal">False</span>,
+                ).reshape((out_features,)),
+                device=device,
+                dtype=dtype,
+                requires_grad=<span class="hljs-literal">True</span>,
+            )
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-variable language_">self</span>.bias = <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X: Tensor</span>) -&gt; Tensor:
+        out = X @ <span class="hljs-variable language_">self</span>.weight
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.bias <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            bcast_shape = (<span class="hljs-number">1</span>,) * (<span class="hljs-built_in">len</span>(out.shape) - <span class="hljs-number">1</span>) + (<span class="hljs-variable language_">self</span>.out_features,)
+            out = out + <span class="hljs-variable language_">self</span>.bias.reshape(bcast_shape).broadcast_to(out.shape)
+        <span class="hljs-keyword">return</span> out
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Flatten</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X: Tensor</span>) -&gt; Tensor:
+        batch_size = X.shape[<span class="hljs-number">0</span>]
+        feat_dim = <span class="hljs-built_in">int</span>(np.prod(X.shape[<span class="hljs-number">1</span>:]))
+        <span class="hljs-keyword">return</span> X.reshape((batch_size, feat_dim))
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ReLU</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-keyword">return</span> ops.relu(x)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Sequential</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, *modules: Module</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.modules = modules
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.modules:
+            x = m(x)
+        <span class="hljs-keyword">return</span> x
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">SoftmaxLoss</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, logits: Tensor, y: Tensor</span>) -&gt; Tensor:
+        batch_size, num_classes = logits.shape
+        y_one_hot = init.one_hot(num_classes, y, device=logits.device, dtype=logits.dtype)
+        lse = ops.logsumexp(logits, axes=(<span class="hljs-number">1</span>,))
+        z_y = (logits * y_one_hot).<span class="hljs-built_in">sum</span>(axes=(<span class="hljs-number">1</span>,))
+        <span class="hljs-keyword">return</span> (lse - z_y).<span class="hljs-built_in">sum</span>() / batch_size
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">BatchNorm1d</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        dim: <span class="hljs-built_in">int</span>,
+        eps: <span class="hljs-built_in">float</span> = <span class="hljs-number">1e-5</span>,
+        momentum: <span class="hljs-built_in">float</span> = <span class="hljs-number">0.1</span>,
+        device: <span class="hljs-type">Any</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+        dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span>,
+    </span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.dim = dim
+        <span class="hljs-variable language_">self</span>.eps = eps
+        <span class="hljs-variable language_">self</span>.momentum = momentum
+
+        <span class="hljs-variable language_">self</span>.weight = Parameter(init.ones(dim, device=device, dtype=dtype, requires_grad=<span class="hljs-literal">True</span>))
+        <span class="hljs-variable language_">self</span>.bias = Parameter(init.zeros(dim, device=device, dtype=dtype, requires_grad=<span class="hljs-literal">True</span>))
+        <span class="hljs-comment"># running_mean / running_var 不是 Parameter，且无需梯度</span>
+        <span class="hljs-variable language_">self</span>.running_mean = init.zeros(dim, device=device, dtype=dtype, requires_grad=<span class="hljs-literal">False</span>)
+        <span class="hljs-variable language_">self</span>.running_var = init.ones(dim, device=device, dtype=dtype, requires_grad=<span class="hljs-literal">False</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        batch_size = x.shape[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.training:
+            batch_mean = x.<span class="hljs-built_in">sum</span>(axes=(<span class="hljs-number">0</span>,)) / batch_size
+            mean_bcast = batch_mean.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+            batch_var = ((x - mean_bcast) ** <span class="hljs-number">2</span>).<span class="hljs-built_in">sum</span>(axes=(<span class="hljs-number">0</span>,)) / batch_size
+            var_bcast = batch_var.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+
+            <span class="hljs-comment"># 必须在 .data 域更新滑动统计量，切断跨步计算图引用</span>
+            <span class="hljs-variable language_">self</span>.running_mean.data = (
+                (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.momentum) * <span class="hljs-variable language_">self</span>.running_mean.data
+                + <span class="hljs-variable language_">self</span>.momentum * batch_mean.data
+            )
+            <span class="hljs-variable language_">self</span>.running_var.data = (
+                (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.momentum) * <span class="hljs-variable language_">self</span>.running_var.data
+                + <span class="hljs-variable language_">self</span>.momentum * batch_var.data
+            )
+            norm = (x - mean_bcast) / ((var_bcast + <span class="hljs-variable language_">self</span>.eps) ** <span class="hljs-number">0.5</span>)
+        <span class="hljs-keyword">else</span>:
+            mean_bcast = <span class="hljs-variable language_">self</span>.running_mean.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+            var_bcast = <span class="hljs-variable language_">self</span>.running_var.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+            norm = (x - mean_bcast) / ((var_bcast + <span class="hljs-variable language_">self</span>.eps) ** <span class="hljs-number">0.5</span>)
+
+        w_bcast = <span class="hljs-variable language_">self</span>.weight.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+        b_bcast = <span class="hljs-variable language_">self</span>.bias.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+        <span class="hljs-keyword">return</span> w_bcast * norm + b_bcast
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LayerNorm1d</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        dim: <span class="hljs-built_in">int</span>,
+        eps: <span class="hljs-built_in">float</span> = <span class="hljs-number">1e-5</span>,
+        device: <span class="hljs-type">Any</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+        dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span>,
+    </span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.dim = dim
+        <span class="hljs-variable language_">self</span>.eps = eps
+
+        <span class="hljs-variable language_">self</span>.weight = Parameter(init.ones(dim, device=device, dtype=dtype, requires_grad=<span class="hljs-literal">True</span>))
+        <span class="hljs-variable language_">self</span>.bias = Parameter(init.zeros(dim, device=device, dtype=dtype, requires_grad=<span class="hljs-literal">True</span>))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        batch_size, feat_dim = x.shape
+        mean = (x.<span class="hljs-built_in">sum</span>(axes=(<span class="hljs-number">1</span>,)) / feat_dim).reshape((batch_size, <span class="hljs-number">1</span>)).broadcast_to(x.shape)
+        var = (((x - mean) ** <span class="hljs-number">2</span>).<span class="hljs-built_in">sum</span>(axes=(<span class="hljs-number">1</span>,)) / feat_dim).reshape((batch_size, <span class="hljs-number">1</span>)).broadcast_to(x.shape)
+        norm = (x - mean) / ((var + <span class="hljs-variable language_">self</span>.eps) ** <span class="hljs-number">0.5</span>)
+        w_bcast = <span class="hljs-variable language_">self</span>.weight.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+        b_bcast = <span class="hljs-variable language_">self</span>.bias.reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.dim)).broadcast_to(x.shape)
+        <span class="hljs-keyword">return</span> w_bcast * norm + b_bcast
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Dropout</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, p: <span class="hljs-built_in">float</span> = <span class="hljs-number">0.5</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.p = p
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.training:
+            mask = init.randb(*x.shape, p=<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.p, device=x.device, dtype=x.dtype)
+            <span class="hljs-keyword">return</span> x * mask / (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.p)
+        <span class="hljs-keyword">return</span> x
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Residual</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, fn: Module</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.fn = fn
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.fn(x) + x
+</code></pre>
+</div></details>
+<hr>
+<h2 id="五question-3优化器数学推导与显存防泄漏设计optimpy">五、Question 3：优化器数学推导与显存防泄漏设计（<code>optim.py</code>）</h2>
+<h3 id="51-l2-权重衰减weight-decay的梯度耦合形式">5.1 L2 权重衰减（Weight Decay）的梯度耦合形式</h3>
+<p>对于带 L2 正则项的目标函数：</p>
+<p>\[
+\tilde{f}(\theta) = f(\theta) + \frac{\lambda}{2}\|\theta\|_2^2
+\]</p>
+<p>其梯度为：</p>
+<p>\[
+g_t = \nabla_\theta \tilde{f}(\theta_t) = \nabla_\theta f(\theta_t) + \lambda \theta_t
+\]</p>
+<p>HW2 中的 <code>SGD</code> 与 <code>Adam</code> 均采用标准 L2 权重衰减（与 PyTorch <code>optim.SGD</code>、<code>optim.Adam</code> 一致，而非解耦的 AdamW）：先计算 <code>grad = p.grad.data + self.weight_decay * p.data</code>，再送入动量或一阶/二阶矩更新。同时注意<strong>绝不修改 <code>p.grad</code> 本身</strong>（测试用例 <code>learn_model_1d</code> 显式断言 <code>opt.step()</code> 前后 <code>p.grad</code> 完全不变）。</p>
+<h3 id="52-adam-偏差修正bias-correction严格推导">5.2 Adam 偏差修正（Bias Correction）严格推导</h3>
+<p>设 $u_0 = 0$，递推展开一阶矩 $u_t = \beta_1 u_{t-1} + (1 - \beta_1) g_t$：</p>
+<p>\[
+u_t = (1 - \beta_1) \sum_{i=1}^{t} \beta_1^{t-i} g_i
+\]</p>
+<p>假设各步梯度具有近似平稳期望 $\mathbb{E}[g_i] \approx \mathbb{E}[g]$，对其取期望并用等比数列求和：</p>
+<p>\[
+\mathbb{E}[u_t] = (1 - \beta_1)\,\mathbb{E}[g] \sum_{i=1}^{t} \beta_1^{t-i} = (1 - \beta_1)\,\mathbb{E}[g]\,\frac{1 - \beta_1^t}{1 - \beta_1} = (1 - \beta_1^t)\,\mathbb{E}[g]
+\]</p>
+<p>当训练初期 $t = 1$ 且 $\beta_2 = 0.999$ 时，$1 - \beta_2^1 = 0.001$，未修正的 $v_1$ 会严重偏小（被初始化零值强烈拉向 $0$）。因此除以 $(1 - \beta_1^t)$ 与 $(1 - \beta_2^t)$ 即可得到无偏估计：</p>
+<p>\[
+\hat{u}_t = \frac{u_t}{1 - \beta_1^t}, \qquad \hat{v}_t = \frac{v_t}{1 - \beta_2^t}, \qquad \theta_t \leftarrow \theta_{t-1} - \alpha \frac{\hat{u}_t}{\sqrt{\hat{v}_t} + \epsilon}
+\]</p>
+<p><strong>关键细节</strong>：<code>self.t += 1</code> 必须在每次 <code>Adam.step()</code> 开头执行一次（从 $t=1$ 开始），<strong>切忌放在 <code>for p in self.params:</code> 循环内部</strong>（否则每更新一个参数 $t$ 就加 1，后面的层会彻底失去偏差修正）！</p>
+<h3 id="53-剖析-memorycheck-与-tensorcounter">5.3 剖析 <code>memory_check</code> 与 <code>TENSOR_COUNTER</code></h3>
+<p>为什么测试集中有 <code>test_optim_sgd_z_memory_check_1</code> 与 <code>test_optim_adam_z_memory_check_1</code>？来看 <code>autograd.py</code> 中 <code>Tensor.make_from_op</code> 的源码逻辑：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> LAZY_MODE:
+    <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> tensor.requires_grad:
+        <span class="hljs-keyword">return</span> tensor.detach()   <span class="hljs-comment"># 关键！inputs 全部 requires_grad=False 时自动剪枝图节点</span>
+    tensor.realize_cached_data()
+</code></pre>
+<ul>
+<li>如果你在 <code>step()</code> 中误写了 <code>self.u[p] = self.momentum * self.u[p] + (1 - self.momentum) * p.grad</code>（忘了 <code>.data</code>），因为 <code>p.grad</code> 在反向图构建时默认 <code>requires_grad=True</code>，导致 <code>self.u[p]</code> 的 <code>requires_grad</code> 变成 <code>True</code>，进而把整张计算图（包含该步所有激活与中间张量）死死钉在 <code>self.u[p].inputs</code> 中，Python GC 永远无法回收，<code>TENSOR_COUNTER</code> 会随训练步数暴涨到数万！</li>
+<li>只要所有参与 <code>step()</code> 运算的张量都是 <code>.data</code>（即 <code>requires_grad=False</code> 的叶子 <code>Tensor</code>），所有中间计算结果都会立即 <code>detach()</code>，旧计算图在每轮 <code>opt.reset_grad()</code> 后立即被回收。</li>
+<li>另外注意 <code>Tensor.data.setter</code> 中有严格断言 <code>assert value.dtype == self.dtype</code>：在某些 NumPy 版本中，标量运算可能将 <code>float32</code> 隐式提升为 <code>float64</code>，因此在赋值前显式保证类型一致（如 <code>ndl.Tensor(..., dtype=p.dtype)</code> 或在 <code>float32</code> 域运算）可彻底杜绝 <code>AssertionError: float64 float32</code>。</li>
+</ul>
+<details class="problem-details"><summary>参考实现：<code>python/needle/optim.py</code></summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">SGD</span>(<span class="hljs-title class_ inherited__">Optimizer</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, params, lr=<span class="hljs-number">0.01</span>, momentum=<span class="hljs-number">0.0</span>, weight_decay=<span class="hljs-number">0.0</span></span>):
+        <span class="hljs-built_in">super</span>().__init__(params)
+        <span class="hljs-variable language_">self</span>.lr = lr
+        <span class="hljs-variable language_">self</span>.momentum = momentum
+        <span class="hljs-variable language_">self</span>.u = {}
+        <span class="hljs-variable language_">self</span>.weight_decay = weight_decay
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">step</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.params:
+            <span class="hljs-keyword">if</span> p.grad <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+                <span class="hljs-keyword">continue</span>
+            grad = p.grad.data + <span class="hljs-variable language_">self</span>.weight_decay * p.data
+            <span class="hljs-keyword">if</span> p <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.u:
+                <span class="hljs-variable language_">self</span>.u[p] = ndl.init.zeros_like(p.data)
+            u_new = <span class="hljs-variable language_">self</span>.momentum * <span class="hljs-variable language_">self</span>.u[p].data + (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.momentum) * grad
+            <span class="hljs-variable language_">self</span>.u[p] = ndl.Tensor(u_new.numpy(), device=p.device, dtype=p.dtype, requires_grad=<span class="hljs-literal">False</span>)
+            p_new = p.data - <span class="hljs-variable language_">self</span>.lr * <span class="hljs-variable language_">self</span>.u[p].data
+            p.data = ndl.Tensor(p_new.numpy(), device=p.device, dtype=p.dtype, requires_grad=<span class="hljs-literal">False</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">clip_grad_norm</span>(<span class="hljs-params">self, max_norm=<span class="hljs-number">0.25</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;HW2 可跳过&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">pass</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Adam</span>(<span class="hljs-title class_ inherited__">Optimizer</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        params,
+        lr=<span class="hljs-number">0.01</span>,
+        beta1=<span class="hljs-number">0.9</span>,
+        beta2=<span class="hljs-number">0.999</span>,
+        eps=<span class="hljs-number">1e-8</span>,
+        weight_decay=<span class="hljs-number">0.0</span>,
+    </span>):
+        <span class="hljs-built_in">super</span>().__init__(params)
+        <span class="hljs-variable language_">self</span>.lr = lr
+        <span class="hljs-variable language_">self</span>.beta1 = beta1
+        <span class="hljs-variable language_">self</span>.beta2 = beta2
+        <span class="hljs-variable language_">self</span>.eps = eps
+        <span class="hljs-variable language_">self</span>.weight_decay = weight_decay
+        <span class="hljs-variable language_">self</span>.t = <span class="hljs-number">0</span>
+
+        <span class="hljs-variable language_">self</span>.m = {}
+        <span class="hljs-variable language_">self</span>.v = {}
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">step</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-variable language_">self</span>.t += <span class="hljs-number">1</span>
+        <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.params:
+            <span class="hljs-keyword">if</span> p.grad <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+                <span class="hljs-keyword">continue</span>
+            grad = p.grad.data + <span class="hljs-variable language_">self</span>.weight_decay * p.data
+            <span class="hljs-keyword">if</span> p <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.m:
+                <span class="hljs-variable language_">self</span>.m[p] = ndl.init.zeros_like(p.data)
+                <span class="hljs-variable language_">self</span>.v[p] = ndl.init.zeros_like(p.data)
+
+            m_new = <span class="hljs-variable language_">self</span>.beta1 * <span class="hljs-variable language_">self</span>.m[p].data + (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.beta1) * grad
+            v_new = <span class="hljs-variable language_">self</span>.beta2 * <span class="hljs-variable language_">self</span>.v[p].data + (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.beta2) * (grad ** <span class="hljs-number">2</span>)
+            <span class="hljs-variable language_">self</span>.m[p] = ndl.Tensor(m_new.numpy(), device=p.device, dtype=p.dtype, requires_grad=<span class="hljs-literal">False</span>)
+            <span class="hljs-variable language_">self</span>.v[p] = ndl.Tensor(v_new.numpy(), device=p.device, dtype=p.dtype, requires_grad=<span class="hljs-literal">False</span>)
+
+            m_hat = <span class="hljs-variable language_">self</span>.m[p].data / (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.beta1 ** <span class="hljs-variable language_">self</span>.t)
+            v_hat = <span class="hljs-variable language_">self</span>.v[p].data / (<span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.beta2 ** <span class="hljs-variable language_">self</span>.t)
+            p_new = p.data - <span class="hljs-variable language_">self</span>.lr * m_hat / ((v_hat ** <span class="hljs-number">0.5</span>) + <span class="hljs-variable language_">self</span>.eps)
+            p.data = ndl.Tensor(p_new.numpy(), device=p.device, dtype=p.dtype, requires_grad=<span class="hljs-literal">False</span>)
+</code></pre>
+</div></details>
+<hr>
+<h2 id="六question-4数据增强mnistdataset-与-dataloaderneedledata">六、Question 4：数据增强、MNISTDataset 与 DataLoader（<code>needle/data/</code>）</h2>
+<h3 id="61-randomfliphorizontal-与-randomcrop-几何细节">6.1 <code>RandomFlipHorizontal</code> 与 <code>RandomCrop</code> 几何细节</h3>
+<p>两类变换接收的图像张量均为 <code>H x W x C</code> 的三维 NumPy 数组：</p>
+<ol>
+<li><strong><code>RandomFlipHorizontal(p=0.5)</code></strong>：水平翻转对应反转<strong>宽度轴 <code>axis=1</code></strong>（即 <code>img[:, ::-1, :]</code> 或 <code>np.flip(img, axis=1)</code>），保留高度轴与通道轴不变。</li>
+<li><strong><code>RandomCrop(padding=3)</code></strong>：
+<ul>
+<li>先沿高度（axis 0）和宽度（axis 1）两侧各补零 <code>padding</code> 个像素，通道维（axis 2）补 <code>(0, 0)</code>，得到尺寸 <code>(H + 2p, W + 2p, C)</code> 的填充图 <code>img_pad</code>。</li>
+<li>原图在 <code>img_pad</code> 中的起点为 <code>(padding, padding)</code>。随机偏移量 <code>shift_x, shift_y</code> 取自 <code>[-padding, padding]</code>（闭区间），因此裁剪窗口起点为：
+\[
+     x_0 = \text{padding} + \text{shift\_x}, \qquad y_0 = \text{padding} + \text{shift\_y}
+     \]</li>
+<li>切片 <code>img_pad[x_0 : x_0 + H, y_0 : y_0 + W, :]</code> 保证任意偏移下均不会越界且输出严格保持 <code>(H, W, C)</code>。</li>
+</ul>
+</li>
+</ol>
+<h3 id="62-mnistdataset-切片兼容与-dataloader-批组装">6.2 <code>MNISTDataset</code> 切片兼容与 <code>DataLoader</code> 批组装</h3>
+<ul>
+<li><strong>MNIST 二进制 IDX 格式</strong>：
+<ul>
+<li>图像文件（<code>.gz</code>）：大端 4 个 <code>uint32</code> 头（<code>&gt;IIII</code>：<code>magic, num_images, rows, cols</code>），后接 <code>num_images * 28 * 28</code> 个 <code>uint8</code>，归一化到 <code>[0, 1]</code> 并 reshape 为 <strong><code>(N, 28, 28, 1)</code></strong> 的 <code>np.float32</code> 数组。</li>
+<li>标签文件（<code>.gz</code>）：大端 2 个 <code>uint32</code> 头（<code>&gt;II</code>：<code>magic, num_labels</code>），后接 <code>num_labels</code> 个 <code>uint8</code>。</li>
+</ul>
+</li>
+<li><strong><code>__getitem__</code> 同时支持整数索引与切片</strong>：测试用例 <code>test_mnist_dataset</code> 既调用 <code>dataset[0]</code>（期望返回 <code>(28, 28, 1)</code>），也调用 <code>dataset[:5]</code>（期望返回 <code>(5, 28, 28, 1)</code>）！因此当配置了 <code>transforms</code> 时，需判断 <code>img.ndim</code>：若为 4 维切片则逐张应用 <code>self.apply_transforms</code>，若为 3 维单样本则直接应用。</li>
+<li><strong><code>DataLoader</code> 迭代协议</strong>：
+<ul>
+<li><code>__iter__()</code>：若 <code>self.shuffle == True</code>，调用 <code>np.random.permutation(len(self.dataset))</code> 生成全排列并按 <code>batch_size</code> 切分 <code>self.ordering</code>；重置 <code>self.idx = 0</code> 并返回 <code>self</code>。</li>
+<li><code>__next__()</code>：当 <code>self.idx &gt;= len(self.ordering)</code> 时抛出 <code>StopIteration</code>；否则按 <code>self.ordering[self.idx]</code> 取出该 batch 的每个样本元组（例如 <code>MNISTDataset</code> 返回 <code>(img, label)</code>，<code>NDArrayDataset</code> 返回 <code>(a[i],)</code>），将每个字段用 <code>np.stack</code> 沿第 0 维堆叠并包装为 Needle <code>Tensor</code> 列表返回。</li>
+</ul>
+</li>
+</ul>
+<details class="problem-details"><summary>参考实现：<code>data_transforms.py</code>、<code>mnist_dataset.py</code> 与 <code>data_basic.py</code></summary><div class="details-body"><h4>1. <code>python/needle/data/data_transforms.py</code></h4>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Transform</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__call__</span>(<span class="hljs-params">self, x</span>):
+        <span class="hljs-keyword">raise</span> NotImplementedError
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RandomFlipHorizontal</span>(<span class="hljs-title class_ inherited__">Transform</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, p=<span class="hljs-number">0.5</span></span>):
+        <span class="hljs-variable language_">self</span>.p = p
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__call__</span>(<span class="hljs-params">self, img</span>):
+        flip_img = np.random.rand() &lt; <span class="hljs-variable language_">self</span>.p
+        <span class="hljs-keyword">if</span> flip_img:
+            <span class="hljs-keyword">return</span> img[:, ::-<span class="hljs-number">1</span>, :]
+        <span class="hljs-keyword">return</span> img
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RandomCrop</span>(<span class="hljs-title class_ inherited__">Transform</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, padding=<span class="hljs-number">3</span></span>):
+        <span class="hljs-variable language_">self</span>.padding = padding
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__call__</span>(<span class="hljs-params">self, img</span>):
+        shift_x, shift_y = np.random.randint(low=-<span class="hljs-variable language_">self</span>.padding, high=<span class="hljs-variable language_">self</span>.padding + <span class="hljs-number">1</span>, size=<span class="hljs-number">2</span>)
+        H, W, _ = img.shape
+        img_pad = np.pad(
+            img,
+            ((<span class="hljs-variable language_">self</span>.padding, <span class="hljs-variable language_">self</span>.padding), (<span class="hljs-variable language_">self</span>.padding, <span class="hljs-variable language_">self</span>.padding), (<span class="hljs-number">0</span>, <span class="hljs-number">0</span>)),
+            mode=<span class="hljs-string">&quot;constant&quot;</span>,
+            constant_values=<span class="hljs-number">0</span>,
+        )
+        start_x = <span class="hljs-variable language_">self</span>.padding + shift_x
+        start_y = <span class="hljs-variable language_">self</span>.padding + shift_y
+        <span class="hljs-keyword">return</span> img_pad[start_x : start_x + H, start_y : start_y + W, :]
+</code></pre>
+<h4>2. <code>python/needle/data/datasets/mnist_dataset.py</code></h4>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> gzip
+<span class="hljs-keyword">import</span> struct
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>
+<span class="hljs-keyword">from</span> ..data_basic <span class="hljs-keyword">import</span> Dataset
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MNISTDataset</span>(<span class="hljs-title class_ inherited__">Dataset</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        image_filename: <span class="hljs-built_in">str</span>,
+        label_filename: <span class="hljs-built_in">str</span>,
+        transforms: <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>] = <span class="hljs-literal">None</span>,
+    </span>):
+        <span class="hljs-built_in">super</span>().__init__(transforms)
+        <span class="hljs-keyword">with</span> gzip.<span class="hljs-built_in">open</span>(image_filename, <span class="hljs-string">&quot;rb&quot;</span>) <span class="hljs-keyword">as</span> f:
+            magic, num_images, rows, cols = struct.unpack(<span class="hljs-string">&quot;&gt;IIII&quot;</span>, f.read(<span class="hljs-number">16</span>))
+            buf = f.read(num_images * rows * cols)
+            images = np.frombuffer(buf, dtype=np.uint8).astype(np.float32) / <span class="hljs-number">255.0</span>
+            <span class="hljs-variable language_">self</span>.images = images.reshape(num_images, rows, cols, <span class="hljs-number">1</span>)
+
+        <span class="hljs-keyword">with</span> gzip.<span class="hljs-built_in">open</span>(label_filename, <span class="hljs-string">&quot;rb&quot;</span>) <span class="hljs-keyword">as</span> f:
+            magic, num_labels = struct.unpack(<span class="hljs-string">&quot;&gt;II&quot;</span>, f.read(<span class="hljs-number">8</span>))
+            buf = f.read(num_labels)
+            <span class="hljs-variable language_">self</span>.labels = np.frombuffer(buf, dtype=np.uint8)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getitem__</span>(<span class="hljs-params">self, index</span>) -&gt; <span class="hljs-built_in">object</span>:
+        img = <span class="hljs-variable language_">self</span>.images[index]
+        label = <span class="hljs-variable language_">self</span>.labels[index]
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.transforms <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">if</span> img.ndim == <span class="hljs-number">4</span>:
+                img = np.stack([<span class="hljs-variable language_">self</span>.apply_transforms(im) <span class="hljs-keyword">for</span> im <span class="hljs-keyword">in</span> img], axis=<span class="hljs-number">0</span>)
+            <span class="hljs-keyword">else</span>:
+                img = <span class="hljs-variable language_">self</span>.apply_transforms(img)
+        <span class="hljs-keyword">return</span> img, label
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__len__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.images)
+</code></pre>
+<h4>3. <code>python/needle/data/data_basic.py</code>（<code>DataLoader</code> 部分）</h4>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">DataLoader</span>:
+    dataset: Dataset
+    batch_size: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        dataset: Dataset,
+        batch_size: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">1</span>,
+        shuffle: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>,
+    </span>):
+        <span class="hljs-variable language_">self</span>.dataset = dataset
+        <span class="hljs-variable language_">self</span>.shuffle = shuffle
+        <span class="hljs-variable language_">self</span>.batch_size = batch_size
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.shuffle:
+            <span class="hljs-variable language_">self</span>.ordering = np.array_split(
+                np.arange(<span class="hljs-built_in">len</span>(dataset)),
+                <span class="hljs-built_in">range</span>(batch_size, <span class="hljs-built_in">len</span>(dataset), batch_size),
+            )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__iter__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.shuffle:
+            order = np.random.permutation(<span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.dataset))
+            <span class="hljs-variable language_">self</span>.ordering = np.array_split(
+                order,
+                <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.batch_size, <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.dataset), <span class="hljs-variable language_">self</span>.batch_size),
+            )
+        <span class="hljs-variable language_">self</span>.idx = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__next__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.idx &gt;= <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.ordering):
+            <span class="hljs-keyword">raise</span> StopIteration
+        batch_indices = <span class="hljs-variable language_">self</span>.ordering[<span class="hljs-variable language_">self</span>.idx]
+        <span class="hljs-variable language_">self</span>.idx += <span class="hljs-number">1</span>
+        samples = [<span class="hljs-variable language_">self</span>.dataset[i] <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> batch_indices]
+        num_fields = <span class="hljs-built_in">len</span>(samples[<span class="hljs-number">0</span>])
+        <span class="hljs-keyword">return</span> [
+            Tensor(np.stack([s[k] <span class="hljs-keyword">for</span> s <span class="hljs-keyword">in</span> samples], axis=<span class="hljs-number">0</span>))
+            <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_fields)
+        ]
+</code></pre>
+</div></details>
+<hr>
+<h2 id="七question-5mlp-resnet-架构拆解与端到端训练appsmlpresnetpy">七、Question 5：MLP ResNet 架构拆解与端到端训练（<code>apps/mlp_resnet.py</code>）</h2>
+<h3 id="71-精确对齐官方结构图与参数预算校验">7.1 精确对齐官方结构图与参数预算校验</h3>
+<p>让我们对照两张官方架构图，逐层核对模块顺序与参数量：</p>
+<figure class="book-figure"><img src="../../assets/images/hw2_residualblock.png" alt="ResidualBlock 结构图：输入 x 经主分支 Linear(dim, hidden_dim) -&gt; norm(hidden_dim) -&gt; ReLU -&gt; Dropout(drop_prob) -&gt; Linear(hidden_dim, dim) -&gt; norm(dim)，与跳跃连接相加后再过 ReLU" loading="lazy" /><figcaption>ResidualBlock 结构图：输入 x 经主分支 Linear(dim, hidden_dim) -&gt; norm(hidden_dim) -&gt; ReLU -&gt; Dropout(drop_prob) -&gt; Linear(hidden_dim, dim) -&gt; norm(dim)，与跳跃连接相加后再过 ReLU</figcaption></figure>
+<figure class="book-figure"><img src="../../assets/images/hw2_mlp_resnet.png" alt="MLPResNet 整体架构图：Linear(dim, hidden_dim) -&gt; ReLU -&gt; 串联 num_blocks 个 ResidualBlock(hidden_dim, hidden_dim // 2) -&gt; Linear(hidden_dim, num_classes)" loading="lazy" /><figcaption>MLPResNet 整体架构图：Linear(dim, hidden_dim) -&gt; ReLU -&gt; 串联 num_blocks 个 ResidualBlock(hidden_dim, hidden_dim // 2) -&gt; Linear(hidden_dim, num_classes)</figcaption></figure>
+<p><strong>参数量交叉校验（与官方单元测试严格对账）</strong>：</p>
+<ol>
+<li>以 <code>ResidualBlock(dim=15, hidden_dim=2, norm=nn.BatchNorm1d)</code> 为例：
+<ul>
+<li><code>Linear(15, 2)</code>：$15 \times 2 + 2 = 32$</li>
+<li><code>BatchNorm1d(2)</code>：$2 + 2 = 4$（<code>running_mean</code>/<code>running_var</code> 不计入 <code>parameters()</code>）</li>
+<li><code>Linear(2, 15)</code>：$2 \times 15 + 15 = 45$</li>
+<li><code>BatchNorm1d(15)</code>：$15 + 15 = 30$</li>
+<li><strong>合计</strong>：$32 + 4 + 45 + 30 = 111$ —— 与 <code>test_mlp_residual_block_num_params_1</code> 的期望值 <code>111</code> 分毫不差！</li>
+</ul>
+</li>
+<li>以 <code>MLPResNet(dim=10, hidden_dim=100, num_blocks=1, num_classes=100, norm=nn.BatchNorm1d)</code> 为例：
+<ul>
+<li>输入层 <code>Linear(10, 100)</code>：$10 \times 100 + 100 = 1100$</li>
+<li>1 个 <code>ResidualBlock(100, 50)</code>：$(100 \times 50 + 50) + 100 + (50 \times 100 + 100) + 200 = 10450$</li>
+<li>输出层 <code>Linear(100, 100)</code>：$100 \times 100 + 100 = 10100$</li>
+<li><strong>合计</strong>：$1100 + 10450 + 10100 = 21650$ —— 与 <code>test_mlp_resnet_num_params_2</code> 的期望值 <code>21650</code> 分毫不差！</li>
+</ul>
+</li>
+</ol>
+<h3 id="72-epoch-与-trainmnist-的三个细节提醒">7.2 <code>epoch()</code> 与 <code>train_mnist()</code> 的三个细节提醒</h3>
+<ol>
+<li><strong>展平输入图像</strong>：<code>MNISTDataset</code> + <code>DataLoader</code> 吐出的 <code>X</code> 形状为 <code>(B, 28, 28, 1)</code>，送入 <code>MLPResNet</code> 前必须展平为 <code>(B, 784)</code>。注意 HW1 的 <code>Reshape</code> 算子未必支持 <code>-1</code> 占位符，因此请用 <code>X = X.reshape((X.shape[0], int(np.prod(X.shape[1:]))))</code> 或 <code>nn.Flatten()(X)</code>。</li>
+<li><strong>加权平均损失与错误率</strong>：当数据集总样本数不能被 <code>batch_size</code> 整除时（例如最后一个 batch 样本数更少），绝不能简单对每个 batch 的 <code>loss</code> 求算术平均，而应按<strong>每个 batch 的实际样本数加权</strong>：
+\[
+   \text{avg\_loss} = \frac{\sum_b \text{loss}_b \cdot N_b}{\sum_b N_b}, \qquad
+   \text{avg\_err} = \frac{\sum_b \sum_{i=1}^{N_b} \mathbb{I}(\arg\max_c z^{(b)}_{i,c} \ne y^{(b)}_i)}{\sum_b N_b}
+   \]</li>
+<li><strong>保留随机种子</strong>：起始代码中 <code>epoch()</code> 和 <code>train_mnist()</code> 开头均写有 <code>np.random.seed(4)</code>，切勿删除，以确保 <code>test_mlp_train_epoch_1</code> 与 <code>test_mlp_train_mnist_1</code> 完全可复现。</li>
+</ol>
+<details class="problem-details"><summary>参考实现：<code>apps/mlp_resnet.py</code></summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">import</span> sys
+
+sys.path.append(<span class="hljs-string">&quot;../python&quot;</span>)
+<span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+<span class="hljs-keyword">import</span> needle.nn <span class="hljs-keyword">as</span> nn
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> time
+<span class="hljs-keyword">import</span> os
+
+np.random.seed(<span class="hljs-number">0</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ResidualBlock</span>(<span class="hljs-params">dim, hidden_dim, norm=nn.BatchNorm1d, drop_prob=<span class="hljs-number">0.1</span></span>):
+    main_branch = nn.Sequential(
+        nn.Linear(dim, hidden_dim),
+        norm(hidden_dim),
+        nn.ReLU(),
+        nn.Dropout(drop_prob),
+        nn.Linear(hidden_dim, dim),
+        norm(dim),
+    )
+    <span class="hljs-keyword">return</span> nn.Sequential(
+        nn.Residual(main_branch),
+        nn.ReLU(),
+    )
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">MLPResNet</span>(<span class="hljs-params">
+    dim,
+    hidden_dim=<span class="hljs-number">100</span>,
+    num_blocks=<span class="hljs-number">3</span>,
+    num_classes=<span class="hljs-number">10</span>,
+    norm=nn.BatchNorm1d,
+    drop_prob=<span class="hljs-number">0.1</span>,
+</span>):
+    blocks = [
+        ResidualBlock(hidden_dim, hidden_dim // <span class="hljs-number">2</span>, norm=norm, drop_prob=drop_prob)
+        <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_blocks)
+    ]
+    <span class="hljs-keyword">return</span> nn.Sequential(
+        nn.Linear(dim, hidden_dim),
+        nn.ReLU(),
+        *blocks,
+        nn.Linear(hidden_dim, num_classes),
+    )
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">epoch</span>(<span class="hljs-params">dataloader, model, opt=<span class="hljs-literal">None</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+        model.train()
+    <span class="hljs-keyword">else</span>:
+        model.<span class="hljs-built_in">eval</span>()
+
+    loss_fn = nn.SoftmaxLoss()
+    total_loss = <span class="hljs-number">0.0</span>
+    total_err = <span class="hljs-number">0</span>
+    total_samples = <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">for</span> X, y <span class="hljs-keyword">in</span> dataloader:
+        batch_size = X.shape[<span class="hljs-number">0</span>]
+        X_flat = X.reshape((batch_size, <span class="hljs-built_in">int</span>(np.prod(X.shape[<span class="hljs-number">1</span>:]))))
+        logits = model(X_flat)
+        loss = loss_fn(logits, y)
+
+        <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            opt.reset_grad()
+            loss.backward()
+            opt.step()
+
+        total_loss += <span class="hljs-built_in">float</span>(loss.numpy()) * batch_size
+        preds = np.argmax(logits.numpy(), axis=<span class="hljs-number">1</span>)
+        total_err += <span class="hljs-built_in">int</span>(np.<span class="hljs-built_in">sum</span>(preds != y.numpy()))
+        total_samples += batch_size
+
+    <span class="hljs-keyword">return</span> <span class="hljs-built_in">float</span>(total_err / total_samples), <span class="hljs-built_in">float</span>(total_loss / total_samples)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_mnist</span>(<span class="hljs-params">
+    batch_size=<span class="hljs-number">100</span>,
+    epochs=<span class="hljs-number">10</span>,
+    optimizer=ndl.optim.Adam,
+    lr=<span class="hljs-number">0.001</span>,
+    weight_decay=<span class="hljs-number">0.001</span>,
+    hidden_dim=<span class="hljs-number">100</span>,
+    data_dir=<span class="hljs-string">&quot;data&quot;</span>,
+</span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    train_dataset = ndl.data.MNISTDataset(
+        os.path.join(data_dir, <span class="hljs-string">&quot;train-images-idx3-ubyte.gz&quot;</span>),
+        os.path.join(data_dir, <span class="hljs-string">&quot;train-labels-idx1-ubyte.gz&quot;</span>),
+    )
+    test_dataset = ndl.data.MNISTDataset(
+        os.path.join(data_dir, <span class="hljs-string">&quot;t10k-images-idx3-ubyte.gz&quot;</span>),
+        os.path.join(data_dir, <span class="hljs-string">&quot;t10k-labels-idx1-ubyte.gz&quot;</span>),
+    )
+    train_dataloader = ndl.data.DataLoader(
+        dataset=train_dataset, batch_size=batch_size, shuffle=<span class="hljs-literal">True</span>
+    )
+    test_dataloader = ndl.data.DataLoader(
+        dataset=test_dataset, batch_size=batch_size, shuffle=<span class="hljs-literal">False</span>
+    )
+
+    model = MLPResNet(<span class="hljs-number">784</span>, hidden_dim=hidden_dim)
+    opt = optimizer(model.parameters(), lr=lr, weight_decay=weight_decay)
+
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(epochs):
+        train_err, train_loss = epoch(train_dataloader, model, opt)
+
+    test_err, test_loss = epoch(test_dataloader, model)
+    <span class="hljs-keyword">return</span> train_err, train_loss, test_err, test_loss
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    train_mnist(data_dir=<span class="hljs-string">&quot;../data&quot;</span>)
+</code></pre>
+</div></details>
+<hr>
+<h2 id="八深度自测与排错思考题">八、深度自测与排错思考题</h2>
+<details class="problem-details"><summary>思考题 1：为什么在 <code>Linear.__init__</code> 中对 <code>bias</code> 传 <code>kaiming_uniform(out_features, 1)</code>，把 <code>fan_in</code> 设为 <code>out_features</code>？</summary><div class="details-body"><p><strong>解析</strong>：
+在 HW2 的接口约定中，<code>kaiming_uniform(fan_in, fan_out)</code> 返回的形状是 <code>(fan_in, fan_out)</code>，且其边界计算公式 $\text{bound} = \sqrt{2}\sqrt{3 / \text{fan\_in}}$ 仅依赖第一个参数 <code>fan_in</code>。若调用 <code>kaiming_uniform(1, out_features)</code>，虽然也能得到 $H_{\text{out}}$ 个元素，但此时 <code>fan_in = 1</code>，导致 $\text{bound} = \sqrt{6} \approx 2.45$——偏置的初始尺度完全不随层宽缩小，会在宽网络中淹没权重贡献。相反，传 <code>kaiming_uniform(out_features, 1)</code> 再 <code>reshape((out_features,))</code> 使偏置范围按 $1/\sqrt{\text{out\_features}}$ 缩放，同时恰好对齐 <code>mugrade</code> 生成测试基准时的随机数序列。</p>
+</div></details>
+<details class="problem-details"><summary>思考题 2：在 <code>BatchNorm1d</code> 训练模式下，如果输入张量 $x$ 只有 1 个样本（<code>batch_size = 1</code>），前向与反向会发生什么？而 <code>LayerNorm1d</code> 呢？</summary><div class="details-body"><p><strong>解析</strong>：</p>
+<ul>
+<li>对于 <strong><code>BatchNorm1d</code></strong>（沿 <code>axis=0</code> 归一化）：当 $B = 1$ 时，<code>batch_mean</code> 等于 $x$ 本身，因此 <code>x - batch_mean == 0</code> 且 <code>batch_var == 0</code>，归一化输出恒为 $0$（最终输出退化为常数 <code>bias</code>），且流向输入的梯度完全消失；同时 <code>running_var</code> 会被 <code>0</code> 拉低。这也是为什么 BatchNorm 在极小 batch 场景（如大模型分布式训练微批次、在线强化学习）下表现急剧恶化的根本原因。</li>
+<li>对于 <strong><code>LayerNorm1d</code></strong>（沿 <code>axis=1</code> 归一化）：统计量仅依赖单个样本内部的 $D$ 个特征维，与 batch size $B$ 完全解耦。即使 $B = 1$（例如自回归 Transformer 解码单条序列），归一化与梯度流仍然完全正常，这也是现代 Transformer 架构全面采用 LayerNorm / RMSNorm 的核心系统原因。</li>
+</ul>
+</div></details>
+<details class="problem-details"><summary>思考题 3：当 <code>test_optim_adam_z_memory_check_1</code> 报告 <code>TENSOR_COUNTER</code> 超标（例如从预期 ~1132 涨到 8000+）时，如何系统定位泄漏源？</summary><div class="details-body"><p><strong>解析</strong>：
+按以下排查清单逐项检查，99% 的泄漏都落在前三条：</p>
+<ol>
+<li><strong>检查 <code>Adam.step()</code> / <code>SGD.step()</code></strong>：确保 <code>grad</code>、<code>self.m[p]</code>、<code>self.v[p]</code>、<code>self.u[p]</code>、<code>p.data</code> 的每一步计算<strong>全部只使用 <code>.data</code>（或 <code>.detach()</code>）</strong>。哪怕只在一处漏写（例如 <code>grad = p.grad + self.weight_decay * p.data</code>），<code>grad.requires_grad</code> 就会传播为 <code>True</code>，把整个反向图挂在优化器状态字典里永不释放。</li>
+<li><strong>检查 <code>BatchNorm1d.forward()</code></strong>：更新 <code>self.running_mean</code> 和 <code>self.running_var</code> 时必须对<strong>等号右侧的 <code>batch_mean</code>、<code>batch_var</code></strong> 取 <code>.data</code>，并且对左侧赋值 <code>.data = ...</code>（或确保新建张量 <code>requires_grad=False</code>）。</li>
+<li><strong>检查 <code>Linear.__init__</code> 中的 <code>bias</code> 初始化</strong>：若先调用 <code>kaiming_uniform(..., requires_grad=True)</code> 再 <code>.reshape(...)</code> 再包进 <code>Parameter(...)</code>，虽然 <code>Parameter</code> 自身是叶子节点，但临时 <code>reshape</code> 图节点最好直接用 <code>requires_grad=False</code> 创建后再包装成 <code>Parameter(..., requires_grad=True)</code>，避免无谓的临时图分配。</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../hw1/"><span class="pager-dir">← 上一节 (HW 1)</span><span class="pager-title">HW1 Needle 自动微分引擎</span></a>
+        <a class="pager-card next" href="../hw3/"><span class="pager-dir">下一节 (HW 3) →</span><span class="pager-title">HW3 C++ &amp; CUDA NDArray</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一hw2-在-needle-架构中的全景位置">一、HW2 在 Needle 架构中的全景位置</a></li><li class="toc-h2"><a href="#二question-1xavier-与-kaiming-初始化方差保持推导">二、Question 1：Xavier 与 Kaiming 初始化方差保持推导</a></li><li class="toc-h3"><a href="#21-为什么不能直接用固定方差-mathcaln0-001-初始化">2.1 为什么不能直接用固定方差 $\mathcal{N}(0, 0.01)$ 初始化？</a></li><li class="toc-h3"><a href="#22-xavierglorot与-kaiminghe公式推导">2.2 Xavier（Glorot）与 Kaiming（He）公式推导</a></li><li class="toc-h2"><a href="#三question-2a数值稳定的对数算子opslogarithmicpy">三、Question 2A：数值稳定的对数算子（ops_logarithmic.py）</a></li><li class="toc-h3"><a href="#31-logsumexpaxes-前向与反向推导">3.1 LogSumExp(axes) 前向与反向推导</a></li><li class="toc-h3"><a href="#32-logsoftmax-前向与反向推导">3.2 LogSoftmax 前向与反向推导</a></li><li class="toc-h2"><a href="#四question-2b神经网络核心模块nnbasicpy">四、Question 2B：神经网络核心模块（nn_basic.py）</a></li><li class="toc-h3"><a href="#41-moduleparameter-与递归参数发现机制">4.1 Module、Parameter 与递归参数发现机制</a></li><li class="toc-h3"><a href="#42-逐模块核心设计要点与易错陷阱">4.2 逐模块核心设计要点与易错陷阱</a></li><li class="toc-h2"><a href="#五question-3优化器数学推导与显存防泄漏设计optimpy">五、Question 3：优化器数学推导与显存防泄漏设计（optim.py）</a></li><li class="toc-h3"><a href="#51-l2-权重衰减weight-decay的梯度耦合形式">5.1 L2 权重衰减（Weight Decay）的梯度耦合形式</a></li><li class="toc-h3"><a href="#52-adam-偏差修正bias-correction严格推导">5.2 Adam 偏差修正（Bias Correction）严格推导</a></li><li class="toc-h3"><a href="#53-剖析-memorycheck-与-tensorcounter">5.3 剖析 memory_check 与 TENSOR_COUNTER</a></li><li class="toc-h2"><a href="#六question-4数据增强mnistdataset-与-dataloaderneedledata">六、Question 4：数据增强、MNISTDataset 与 DataLoader（needle/data/）</a></li><li class="toc-h3"><a href="#61-randomfliphorizontal-与-randomcrop-几何细节">6.1 RandomFlipHorizontal 与 RandomCrop 几何细节</a></li><li class="toc-h3"><a href="#62-mnistdataset-切片兼容与-dataloader-批组装">6.2 MNISTDataset 切片兼容与 DataLoader 批组装</a></li><li class="toc-h2"><a href="#七question-5mlp-resnet-架构拆解与端到端训练appsmlpresnetpy">七、Question 5：MLP ResNet 架构拆解与端到端训练（apps/mlp_resnet.py）</a></li><li class="toc-h3"><a href="#71-精确对齐官方结构图与参数预算校验">7.1 精确对齐官方结构图与参数预算校验</a></li><li class="toc-h3"><a href="#72-epoch-与-trainmnist-的三个细节提醒">7.2 epoch() 与 train_mnist() 的三个细节提醒</a></li><li class="toc-h2"><a href="#八深度自测与排错思考题">八、深度自测与排错思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

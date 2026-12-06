@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW4 源码精解：基于自研 CUDA 后端实现 ResNet9、LSTM 与语言模型 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="Dilate/Conv 算子、RNN/LSTM 序列层、PTB 语言模型与端到端深度网络集成" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/hw4/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link active" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 4 · 讲义精译版</div>
+        <h1 class="chapter-title">HW4 源码精解：基于自研 CUDA 后端实现 ResNet9、LSTM 与语言模型</h1>
+        <p class="chapter-subtitle">Dilate/Conv 算子、RNN/LSTM 序列层、PTB 语言模型与端到端深度网络集成</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/hw4/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在 Homework 4 中，我们将整合前三次作业构建的全部组件（自动微分引擎、神经网络模块与优化器、自研 C++/CUDA <code>NDArray</code> 后端），端到端实现现代深度神经网络架构：首先将 Needle 框架整体切换至自研 <code>NDArray</code> 后端并补齐关键算子；随后实现 <code>pad</code>、<code>flip</code>、<code>dilate</code>/<code>undilate</code> 与二维多通道卷积算子，并在 CIFAR-10 图像分类数据集上构建与训练 <strong>ResNet9</strong>；最后实现循环神经网络（<strong>RNN</strong>）与长短期记忆网络（<strong>LSTM</strong>），并在 Penn Treebank（PTB）数据集上完成词级语言模型（Word-Level Language Modeling）的训练与评估。</p>
+<p>本作业总计 <strong>100 分</strong>，包含 7 个核心部分：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">部分</th>
+<th style="text-align:left">任务模块</th>
+<th style="text-align:left">核心实现文件</th>
+<th style="text-align:center">分值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Part 1</strong></td>
+<td style="text-align:left">切换自研 <code>NDArray</code> 后端与新算子（<code>Tanh</code>/<code>Stack</code>/<code>Split</code>）</td>
+<td style="text-align:left"><code>ops_mathematic.py</code>, <code>ops_logarithmic.py</code>, <code>ndarray.py</code></td>
+<td style="text-align:center">10 分</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Part 2</strong></td>
+<td style="text-align:left">CIFAR-10 图像分类数据集</td>
+<td style="text-align:left"><code>data/datasets/cifar10_dataset.py</code></td>
+<td style="text-align:center">10 分</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Part 3</strong></td>
+<td style="text-align:left">卷积神经网与 ResNet9（<code>pad</code>/<code>flip</code>/<code>dilate</code>、<code>Conv</code>、<code>nn.Conv</code>、<code>ResNet9</code>）</td>
+<td style="text-align:left"><code>ndarray.py</code>, <code>ops_mathematic.py</code>, <code>nn_conv.py</code>, <code>init_initializers.py</code>, <code>apps/models.py</code>, <code>apps/simple_ml.py</code></td>
+<td style="text-align:center">40 分（10+20+10）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Part 4</strong></td>
+<td style="text-align:left">循环神经网络（<code>RNNCell</code>、<code>RNN</code>）</td>
+<td style="text-align:left"><code>nn/nn_sequence.py</code></td>
+<td style="text-align:center">10 分</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Part 5</strong></td>
+<td style="text-align:left">长短期记忆网络（<code>Sigmoid</code>、<code>LSTMCell</code>、<code>LSTM</code>）</td>
+<td style="text-align:left"><code>nn/nn_sequence.py</code></td>
+<td style="text-align:center">10 分</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Part 6</strong></td>
+<td style="text-align:left">Penn Treebank（PTB）词级语言建模数据集</td>
+<td style="text-align:left"><code>data/datasets/ptb_dataset.py</code></td>
+<td style="text-align:center">10 分</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Part 7</strong></td>
+<td style="text-align:left">词级语言模型训练（<code>Embedding</code>、<code>LanguageModel</code>、<code>train_ptb</code>）</td>
+<td style="text-align:left"><code>nn/nn_sequence.py</code>, <code>apps/models.py</code>, <code>apps/simple_ml.py</code></td>
+<td style="text-align:center">10 分</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="环境配置与数据准备hw4ipynb">环境配置与数据准备（<code>hw4.ipynb</code>）</h2>
+<p>与前几次作业相同，在 Google Colab 环境中需先将 Notebook 保存副本至 Google Drive，克隆官方仓库并编译 C++/CUDA 扩展模块：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p <span class="hljs-number">10714</span>
+%cd /content/drive/MyDrive/<span class="hljs-number">10714</span>
+!git clone https://github.com/dlsys10714/hw4.git
+%cd /content/drive/MyDrive/<span class="hljs-number">10714</span>/hw4
+
+!pip3 install --upgrade --no-deps git+https://github.com/dlsys10714/mugrade.git
+!pip3 install pybind11
+</code></pre>
+<p>配置评测密钥、编译后端，并通过环境变量 <code>NEEDLE_BACKEND=nd</code> 启用自研 <code>NDArray</code> 后端：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># REQUIRED FOR MUGRADE</span>
+MY_API_KEY = <span class="hljs-string">&quot;&lt;FILL YOUR API KEY HERE&gt;&quot;</span>
+HW4_NAME = <span class="hljs-string">&quot;hw4&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">%set_env PYTHONPATH ./python
+%set_env NEEDLE_BACKEND nd
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&#x27;./python&#x27;</span>)
+</code></pre>
+<p>下载本作业所需的 <strong>Penn Treebank（PTB）</strong> 文本语料与 <strong>CIFAR-10</strong> 图像分类数据集：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Download the datasets you will be using for this assignment</span>
+
+<span class="hljs-keyword">import</span> urllib.request
+<span class="hljs-keyword">import</span> os
+
+!mkdir -p <span class="hljs-string">&#x27;./data/ptb&#x27;</span>
+<span class="hljs-comment"># Download Penn Treebank dataset</span>
+ptb_data = <span class="hljs-string">&quot;https://raw.githubusercontent.com/wojzaremba/lstm/master/data/ptb.&quot;</span>
+<span class="hljs-keyword">for</span> f <span class="hljs-keyword">in</span> [<span class="hljs-string">&#x27;train.txt&#x27;</span>, <span class="hljs-string">&#x27;test.txt&#x27;</span>, <span class="hljs-string">&#x27;valid.txt&#x27;</span>]:
+    <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> os.path.exists(os.path.join(<span class="hljs-string">&#x27;./data/ptb&#x27;</span>, f)):
+        urllib.request.urlretrieve(ptb_data + f, os.path.join(<span class="hljs-string">&#x27;./data/ptb&#x27;</span>, f))
+
+<span class="hljs-comment"># Download CIFAR-10 dataset</span>
+<span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> os.path.isdir(<span class="hljs-string">&quot;./data/cifar-10-batches-py&quot;</span>):
+    urllib.request.urlretrieve(<span class="hljs-string">&quot;https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz&quot;</span>, <span class="hljs-string">&quot;./data/cifar-10-python.tar.gz&quot;</span>)
+    !tar -xvzf <span class="hljs-string">&#x27;./data/cifar-10-python.tar.gz&#x27;</span> -C <span class="hljs-string">&#x27;./data&#x27;</span>
+</code></pre>
+<p>在正式开始之前，请将前序作业中已完成的解答迁移至本仓库对应文件中：</p>
+<ul>
+<li>将此前完成的自动微分代码填入 <code>python/needle/autograd.py</code>；</li>
+<li>将 HW3 中的 C++/CUDA 后端实现复制至 <code>src/ndarray_backend_cpu.cc</code> 与 <code>src/ndarray_backend_cuda.cu</code>。</li>
+</ul>
+<p><strong>注意</strong>：在从前序作业复制代码时，切勿误删或覆盖 HW4 新增的 <code>import</code> 语句与函数签名（尤其是 C++/CUDA 后端中已调整为有符号整型 <code>int32_t</code> 的步长参数签名）。</p>
+<hr>
+<h2 id="part-1nd-后端迁移与新算子10-分">Part 1：ND 后端迁移与新算子（10 分）</h2>
+<p>回顾 HW2 中，<code>array_api</code> 是以 <code>numpy</code> 导入的。在本部分中，目标是将所有核心算子迁移到 <code>python/needle/backend_ndarray/ndarray.py</code> 提供的自研 <code>NDArray</code> 后端之上。请先确保将 HW3 中的 <code>reshape</code>、<code>permute</code>、<code>broadcast_to</code> 和 <code>__getitem__</code> 实现复制进 <code>ndarray.py</code>。</p>
+<p>在 <code>python/needle/ops/ops_logarithmic.py</code> 与 <code>python/needle/ops/ops_mathematic.py</code> 中补全以下算子类：</p>
+<ul>
+<li><code>PowerScalar</code>、<code>EWiseDiv</code>、<code>DivScalar</code></li>
+<li><code>Transpose</code>、<code>Reshape</code>、<code>BroadcastTo</code>、<code>Summation</code>、<code>MatMul</code></li>
+<li><code>Negate</code>、<code>Log</code>、<code>Exp</code>、<code>ReLU</code>、<code>LogSumExp</code></li>
+<li><code>Tanh</code>（新增）</li>
+<li><code>Stack</code>（新增）</li>
+<li><code>Split</code>（新增）</li>
+</ul>
+<p>对于绝大多数已有算子，可直接复用此前作业的实现；若出现异常，请检查所使用的 <code>array_api</code> 函数是否已在 Needle 的 <code>NDArray</code> 后端中提供支持。</p>
+<p>新增的 <code>Tanh</code>、<code>Stack</code> 和 <code>Split</code> 算子说明如下：</p>
+<ul>
+<li><code>Stack</code> 沿一个<strong>新建维度（new axis）</strong>将若干形状相同的张量拼接在一起；</li>
+<li><code>Split</code> 是 <code>Stack</code> 的逆操作，沿指定维度将张量拆分为 <code>TensorTuple</code>；</li>
+<li>二者的反向传播梯度互为对方。测试套件不会直接测试 <code>Split</code> 的前向，而是通过测试 <code>Stack</code> 的反向传播来间接验证（默认你在 <code>Stack.gradient</code> 中调用了 <code>Split</code>）。</li>
+</ul>
+<p><strong>工程提示</strong>：</p>
+<ol>
+<li>建议让 <code>Summation</code> 算子支持同时沿多个轴求和——如果你的 <code>BroadcastTo</code> 反向传播支持同时沿多个轴广播，通常会用到多轴求和（但非强制，无单独对应测试）。</li>
+<li>根据你的实现方式，在对数组执行 <code>reshape</code> 之前可能需要先调用 <code>.compact()</code>（若遗漏，在后续测试中会遇到相应的非紧凑错误提示）。</li>
+<li>迁移旧代码时切勿破坏文件顶部的 <code>import</code> 与新增声明。</li>
+</ol>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;nd_backend&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;new_nd_backend&quot;</span>
+</code></pre>
+<hr>
+<h2 id="part-2cifar-10-数据集10-分">Part 2：CIFAR-10 数据集（10 分）</h2>
+<p>接下来，需要为 <strong>CIFAR-10</strong> 图像分类数据集编写数据加载支持。该数据集包含 60,000 张 $32 \times 32$ 彩色图像，共 10 个类别（每类 6,000 张），划分为 50,000 张训练图像与 10,000 张测试图像。</p>
+<p>在 <code>python/needle/data/datasets/cifar10_dataset.py</code> 中实现 <code>CIFAR10Dataset</code> 类的 <code>__init__</code>、<code>__getitem__</code> 与 <code>__len__</code> 方法。具体二进制 pickle 文件解析格式可参考 CIFAR-10 官方说明，像素值需除以 <code>255.0</code> 归一化至 $[0, 1]$ 区间，且 <code>__getitem__</code> 返回的图像张量形状必须为 <code>(3, 32, 32)</code>（CHW 顺序）。</p>
+<p>同时，请从前序作业复制 <code>python/needle/data/data_transforms.py</code> 与 <code>python/needle/data/data_basic.py</code> 的实现。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;test_cifar10&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;cifar10&quot;</span>
+</code></pre>
+<hr>
+<h2 id="part-3卷积神经网络40-分">Part 3：卷积神经网络（40 分）</h2>
+<p>本部分任务路线图如下：</p>
+<ol>
+<li>在 <code>python/needle/backend_ndarray/ndarray.py</code> 中实现：<code>flip</code>、<code>pad</code>；</li>
+<li>在 <code>python/needle/ops/ops_mathematic.py</code> 中实现前向与反向：<code>Flip</code>、<code>Dilate</code>、<code>UnDilate</code>、<code>Conv</code>；</li>
+<li>在 <code>python/needle/init/init_initializers.py</code> 中更新 <code>kaiming_uniform</code> 以支持多维卷积权重初始化；</li>
+<li>在 <code>python/needle/nn/nn_conv.py</code> 中实现 <code>Conv</code> 层；</li>
+<li>在 <code>apps/models.py</code> 中实现 <code>ResNet9</code> 网络；</li>
+<li>在 <code>apps/simple_ml.py</code> 中实现 <code>epoch_general_cifar10</code>、<code>train_cifar10</code>、<code>evaluate_cifar10</code>。</li>
+</ol>
+<p>框架已在 <code>python/needle/nn/nn_basic.py</code> 中基于你的 <code>BatchNorm1d</code> 封装好了 <code>BatchNorm2d</code>。<strong>注意</strong>：从前序作业复制 <code>nn_basic.py</code> 解答时，切勿覆盖其中新增的 <code>BatchNorm2d</code> 模块。</p>
+<h3 id="31-数组填充ndarraypad">3.1 数组填充（<code>NDArray.pad</code>）</h3>
+<p>深度学习框架中的标准卷积默认会缩小空间尺寸：例如形状为 <code>(1, 32, 32, 3)</code> 的图像经 $3 \times 3$ 卷积核后输出形状变为 <code>(1, 30, 30, c)</code>。为了保持空间尺寸不变（以及实现卷积的反向传播），需要先对输入 <code>NDArray</code> 进行零填充（例如将空间维度各填 2 个零得到 <code>(1, 34, 34, 3)</code>）。</p>
+<p>在 <code>ndarray.py</code> 中实现 <code>pad</code>，使其语义与 <code>np.pad</code> 保持一致：<code>pad</code> 接收一个长度等于数组维数的二元组序列 <code>axes</code>，每个二元组 <code>(left, right)</code> 分别指定对应维度的左侧和右侧补零数量。例如对形状为 <code>(10, 32, 32, 8)</code> 的 NHWC 数组 <code>A</code>，调用 <code>A.pad(((0, 0), (2, 2), (2, 2), (0, 0)))</code> 将返回形状为 <code>(10, 36, 36, 8)</code> 的数组，仅在空间维度四周各补两圈零。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;pad_forward&quot;</span>
+</code></pre>
+<h3 id="32-数组翻转ndarrayflip与-flip-算子">3.2 数组翻转（<code>NDArray.flip</code>）与 <code>Flip</code> 算子</h3>
+<p>为了实现二维卷积的反向传播，我们需要沿卷积核的垂直与水平维度进行<strong>翻转（flip）</strong>。在 NumPy 中，<code>np.flip</code> 通常通过<strong>负步长（negative strides）</strong>和调整底层数组的<strong>偏移量（offset）</strong>来实现。例如，沿所有轴翻转等价于将数组完全逆序：此时所有步长均为负，且偏移量指向原数组的最后一个元素，从而从末尾反向步进读取。</p>
+<p>由于 HW3 中并未全面支持负步长语义，我们在 <code>NDArray.flip</code> 中采用折中方案：用计算出的负步长与新偏移量调用 <code>NDArray.make</code> 构造翻转视图，随后<strong>立即调用 <code>.compact()</code></strong> 拷贝生成正步长的紧凑数组。官方下发的 <code>src/ndarray_backend_cpu.cc</code> 与 <code>src/ndarray_backend_cuda.cu</code> 已将 <code>Compact</code> 等接口的 <code>strides</code> 参数由无符号整型改为有符号 <code>int32_t</code>，因此你原有的 <code>Compact</code> 逻辑几乎无需修改即可支持负步长。你也可以选择在 C++/CUDA 后端直接拷贝实现 <code>flip</code>，但官方推荐使用 Python 视图 + <code>.compact()</code> 方案。</p>
+<p>下面通过官方 Notebook 中的 NumPy 步长检查工具直观观察 <code>np.flip</code> 对 <code>offset</code> 和 <code>strides</code> 的变换规律：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> ctypes
+
+<span class="hljs-comment"># reads off the underlying data array in order (i.e., offset 0, offset 1, ..., offset n)</span>
+<span class="hljs-comment"># i.e., ignoring strides</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">raw_data</span>(<span class="hljs-params">X</span>):
+    X = np.array(X) <span class="hljs-comment"># copy, thus compact X</span>
+    <span class="hljs-keyword">return</span> np.frombuffer(ctypes.string_at(X.ctypes.data, X.nbytes), dtype=X.dtype, count=X.size)
+
+<span class="hljs-comment"># Xold and Xnew should reference the same underlying data</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">offset</span>(<span class="hljs-params">Xold, Xnew</span>):
+    <span class="hljs-keyword">assert</span> Xold.itemsize == Xnew.itemsize
+    <span class="hljs-comment"># compare addresses to the beginning of the arrays</span>
+    <span class="hljs-keyword">return</span> (Xnew.ctypes.data - Xold.ctypes.data)//Xnew.itemsize
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">strides</span>(<span class="hljs-params">X</span>):
+    <span class="hljs-keyword">return</span> <span class="hljs-string">&#x27;, &#x27;</span>.join([<span class="hljs-built_in">str</span>(x//X.itemsize) <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> X.strides])
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">format_array</span>(<span class="hljs-params">X, shape</span>):
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(shape) == <span class="hljs-number">3</span>, <span class="hljs-string">&quot;I only made this formatting work for ndims = 3&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">chunks</span>(<span class="hljs-params">l, n</span>):
+        n = <span class="hljs-built_in">max</span>(<span class="hljs-number">1</span>, n)
+        <span class="hljs-keyword">return</span> (l[i:i+n] <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, <span class="hljs-built_in">len</span>(l), n))
+    a = [<span class="hljs-built_in">str</span>(x) <span class="hljs-keyword">if</span> x &gt;= <span class="hljs-number">10</span> <span class="hljs-keyword">else</span> <span class="hljs-string">&#x27; &#x27;</span> + <span class="hljs-built_in">str</span>(x) <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> X]
+    a = [<span class="hljs-string">&#x27;(&#x27;</span> + <span class="hljs-string">&#x27; &#x27;</span>.join(y) + <span class="hljs-string">&#x27;)&#x27;</span> <span class="hljs-keyword">for</span> y <span class="hljs-keyword">in</span> [x <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> chunks(a, shape[-<span class="hljs-number">1</span>])]]
+    a = [<span class="hljs-string">&#x27;|&#x27;</span> + <span class="hljs-string">&#x27; &#x27;</span>.join(y) + <span class="hljs-string">&#x27;|&#x27;</span> <span class="hljs-keyword">for</span> y <span class="hljs-keyword">in</span> [x <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> chunks(a, shape[-<span class="hljs-number">2</span>])]]
+    <span class="hljs-keyword">return</span> <span class="hljs-string">&#x27;  &#x27;</span>.join(a)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">inspect_array</span>(<span class="hljs-params">X, *, is_a_copy_of</span>):
+    <span class="hljs-comment"># compacts X, then reads it off in order</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&#x27;Data: %s&#x27;</span> % format_array(raw_data(X), X.shape))
+    <span class="hljs-comment"># compares address of X to copy_of, thus finding X&#x27;s offset</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&#x27;Offset: %s&#x27;</span> % offset(is_a_copy_of, X))
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&#x27;Strides: %s&#x27;</span> % strides(X))
+</code></pre>
+<p>以三维数组 <code>A = np.arange(1, 25).reshape(3, 2, 4)</code> 为基准（初始 <code>Offset: 0</code>，<code>Strides: 8, 4, 1</code>）：</p>
+<pre><code class="hljs language-python">A = np.arange(<span class="hljs-number">1</span>, <span class="hljs-number">25</span>).reshape(<span class="hljs-number">3</span>, <span class="hljs-number">2</span>, <span class="hljs-number">4</span>)
+inspect_array(A, is_a_copy_of=A)
+</code></pre>
+<p>分别沿不同轴组合调用 <code>np.flip</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 仅翻转最后一轴 (2,)：最后一步长取负，Offset = 3（指向原索引 3 处的元素 4）</span>
+inspect_array(np.flip(A, (<span class="hljs-number">2</span>,)), is_a_copy_of=A)
+
+<span class="hljs-comment"># 仅翻转中间轴 (1,)：中间步长取负，Offset = 4（指向原索引 4 处的元素 5）</span>
+inspect_array(np.flip(A, (<span class="hljs-number">1</span>,)), is_a_copy_of=A)
+
+<span class="hljs-comment"># 仅翻转第 0 轴 (0,)：第 0 步长取负，Offset = 16</span>
+inspect_array(np.flip(A, (<span class="hljs-number">0</span>,)), is_a_copy_of=A)
+
+<span class="hljs-comment"># 翻转全部轴 (0, 1, 2)：全部步长取负，Offset = 23（指向末尾元素 24）</span>
+inspect_array(np.flip(A, (<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>)), is_a_copy_of=A)
+
+<span class="hljs-comment"># 同时翻转轴 (0, 1)：步长 (-8, -4, 1)，Offset = 16 + 4 = 20</span>
+inspect_array(np.flip(A, (<span class="hljs-number">0</span>, <span class="hljs-number">1</span>)), is_a_copy_of=A)
+</code></pre>
+<p>据此总结一般化的 <code>offset</code> 与 <code>strides</code> 计算规则，在 <code>ndarray.py</code> 中实现 <code>flip</code>（注意先 <code>NDArray.make</code> 再立即 <code>.compact()</code>），并在 <code>ops_mathematic.py</code> 中实现极其简洁的 <code>Flip</code> 前向与反向算子。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;flip&quot;</span>
+</code></pre>
+<h3 id="33-膨胀与反膨胀dilate-amp-undilate">3.3 膨胀与反膨胀（<code>Dilate</code> &amp; <code>UnDilate</code>）</h3>
+<p>当卷积步长 <code>stride &gt; 1</code> 时，其反向传播需要对输出梯度执行<strong>膨胀（Dilation）</strong>操作，即在元素之间插入若干行/列零。例如，对一个 $2 \times 2$ 矩阵沿两个轴分别执行 <code>dilation=1</code> 的膨胀，结果为：</p>
+<p>\[
+\begin{bmatrix}
+1 & 2 \\
+3 & 4
+\end{bmatrix}
+\Longrightarrow
+\begin{bmatrix}
+1 & 0 & 2 & 0 \\
+0 & 0 & 0 & 0 \\
+3 & 0 & 4 & 0 \\
+0 & 0 & 0 & 0
+\end{bmatrix}
+\]</p>
+<p>直觉上，考虑输入形状 <code>(10, 32, 32, 8)</code> 经过 <code>stride=2</code>、<code>padding=&quot;same&quot;</code>、$C_{in}=C_{out}=8$ 的卷积，输出及其梯度 <code>out_grad</code> 的形状为 <code>(10, 16, 16, 8)</code>；而输入梯度必须恢复至 <code>(10, 32, 32, 8)</code>。带步长的卷积等价于先做 <code>stride=1</code> 的卷积，再执行空间下采样 <code>Conv(x)[:, ::2, ::2, :]</code>，因此下采样的反向传播自然就是向被丢弃的空间位置补零（即 <code>Dilate</code>）。</p>
+<p>在 <code>ops_mathematic.py</code> 中实现 <code>Dilate</code> 与 <code>UnDilate</code>（属性包含 <code>axes</code> 与 <code>dilation</code>）。<code>UnDilate</code> 的前向计算用于实现 <code>Dilate</code> 的反向传播，从而避免在自动微分图中引入低效的 <code>GetItem</code>/<code>SetItem</code> 算子。</p>
+<p><strong>注意</strong>：参数 <code>dilation</code> 是<strong>加法语义</strong>而非乘法语义。例如 <code>dilation=1</code> 表示在每个被膨胀轴的相邻元素之间（及末尾）插入 1 个零；<code>dilation=0</code> 表示数组不变。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;dilate&quot;</span>
+</code></pre>
+<p>提交 <code>pad</code>、<code>flip</code>、<code>dilate</code> 新算子至 mugrade（<strong>10 分</strong>）：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;new_ops&quot;</span>
+</code></pre>
+<h3 id="34-二维多通道卷积前向传播convcompute">3.4 二维多通道卷积前向传播（<code>Conv.compute</code>）</h3>
+<p>在 <code>ops_mathematic.py</code> 中实现二维多通道卷积的前向传播（可参考课堂的 <code>convolution_implementation.ipynb</code> 中基于 <code>im2col</code> 的 NumPy 实现）：</p>
+<ul>
+<li><strong>张量布局约定</strong>：输入特征图采用 <strong>NHWC</strong> 格式 <code>(N, H, W, C_in)</code>，卷积核权重采用 <strong>HWIO</strong> 格式 <code>(kernel_size, kernel_size, input_channels, output_channels)</code>。</li>
+<li><strong>支持 <code>padding</code>（默认 0）与 <code>stride</code>（默认 1）</strong>：对于 <code>padding</code>，直接对空间维度（轴 1 与轴 2）调用 <code>pad</code>；对于 <code>stride</code>，仅需对普通 <code>im2col</code> 视图的步长与输出空间维度做少量调整即可支持。</li>
+<li>建议采取渐进式开发：先实现 <code>stride=1</code> 并通过基础测试，再扩展至任意 <code>stride</code>。</li>
+</ul>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;op_conv and forward&quot;</span>
+</code></pre>
+<h3 id="35-二维多通道卷积反向传播convgradient">3.5 二维多通道卷积反向传播（<code>Conv.gradient</code>）</h3>
+<p>严格推导二维多通道卷积的反向传播较具技巧性，但一个非常有用的经验法则是：<strong>只要维度能够严格对齐，对应的卷积表达式往往就是正确的</strong>。事实上，卷积的反向传播完全可以复用卷积算子自身，结合 <code>flip</code>、<code>dilate</code> 以及对输入、权重和输出的多重 <code>transpose</code> 来表达。</p>
+<p>回顾前向传播通过 <code>im2col</code> 归约为矩阵乘法 <code>X @ W</code> 的本质，对照矩阵乘法的反向传播：</p>
+<p>\[\nabla X = \text{out\_grad} \cdot W^\top, \qquad \nabla W = X^\top \cdot \text{out\_grad}\]</p>
+<p>在多通道二维卷积下，这一结构依然成立：</p>
+<p>\[\nabla X = \widetilde{\operatorname{conv}}\!\left(\widetilde{\text{out\_grad}},\; \widetilde{W}\right), \qquad \nabla W = \widetilde{\operatorname{conv}}\!\left(\widetilde{X},\; \widetilde{\text{out\_grad}}\right)\]</p>
+<p>其中波浪线 <code>~</code> 表示为对齐维度与数学转置关系所需施加的 <code>transpose</code>、<code>flip</code>、<code>dilate</code> 以及调整后的 <code>padding</code> 参数。</p>
+<p><strong>官方实现提示汇总</strong>：</p>
+<ul>
+<li><strong>计算 <code>X.grad</code></strong>：
+<ul>
+<li>将 <code>out_grad</code> 与 <code>W</code> 进行卷积；</li>
+<li>将卷积核 <code>W</code> 沿两个空间核维度翻转（即 <code>flip(W, (0, 1))</code>），并交换输入/输出通道维；</li>
+<li>若 <code>stride &gt; 1</code>，需先沿空间维度对 <code>out_grad</code> 执行相应 <code>dilation = stride - 1</code> 的膨胀；</li>
+<li>通过具体尺寸实例推导卷积所需的 <code>padding</code>（同时依赖核大小 $K$ 与前向的 <code>padding</code>）。</li>
+</ul>
+</li>
+<li><strong>计算 <code>W.grad</code></strong>：
+<ul>
+<li>将 <code>X</code> 与 <code>out_grad</code>（若 <code>stride &gt; 1</code> 则先膨胀）进行卷积；</li>
+<li>权重的梯度需要在 batch 维上累加：通过轴转置将 batch 维转化为卷积的输入通道维，使卷积算子自身完成 batch 维求和；</li>
+<li>分析维度以确定输入转置方式、卷积 <code>padding</code> 以及卷积结果的转置方式，使其最终匹配 <code>W</code> 的形状 <code>(K, K, C_in, C_out)</code>。</li>
+</ul>
+</li>
+<li><strong>通用调试建议</strong>：先处理 <code>padding=0, stride=1</code>，再推广到一般 <code>padding</code>，最后接入 <code>dilate</code> 支持任意 <code>stride</code>；多次调用两轴 <code>transpose</code> 即可实现任意轴置换。</li>
+</ul>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;op_conv and backward&quot;</span>
+</code></pre>
+<h3 id="36-初始化修正与-nnconv-模块">3.6 初始化修正与 <code>nn.Conv</code> 模块</h3>
+<h4>修正 <code>kaiming_uniform</code> 支持多维卷积核</h4>
+<p>此前实现的 Kaiming 均匀/正态初始化仅接收二维的 <code>fan_in</code> 和 <code>fan_out</code>。对于卷积核权重 <code>(k, k, in_channels, out_channels)</code>，感受野尺寸（receptive field size）为 $k \times k$，因此 <code>fan_in</code> 和 <code>fan_out</code> 都需乘以 $k^2$。</p>
+<p>需要在 <code>python/needle/init/init_initializers.py</code> 中为 <code>kaiming_uniform</code> 新增可选参数 <code>shape=None</code>：当 <code>shape</code> 不为 <code>None</code> 时，保留用 <code>fan_in</code> 计算的均匀分布上下界 <code>bound</code>，但在调用底层 <code>rand</code> 时使用 <code>shape</code> 而非 <code>(fan_in, fan_out)</code> 作为生成张量的形状。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;kaiming_uniform&quot;</span>
+</code></pre>
+<h4>实现 <code>nn.Conv</code></h4>
+<p><code>python/needle/nn/nn_conv.py</code> 中的 <code>nn.Conv</code> 是对底层 <code>ops.conv</code> 的高层封装，负责参数初始化、偏置项与布局适配：</p>
+<ul>
+<li><strong>支持 NCHW 输入与输出</strong>：尽管底层 <code>ops.conv</code> 使用 NHWC 布局，但为了与 <code>BatchNorm2d</code> 统一，<code>nn.Conv</code> 接收与输出均为 <code>(N, C, H, W)</code> 格式（通过对输入和输出各做两次 <code>transpose</code> 完成转换）；</li>
+<li>权重 <code>self.weight</code> 形状为 <code>(k, k, in_channels, out_channels)</code>，使用默认配置的 <code>kaiming_uniform</code> 初始化（传入 <code>fan_in = in_channels * k * k</code>、<code>fan_out = out_channels * k * k</code> 及 <code>shape</code>）；</li>
+<li>若 <code>bias=True</code>，偏置 <code>self.bias</code> 形状为 <code>(out_channels,)</code>，在区间 $\displaystyle\left[-\frac{1}{\sqrt{\text{in\_channels} \times \text{kernel\_size}^2}},\; +\frac{1}{\sqrt{\text{in\_channels} \times \text{kernel\_size}^2}}\right]$ 上均匀随机初始化；</li>
+<li>自动计算 <code>padding</code> 以保证 <code>stride=1</code> 时输入输出空间尺寸一致（<code>padding = kernel_size // 2</code>）；</li>
+<li>完成卷积后，将偏置正确广播并加至输出张量。</li>
+</ul>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;nn_conv_forward&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;nn_conv_backward&quot;</span>
+</code></pre>
+<p>提交 <code>nn.Conv</code> 前向与反向至 mugrade（<strong>20 分</strong>）：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;conv_forward&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;conv_backward&quot;</span>
+</code></pre>
+<h3 id="37-构建与训练-resnet910-分">3.7 构建与训练 <code>ResNet9</code>（10 分）</h3>
+<p>利用自研卷积层在 <code>apps/models.py</code> 中实现类 <strong>ResNet9</strong> 模型（源自 <a href="https://github.com/davidcpage/cifar10-fast">cifar10-fast</a>）。为适配教学框架算力，主要改动是将池化层替换为带步长卷积（strided convolution），并将各层通道数缩小为原来的 $1/4$。</p>
+<p>在进入第一个全连接层 <code>Linear(128, 128)</code> 之前，需要对特征图进行展平（可使用 <code>nn.Flatten()</code> 或在 <code>forward</code> 中调用 <code>.reshape</code>）。请务必将 <code>device</code> 与 <code>dtype</code> 透传给网络中的所有子模块，否则在 CUDA 后端运行时会触发设备不匹配错误。</p>
+<figure class="book-figure"><img src="../assets/images/hw4_resnet9.png" alt="ResNet9 网络架构图：左侧为 ConvBN(a, b, k, s) 基本块（Conv2D → BatchNorm → ReLU），右侧为 ≈ResNet9 主干拓扑结构" loading="lazy" /><figcaption>ResNet9 网络架构图：左侧为 ConvBN(a, b, k, s) 基本块（Conv2D → BatchNorm → ReLU），右侧为 ≈ResNet9 主干拓扑结构</figcaption></figure>
+<blockquote>
+<p><strong>注</strong>：官方原图中第五个 <code>ConvBN</code> 块标注为 <code>ConvBN(32, 128, 3, 2)</code> 属于图面笔误，其紧接在输出 64 通道的 <code>ConvBN(32, 64, 3, 2)</code> 之后，实际输入通道数应为 <code>64</code>，即 <code>ConvBN(64, 128, 3, 2)</code>（此时总参数量精确等于单元测试要求的 <code>431946</code>）。</p>
+</blockquote>
+<p>完成 <code>ResNet9</code> 及 <code>apps/simple_ml.py</code> 中的 <code>epoch_general_cifar10</code>、<code>train_cifar10</code>、<code>evaluate_cifar10</code>（别忘了从前序作业复制 <code>python/needle/optim.py</code>）：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;resnet9&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;train_cifar10&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;resnet9&quot;</span>
+</code></pre>
+<p>随后即可在 CIFAR-10 上运行完整训练脚本（由于未使用数据增强且框架未做工业级内核融合，单 epoch 约需 500 秒）：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&#x27;./python&#x27;</span>)
+sys.path.append(<span class="hljs-string">&#x27;./apps&#x27;</span>)
+<span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ResNet9
+<span class="hljs-keyword">from</span> simple_ml <span class="hljs-keyword">import</span> train_cifar10, evaluate_cifar10
+
+device = ndl.cpu()
+dataset = ndl.data.CIFAR10Dataset(<span class="hljs-string">&quot;data/cifar-10-batches-py&quot;</span>, train=<span class="hljs-literal">True</span>)
+dataloader = ndl.data.DataLoader(
+         dataset=dataset,
+         batch_size=<span class="hljs-number">128</span>,
+         shuffle=<span class="hljs-literal">True</span>,)
+model = ResNet9(device=device, dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+train_cifar10(model, dataloader, n_epochs=<span class="hljs-number">10</span>, optimizer=ndl.optim.Adam,
+      lr=<span class="hljs-number">0.001</span>, weight_decay=<span class="hljs-number">0.001</span>)
+evaluate_cifar10(model, dataloader)
+</code></pre>
+<hr>
+<h2 id="part-4循环神经网络rnn10-分">Part 4：循环神经网络（RNN，10 分）</h2>
+<p><strong>重要提示</strong>：在后续序列模型实现中，你可能会想对 <code>Tensor</code> 进行下标索引（<code>getitem</code>/<code>setitem</code>），但 Needle 并未在 <code>Tensor</code> 层实现切片索引算子，请改用 Part 1 实现的 <code>ops.stack</code> 与 <code>ops.split</code> 完成时间步与层间的拆分与重组。</p>
+<h3 id="41-rnncell">4.1 <code>RNNCell</code></h3>
+<p>在 <code>python/needle/nn/nn_sequence.py</code> 中实现 <code>RNNCell</code>，单步更新公式为：</p>
+<p>\[h' = \tanh(x W_{ih} + b_{ih} + h W_{hh} + b_{hh})\]</p>
+<p>若 <code>nonlinearity == 'relu'</code>，则用 $\operatorname{ReLU}$ 替代 $\tanh$。所有权重与偏置均在均匀分布区间 $\displaystyle\left[-\frac{1}{\sqrt{\text{hidden\_size}}},\; +\frac{1}{\sqrt{\text{hidden\_size}}}\right]$ 上初始化。</p>
+<h3 id="42-多层-rnn">4.2 多层 <code>RNN</code></h3>
+<p>在 <code>python/needle/nn/nn_sequence.py</code> 中实现多层 <code>RNN</code>。对于输入序列的每个时间步 $t$，每一层计算：</p>
+<p>\[h_t = \tanh(x_t W_{ih} + b_{ih} + h_{t-1} W_{hh} + b_{hh})\]</p>
+<p>其中 $h_t$ 为时间步 $t$ 的隐状态，$x_t$ 为时间步 $t$ 的输入，$h_{t-1}$ 为上一时间步的隐状态（$t=0$ 时为初始隐状态 $h_0$，未提供则默认全零）。在多层 RNN 中，第 $l$ 层（$l \ge 2$）在时间步 $t$ 的输入 $x_t^{(l)}$ 即为第 $l-1$ 层在时间步 $t$ 的隐状态 $h_t^{(l-1)}$。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;test_rnn&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;rnn&quot;</span>
+</code></pre>
+<hr>
+<h2 id="part-5长短期记忆网络lstm10-分">Part 5：长短期记忆网络（LSTM，10 分）</h2>
+<p>在 <code>python/needle/nn/nn_sequence.py</code> 中依次实现 <code>Sigmoid</code>、<code>LSTMCell</code> 与多层 <code>LSTM</code>。</p>
+<h3 id="51-sigmoid">5.1 <code>Sigmoid</code></h3>
+<p>\[\sigma(x) = \frac{1}{1 + \exp(-x)}\]</p>
+<h3 id="52-lstmcell">5.2 <code>LSTMCell</code></h3>
+<p>\[\begin{aligned}
+i &= \sigma(x W_{ii} + b_{ii} + h W_{hi} + b_{hi}) \\
+f &= \sigma(x W_{if} + b_{if} + h W_{hf} + b_{hf}) \\
+g &= \tanh(x W_{ig} + b_{ig} + h W_{hg} + b_{hg}) \\
+o &= \sigma(x W_{io} + b_{io} + h W_{ho} + b_{ho}) \\
+c' &= f * c + i * g \\
+h' &= o * \tanh(c')
+\end{aligned}\]</p>
+<p>其中 $\sigma$ 为 Sigmoid 函数，$i, f, g, o$ 依次为输入门（input gate）、遗忘门（forget gate）、候选细胞状态（cell gate）与输出门（output gate）。所有权重（合并为 <code>(input_size, 4*hidden_size)</code> 与 <code>(hidden_size, 4*hidden_size)</code>）与偏置（<code>(4*hidden_size,)</code>）均在 $\displaystyle\pm\frac{1}{\sqrt{\text{hidden\_size}}}$ 区间均匀初始化。</p>
+<h3 id="53-多层-lstm">5.3 多层 <code>LSTM</code></h3>
+<p>对输入序列的每个时间步 $t$ 与每一层 $l$ 应用上述门控递推：</p>
+<p>\[\begin{aligned}
+i_t &= \sigma(x_t W_{ii} + b_{ii} + h_{t-1} W_{hi} + b_{hi}) \\
+f_t &= \sigma(x_t W_{if} + b_{if} + h_{t-1} W_{hf} + b_{hf}) \\
+g_t &= \tanh(x_t W_{ig} + b_{ig} + h_{t-1} W_{hg} + b_{hg}) \\
+o_t &= \sigma(x_t W_{io} + b_{io} + h_{t-1} W_{ho} + b_{ho}) \\
+c_t &= f_t * c_{t-1} + i_t * g_t \\
+h_t &= o_t * \tanh(c_t)
+\end{aligned}\]</p>
+<p>其中第 $l$ 层（$l \ge 2$）的输入 $x_t^{(l)}$ 为第 $l-1$ 层的隐状态输出 $h_t^{(l-1)}$。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;test_lstm&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;lstm&quot;</span>
+</code></pre>
+<hr>
+<h2 id="part-6penn-treebankptb数据集10-分">Part 6：Penn Treebank（PTB）数据集（10 分）</h2>
+<p>在词级语言建模任务中，模型根据序列中已观测到的词元预测下一个词元的概率分布。Penn Treebank 数据集来源于《华尔街日报》新闻语料。</p>
+<p>在 <code>python/needle/data/datasets/ptb_dataset.py</code> 中依次实现以下组件：</p>
+<ol>
+<li><strong><code>Dictionary</code> 类</strong>：从词表构建词到唯一整数 ID 的双向映射（<code>word2idx</code> 与 <code>idx2word</code>）。</li>
+<li><strong><code>Corpus.tokenize</code> 方法</strong>：读取 <code>train.txt</code> 与 <code>test.txt</code>，在每行末尾追加句子结束符 <code>'&lt;eos&gt;'</code>，将词加入词典并返回整段语料的整数 ID 列表。</li>
+<li><strong><code>batchify</code> 函数</strong>：将一维顺序词元序列重排为按列连续的二维矩阵 <code>(nbatch, batch_size)</code>（丢弃无法整除的尾部余数）。例如以英文字母表作为序列、<code>batch_size=4</code> 时，排布如下：</li>
+</ol>
+<pre><code class="hljs language-text">┌ a g m s ┐
+│ b h n t │
+│ c i o u │
+│ d j p v │
+│ e k q w │
+└ f l r x ┘
+</code></pre>
+<p>各列被模型视作彼此独立的序列（例如 <code>'g'</code> 对 <code>'f'</code> 的跨列依赖不会被建模），从而支持高效的批量并行计算。</p>
+<ol start="4">
+<li><strong><code>get_batch</code> 函数</strong>：沿时间维（第 0 维，对应 <code>seq_len</code>）将 <code>batchify</code> 的输出切分为长度为 <code>bptt</code> 的输入块与后移一位的目标块。以前述矩阵为例，当 <code>bptt=2</code>、<code>i=0</code> 时，返回的两个 <code>Tensor</code> 分别为：</li>
+</ol>
+<pre><code class="hljs language-text">输入 data (bptt, bs):     目标 target（展平前）:
+┌ a g m s ┐               ┌ b h n t ┐
+└ b h n t ┘               └ c i o u ┘
+</code></pre>
+<p>注意按文档规范，第二个返回值 <code>target</code> 必须被展平为一维 <code>Tensor</code>，形状为 <code>(bptt * bs,)</code>。</p>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;ptb&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;ptb&quot;</span>
+</code></pre>
+<hr>
+<h2 id="part-7训练词级语言模型10-分">Part 7：训练词级语言模型（10 分）</h2>
+<p>最后，利用已实现的 <code>RNN</code> 与 <code>LSTM</code> 构建完整的词级语言模型并在 PTB 数据集上进行训练与评估：</p>
+<ol>
+<li>在 <code>python/needle/nn/nn_sequence.py</code> 中实现 <code>Embedding</code> 层：假设词表大小为 1000，每个词 ID 可映射为一个 1000 维 one-hot 向量，再经线性投影得到指定维度的稠密词向量（权重形状 <code>(num_embeddings, embedding_dim)</code>，服从 $\mathcal{N}(0, 1)$ 初始化）。</li>
+<li>在 <code>apps/models.py</code> 中实现 <code>LanguageModel</code>，由三部分组成：
+<ul>
+<li>词嵌入层（<code>Embedding</code>，将词 ID 映射为词向量）；</li>
+<li>序列建模主干（<code>RNN</code> 或 <code>LSTM</code>）；</li>
+<li>线性输出层（<code>Linear</code>，输出下一词的未归一化 logits，形状 <code>(seq_len * bs, output_size)</code>）。</li>
+</ul>
+</li>
+<li>在 <code>apps/simple_ml.py</code> 中实现 <code>epoch_general_ptb</code>、<code>train_ptb</code> 与 <code>evaluate_ptb</code>。</li>
+</ol>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;language_model_implementation&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -l -v -k <span class="hljs-string">&quot;language_model_training&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW4_NAME&quot;</span> -k <span class="hljs-string">&quot;language_model&quot;</span>
+</code></pre>
+<p>训练与评估示例脚本：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+sys.path.append(<span class="hljs-string">&#x27;./apps&#x27;</span>)
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> LanguageModel
+<span class="hljs-keyword">from</span> simple_ml <span class="hljs-keyword">import</span> train_ptb, evaluate_ptb
+
+device = ndl.cpu()
+corpus = ndl.data.Corpus(<span class="hljs-string">&quot;data/ptb&quot;</span>)
+train_data = ndl.data.batchify(corpus.train, batch_size=<span class="hljs-number">16</span>, device=ndl.cpu(), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+model = LanguageModel(<span class="hljs-number">30</span>, <span class="hljs-built_in">len</span>(corpus.dictionary), hidden_size=<span class="hljs-number">10</span>, num_layers=<span class="hljs-number">2</span>, seq_model=<span class="hljs-string">&#x27;rnn&#x27;</span>, device=ndl.cpu())
+train_ptb(model, train_data, seq_len=<span class="hljs-number">1</span>, n_epochs=<span class="hljs-number">1</span>, device=device)
+evaluate_ptb(model, train_data, seq_len=<span class="hljs-number">40</span>, device=device)
+</code></pre>
+<hr>
+<h2 id="官方核心-starter-code-清单">官方核心 Starter Code 清单</h2>
+<p>本节完整保留 HW4 官方仓库中的核心待实现与新增接口源码。对于从 HW1–HW3 直接沿用的基础文件，先在此汇总其职责与 HW4 变更点：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">继承文件</th>
+<th style="text-align:center">来源作业</th>
+<th style="text-align:left">HW4 关键变更说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>python/needle/autograd.py</code></td>
+<td style="text-align:center">HW1/HW2</td>
+<td style="text-align:left">顶部通过 <code>from .backend_selection import array_api, NDArray, default_device, cpu</code> 切换至自研后端；需填入拓扑排序与反向传播实现</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/backend_selection.py</code></td>
+<td style="text-align:center">HW3</td>
+<td style="text-align:left">读取 <code>NEEDLE_BACKEND</code> 环境变量（默认 <code>&quot;nd&quot;</code>）在 <code>backend_ndarray</code> 与 <code>numpy</code> 之间分发</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/nn/nn_basic.py</code></td>
+<td style="text-align:center">HW2</td>
+<td style="text-align:left">新增现成的 <code>BatchNorm2d(BatchNorm1d)</code> 封装类（先 NCHW→NHWC→展平，调用 <code>BatchNorm1d</code> 再还原 NCHW）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/optim.py</code></td>
+<td style="text-align:center">HW2</td>
+<td style="text-align:left">沿用 <code>SGD</code> 与 <code>Adam</code> 优化器实现（新增可选 <code>clip_grad_norm</code> 钩子）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/data/data_basic.py</code> &amp; <code>data_transforms.py</code></td>
+<td style="text-align:center">HW2</td>
+<td style="text-align:left">沿用 <code>Dataset</code>、<code>DataLoader</code>、<code>RandomFlipHorizontal</code>、<code>RandomCrop</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>src/ndarray_backend_cpu.cc</code> &amp; <code>ndarray_backend_cuda.cu</code></td>
+<td style="text-align:center">HW3</td>
+<td style="text-align:left"><code>Compact</code>、<code>EwiseSetitem</code>、<code>ScalarSetitem</code> 及 <code>CudaVec</code> 中的 <code>strides</code>/<code>shape</code> 类型已更新为有符号 <code>int32_t</code> 以兼容 <code>flip</code> 产生的负步长</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="文件pythonneedlebackendndarrayndarraypyhw4-核心新增与关键视图接口">文件：<code>python/needle/backend_ndarray/ndarray.py</code>（HW4 核心新增与关键视图接口）</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">NDArray</span>:
+    <span class="hljs-comment"># ...（复用 HW3 的 __init__ / make / compact / as_strided / elementwise / __matmul__ / reduce_view_out）</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">reshape</span>(<span class="hljs-params">self, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Reshape the matrix without copying memory. Raises ValueError if product of
+        current shape != product of new shape, or if the matrix is not compact.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">permute</span>(<span class="hljs-params">self, new_axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Permute order of the dimensions without copying memory.&quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">broadcast_to</span>(<span class="hljs-params">self, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Broadcast an array to a new shape by setting stride=0 on broadcast dims.&quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getitem__</span>(<span class="hljs-params">self, idxs: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(idxs, <span class="hljs-built_in">tuple</span>):
+            idxs = (idxs,)
+        slices = <span class="hljs-built_in">tuple</span>(
+            [
+                <span class="hljs-variable language_">self</span>.process_slice(s, i) <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(s, <span class="hljs-built_in">slice</span>) <span class="hljs-keyword">else</span> <span class="hljs-built_in">slice</span>(s, s + <span class="hljs-number">1</span>, <span class="hljs-number">1</span>)
+                <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(idxs)
+            ]
+        )
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(slices) == <span class="hljs-variable language_">self</span>.ndim, <span class="hljs-string">&quot;Need indexes equal to number of dimensions&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">flip</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Flip this ndarray along the specified axes.
+        Note: compact() before returning.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">pad</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>], ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Pad this ndarray by zeros by the specified amount in `axes`,
+        which lists for _all_ axes the left and right padding amount, e.g.,
+        axes = ( (0, 0), (1, 1), (0, 0)) pads the middle axis with a 0 on the left and right side.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<h3 id="文件pythonneedleopsopsmathematicpy完整官方-starter-code">文件：<code>python/needle/ops/ops_mathematic.py</code>（完整官方 Starter Code）</h3>
+<pre><code class="hljs language-python"><span class="hljs-string">&quot;&quot;&quot;Operator implementations.&quot;&quot;&quot;</span>
+
+<span class="hljs-keyword">from</span> numbers <span class="hljs-keyword">import</span> Number
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Optional</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Tuple</span>, <span class="hljs-type">Union</span>
+
+<span class="hljs-keyword">from</span> ..autograd <span class="hljs-keyword">import</span> NDArray
+<span class="hljs-keyword">from</span> ..autograd <span class="hljs-keyword">import</span> Op, Tensor, Value, TensorOp
+<span class="hljs-keyword">from</span> ..autograd <span class="hljs-keyword">import</span> TensorTuple, TensorTupleOp
+<span class="hljs-keyword">import</span> numpy
+
+<span class="hljs-keyword">from</span> ..backend_selection <span class="hljs-keyword">import</span> array_api, BACKEND
+<span class="hljs-keyword">from</span> .ops_tuple <span class="hljs-keyword">import</span> *
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EWiseAdd</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a: NDArray, b: NDArray</span>):
+        <span class="hljs-keyword">return</span> a + b
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad: Tensor, node: Tensor</span>):
+        <span class="hljs-keyword">return</span> out_grad, out_grad
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">a, b</span>):
+    <span class="hljs-keyword">return</span> EWiseAdd()(a, b)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">AddScalar</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, scalar</span>):
+        <span class="hljs-variable language_">self</span>.scalar = scalar
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a: NDArray</span>):
+        <span class="hljs-keyword">return</span> a + <span class="hljs-variable language_">self</span>.scalar
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad: Tensor, node: Tensor</span>):
+        <span class="hljs-keyword">return</span> out_grad
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">add_scalar</span>(<span class="hljs-params">a, scalar</span>):
+    <span class="hljs-keyword">return</span> AddScalar(scalar)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EWiseMul</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a: NDArray, b: NDArray</span>):
+        <span class="hljs-keyword">return</span> a * b
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad: Tensor, node: Tensor</span>):
+        lhs, rhs = node.inputs
+        <span class="hljs-keyword">return</span> out_grad * rhs, out_grad * lhs
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">multiply</span>(<span class="hljs-params">a, b</span>):
+    <span class="hljs-keyword">return</span> EWiseMul()(a, b)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MulScalar</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, scalar</span>):
+        <span class="hljs-variable language_">self</span>.scalar = scalar
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a: NDArray</span>):
+        <span class="hljs-keyword">return</span> a * <span class="hljs-variable language_">self</span>.scalar
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad: Tensor, node: Tensor</span>):
+        <span class="hljs-keyword">return</span> (out_grad * <span class="hljs-variable language_">self</span>.scalar,)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">mul_scalar</span>(<span class="hljs-params">a, scalar</span>):
+    <span class="hljs-keyword">return</span> MulScalar(scalar)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EWisePow</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Op to element-wise raise a tensor to a power.&quot;&quot;&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a: NDArray, b: NDArray</span>) -&gt; NDArray:
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">power</span>(<span class="hljs-params">a, b</span>):
+    <span class="hljs-keyword">return</span> EWisePow()(a, b)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">PowerScalar</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Op raise a tensor to an (integer) power.&quot;&quot;&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, scalar: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.scalar = scalar
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a: NDArray</span>) -&gt; NDArray:
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">power_scalar</span>(<span class="hljs-params">a, scalar</span>):
+    <span class="hljs-keyword">return</span> PowerScalar(scalar)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EWiseDiv</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Op to element-wise divide two nodes.&quot;&quot;&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a, b</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">divide</span>(<span class="hljs-params">a, b</span>):
+    <span class="hljs-keyword">return</span> EWiseDiv()(a, b)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">DivScalar</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, scalar</span>):
+        <span class="hljs-variable language_">self</span>.scalar = scalar
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">divide_scalar</span>(<span class="hljs-params">a, scalar</span>):
+    <span class="hljs-keyword">return</span> DivScalar(scalar)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Transpose</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">tuple</span>] = <span class="hljs-literal">None</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">transpose</span>(<span class="hljs-params">a, axes=<span class="hljs-literal">None</span></span>):
+    <span class="hljs-keyword">return</span> Transpose(axes)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Reshape</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, shape</span>):
+        <span class="hljs-variable language_">self</span>.shape = shape
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">reshape</span>(<span class="hljs-params">a, shape</span>):
+    <span class="hljs-keyword">return</span> Reshape(shape)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">BroadcastTo</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, shape</span>):
+        <span class="hljs-variable language_">self</span>.shape = shape
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">broadcast_to</span>(<span class="hljs-params">a, shape</span>):
+    <span class="hljs-keyword">return</span> BroadcastTo(shape)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Summation</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">tuple</span>] = <span class="hljs-literal">None</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">summation</span>(<span class="hljs-params">a, axes=<span class="hljs-literal">None</span></span>):
+    <span class="hljs-keyword">return</span> Summation(axes)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MatMul</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a, b</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">matmul</span>(<span class="hljs-params">a, b</span>):
+    <span class="hljs-keyword">return</span> MatMul()(a, b)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Negate</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">negate</span>(<span class="hljs-params">a</span>):
+    <span class="hljs-keyword">return</span> Negate()(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Log</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">log</span>(<span class="hljs-params">a</span>):
+    <span class="hljs-keyword">return</span> Log()(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Exp</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">exp</span>(<span class="hljs-params">a</span>):
+    <span class="hljs-keyword">return</span> Exp()(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ReLU</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">relu</span>(<span class="hljs-params">a</span>):
+    <span class="hljs-keyword">return</span> ReLU()(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Tanh</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">tanh</span>(<span class="hljs-params">a</span>):
+    <span class="hljs-keyword">return</span> Tanh()(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Stack</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Concatenates a sequence of arrays along a new dimension.
+        Parameters:
+        axis - dimension to concatenate along
+        All arrays need to be of the same size.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-variable language_">self</span>.axis = axis
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, args: TensorTuple</span>) -&gt; Tensor:
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">stack</span>(<span class="hljs-params">args, axis</span>):
+    <span class="hljs-keyword">return</span> Stack(axis)(make_tuple(*args))
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Split</span>(<span class="hljs-title class_ inherited__">TensorTupleOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Splits a tensor along an axis into a tuple of tensors.
+        (The &quot;inverse&quot; of Stack)
+        Parameters:
+        axis - dimension to split
+        &quot;&quot;&quot;</span>
+        <span class="hljs-variable language_">self</span>.axis = axis
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, A</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">split</span>(<span class="hljs-params">a, axis</span>):
+    <span class="hljs-keyword">return</span> Split(axis)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Flip</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">tuple</span>] = <span class="hljs-literal">None</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">flip</span>(<span class="hljs-params">a, axes</span>):
+    <span class="hljs-keyword">return</span> Flip(axes)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Dilate</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>, dilation: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+        <span class="hljs-variable language_">self</span>.dilation = dilation
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">dilate</span>(<span class="hljs-params">a, axes, dilation</span>):
+    <span class="hljs-keyword">return</span> Dilate(axes, dilation)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">UnDilate</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>, dilation: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+        <span class="hljs-variable language_">self</span>.dilation = dilation
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">undilate</span>(<span class="hljs-params">a, axes, dilation</span>):
+    <span class="hljs-keyword">return</span> UnDilate(axes, dilation)(a)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Conv</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, stride: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">1</span>, padding: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">0</span></span>):
+        <span class="hljs-variable language_">self</span>.stride = stride
+        <span class="hljs-variable language_">self</span>.padding = padding
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, A, B</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">conv</span>(<span class="hljs-params">a, b, stride=<span class="hljs-number">1</span>, padding=<span class="hljs-number">1</span></span>):
+    <span class="hljs-keyword">return</span> Conv(stride, padding)(a, b)
+</code></pre>
+<h3 id="文件pythonneedleinitinitinitializerspy-与-pythonneedlennnnbasicpyhw4-关键片段">文件：<code>python/needle/init/init_initializers.py</code> 与 <code>python/needle/nn/nn_basic.py</code>（HW4 关键片段）</h3>
+<pre><code class="hljs language-python"><span class="hljs-comment"># python/needle/init/init_initializers.py</span>
+<span class="hljs-keyword">import</span> math
+<span class="hljs-keyword">from</span> .init_basic <span class="hljs-keyword">import</span> *
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Any</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">xavier_uniform</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, gain: <span class="hljs-built_in">float</span> = <span class="hljs-number">1.0</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">xavier_normal</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, gain: <span class="hljs-built_in">float</span> = <span class="hljs-number">1.0</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">kaiming_uniform</span>(<span class="hljs-params">fan_in, fan_out, shape=<span class="hljs-literal">None</span>, nonlinearity=<span class="hljs-string">&quot;relu&quot;</span>, **kwargs</span>):
+    <span class="hljs-keyword">assert</span> nonlinearity == <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-string">&quot;Only relu supported currently&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">kaiming_normal</span>(<span class="hljs-params">fan_in: <span class="hljs-built_in">int</span>, fan_out: <span class="hljs-built_in">int</span>, nonlinearity: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;relu&quot;</span>, **kwargs: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;Tensor&quot;</span>:
+    <span class="hljs-keyword">assert</span> nonlinearity == <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-string">&quot;Only relu supported currently&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># python/needle/nn/nn_basic.py 中新增的 BatchNorm2d（官方已提供，迁移时请保留）</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">BatchNorm2d</span>(<span class="hljs-title class_ inherited__">BatchNorm1d</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, *args, **kwargs</span>):
+        <span class="hljs-built_in">super</span>().__init__(*args, **kwargs)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>):
+        <span class="hljs-comment"># nchw -&gt; nhcw -&gt; nhwc</span>
+        s = x.shape
+        _x = x.transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>)).transpose((<span class="hljs-number">2</span>, <span class="hljs-number">3</span>)).reshape((s[<span class="hljs-number">0</span>] * s[<span class="hljs-number">2</span>] * s[<span class="hljs-number">3</span>], s[<span class="hljs-number">1</span>]))
+        y = <span class="hljs-built_in">super</span>().forward(_x).reshape((s[<span class="hljs-number">0</span>], s[<span class="hljs-number">2</span>], s[<span class="hljs-number">3</span>], s[<span class="hljs-number">1</span>]))
+        <span class="hljs-keyword">return</span> y.transpose((<span class="hljs-number">2</span>,<span class="hljs-number">3</span>)).transpose((<span class="hljs-number">1</span>,<span class="hljs-number">2</span>))
+</code></pre>
+<h3 id="文件pythonneedlennnnconvpy">文件：<code>python/needle/nn/nn_conv.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-string">&quot;&quot;&quot;The module.
+&quot;&quot;&quot;</span>
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>, <span class="hljs-type">Callable</span>, <span class="hljs-type">Any</span>
+<span class="hljs-keyword">from</span> needle.autograd <span class="hljs-keyword">import</span> Tensor
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> ops
+<span class="hljs-keyword">import</span> needle.init <span class="hljs-keyword">as</span> init
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> .nn_basic <span class="hljs-keyword">import</span> Parameter, Module
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Conv</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    Multi-channel 2D convolutional layer
+    IMPORTANT: Accepts inputs in NCHW format, outputs also in NCHW format
+    Only supports padding=same
+    No grouped convolution or dilation
+    Only supports square kernels
+    &quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, in_channels, out_channels, kernel_size, stride=<span class="hljs-number">1</span>, bias=<span class="hljs-literal">True</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(kernel_size, <span class="hljs-built_in">tuple</span>):
+            kernel_size = kernel_size[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(stride, <span class="hljs-built_in">tuple</span>):
+            stride = stride[<span class="hljs-number">0</span>]
+        <span class="hljs-variable language_">self</span>.in_channels = in_channels
+        <span class="hljs-variable language_">self</span>.out_channels = out_channels
+        <span class="hljs-variable language_">self</span>.kernel_size = kernel_size
+        <span class="hljs-variable language_">self</span>.stride = stride
+
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<h3 id="文件pythonneedlennnnsequencepy">文件：<code>python/needle/nn/nn_sequence.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-string">&quot;&quot;&quot;The module.
+&quot;&quot;&quot;</span>
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>
+<span class="hljs-keyword">from</span> needle.autograd <span class="hljs-keyword">import</span> Tensor
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> ops
+<span class="hljs-keyword">import</span> needle.init <span class="hljs-keyword">as</span> init
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> .nn_basic <span class="hljs-keyword">import</span> Parameter, Module
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Sigmoid</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-built_in">super</span>().__init__()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RNNCell</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, bias=<span class="hljs-literal">True</span>, nonlinearity=<span class="hljs-string">&#x27;tanh&#x27;</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Applies an RNN cell with tanh or ReLU nonlinearity.
+
+        Parameters:
+        input_size: The number of expected features in the input X
+        hidden_size: The number of features in the hidden state h
+        bias: If False, then the layer does not use bias weights
+        nonlinearity: The non-linearity to use. Can be either &#x27;tanh&#x27; or &#x27;relu&#x27;.
+
+        Variables:
+        W_ih: The learnable input-hidden weights of shape (input_size, hidden_size).
+        W_hh: The learnable hidden-hidden weights of shape (hidden_size, hidden_size).
+        bias_ih: The learnable input-hidden bias of shape (hidden_size,).
+        bias_hh: The learnable hidden-hidden bias of shape (hidden_size,).
+
+        Weights and biases are initialized from U(-sqrt(k), sqrt(k)) where k = 1/hidden_size
+        &quot;&quot;&quot;</span>
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Inputs:
+        X of shape (bs, input_size): Tensor containing input features
+        h of shape (bs, hidden_size): Tensor containing the initial hidden state
+            for each element in the batch. Defaults to zero if not provided.
+
+        Outputs:
+        h&#x27; of shape (bs, hidden_size): Tensor contianing the next hidden state
+            for each element in the batch.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RNN</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, num_layers=<span class="hljs-number">1</span>, bias=<span class="hljs-literal">True</span>, nonlinearity=<span class="hljs-string">&#x27;tanh&#x27;</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Applies a multi-layer RNN with tanh or ReLU non-linearity to an input sequence.
+
+        Parameters:
+        input_size - The number of expected features in the input x
+        hidden_size - The number of features in the hidden state h
+        num_layers - Number of recurrent layers.
+        nonlinearity - The non-linearity to use. Can be either &#x27;tanh&#x27; or &#x27;relu&#x27;.
+        bias - If False, then the layer does not use bias weights.
+
+        Variables:
+        rnn_cells[k].W_ih: The learnable input-hidden weights of the k-th layer,
+            of shape (input_size, hidden_size) for k=0. Otherwise the shape is
+            (hidden_size, hidden_size).
+        rnn_cells[k].W_hh: The learnable hidden-hidden weights of the k-th layer,
+            of shape (hidden_size, hidden_size).
+        rnn_cells[k].bias_ih: The learnable input-hidden bias of the k-th layer,
+            of shape (hidden_size,).
+        rnn_cells[k].bias_hh: The learnable hidden-hidden bias of the k-th layer,
+            of shape (hidden_size,).
+        &quot;&quot;&quot;</span>
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h0=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Inputs:
+        X of shape (seq_len, bs, input_size) containing the features of the input sequence.
+        h_0 of shape (num_layers, bs, hidden_size) containing the initial
+            hidden state for each element in the batch. Defaults to zeros if not provided.
+
+        Outputs
+        output of shape (seq_len, bs, hidden_size) containing the output features
+            (h_t) from the last layer of the RNN, for each t.
+        h_n of shape (num_layers, bs, hidden_size) containing the final hidden state for each element in the batch.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LSTMCell</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, bias=<span class="hljs-literal">True</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        A long short-term memory (LSTM) cell.
+
+        Parameters:
+        input_size - The number of expected features in the input X
+        hidden_size - The number of features in the hidden state h
+        bias - If False, then the layer does not use bias weights
+
+        Variables:
+        W_ih - The learnable input-hidden weights, of shape (input_size, 4*hidden_size).
+        W_hh - The learnable hidden-hidden weights, of shape (hidden_size, 4*hidden_size).
+        bias_ih - The learnable input-hidden bias, of shape (4*hidden_size,).
+        bias_hh - The learnable hidden-hidden bias, of shape (4*hidden_size,).
+
+        Weights and biases are initialized from U(-sqrt(k), sqrt(k)) where k = 1/hidden_size
+        &quot;&quot;&quot;</span>
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Inputs: X, h
+        X of shape (batch, input_size): Tensor containing input features
+        h, tuple of (h0, c0), with
+            h0 of shape (bs, hidden_size): Tensor containing the initial hidden state
+                for each element in the batch. Defaults to zero if not provided.
+            c0 of shape (bs, hidden_size): Tensor containing the initial cell state
+                for each element in the batch. Defaults to zero if not provided.
+
+        Outputs: (h&#x27;, c&#x27;)
+        h&#x27; of shape (bs, hidden_size): Tensor containing the next hidden state for each
+            element in the batch.
+        c&#x27; of shape (bs, hidden_size): Tensor containing the next cell state for each
+            element in the batch.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LSTM</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, num_layers=<span class="hljs-number">1</span>, bias=<span class="hljs-literal">True</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-string">&quot;&quot;&quot;
+        Applies a multi-layer long short-term memory (LSTM) RNN to an input sequence.
+
+        Parameters:
+        input_size - The number of expected features in the input x
+        hidden_size - The number of features in the hidden state h
+        num_layers - Number of recurrent layers.
+        bias - If False, then the layer does not use bias weights.
+
+        Variables:
+        lstm_cells[k].W_ih: The learnable input-hidden weights of the k-th layer,
+            of shape (input_size, 4*hidden_size) for k=0. Otherwise the shape is
+            (hidden_size, 4*hidden_size).
+        lstm_cells[k].W_hh: The learnable hidden-hidden weights of the k-th layer,
+            of shape (hidden_size, 4*hidden_size).
+        lstm_cells[k].bias_ih: The learnable input-hidden bias of the k-th layer,
+            of shape (4*hidden_size,).
+        lstm_cells[k].bias_hh: The learnable hidden-hidden bias of the k-th layer,
+            of shape (4*hidden_size,).
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Inputs: X, h
+        X of shape (seq_len, bs, input_size) containing the features of the input sequence.
+        h, tuple of (h0, c0) with
+            h_0 of shape (num_layers, bs, hidden_size) containing the initial
+                hidden state for each element in the batch. Defaults to zeros if not provided.
+            c0 of shape (num_layers, bs, hidden_size) containing the initial
+                hidden cell state for each element in the batch. Defaults to zeros if not provided.
+
+        Outputs: (output, (h_n, c_n))
+        output of shape (seq_len, bs, hidden_size) containing the output features
+            (h_t) from the last layer of the LSTM, for each t.
+        tuple of (h_n, c_n) with
+            h_n of shape (num_layers, bs, hidden_size) containing the final hidden state for each element in the batch.
+            h_n of shape (num_layers, bs, hidden_size) containing the final hidden cell state for each element in the batch.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Embedding</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, num_embeddings, embedding_dim, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-string">&quot;&quot;&quot;
+        Maps one-hot word vectors from a dictionary of fixed size to embeddings.
+
+        Parameters:
+        num_embeddings (int) - Size of the dictionary
+        embedding_dim (int) - The size of each embedding vector
+
+        Variables:
+        weight - The learnable weights of shape (num_embeddings, embedding_dim)
+            initialized from N(0, 1).
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Maps word indices to one-hot vectors, and projects to embedding vectors
+
+        Input:
+        x of shape (seq_len, bs)
+
+        Output:
+        output of shape (seq_len, bs, embedding_dim)
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<h3 id="文件pythonneedledatadatasetscifar10datasetpy-与-ptbdatasetpy">文件：<code>python/needle/data/datasets/cifar10_dataset.py</code> 与 <code>ptb_dataset.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-comment"># python/needle/data/datasets/cifar10_dataset.py</span>
+<span class="hljs-keyword">import</span> os
+<span class="hljs-keyword">import</span> pickle
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> Iterator, <span class="hljs-type">Optional</span>, <span class="hljs-type">List</span>, Sized, <span class="hljs-type">Union</span>, Iterable, <span class="hljs-type">Any</span>
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> ..data_basic <span class="hljs-keyword">import</span> Dataset
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">CIFAR10Dataset</span>(<span class="hljs-title class_ inherited__">Dataset</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        base_folder: <span class="hljs-built_in">str</span>,
+        train: <span class="hljs-built_in">bool</span>,
+        p: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">0.5</span>,
+        transforms: <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>] = <span class="hljs-literal">None</span>
+    </span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Parameters:
+        base_folder - cifar-10-batches-py folder filepath
+        train - bool, if True load training dataset, else load test dataset
+        Divide pixel values by 255. so that images are in 0-1 range.
+        Attributes:
+        X - numpy array of images
+        y - numpy array of labels
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getitem__</span>(<span class="hljs-params">self, index</span>) -&gt; <span class="hljs-built_in">object</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Returns the image, label at given index
+        Image should be of shape (3, 32, 32)
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__len__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Returns the total number of examples in the dataset
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># python/needle/data/datasets/ptb_dataset.py</span>
+<span class="hljs-keyword">import</span> os
+
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> backend_ndarray <span class="hljs-keyword">as</span> nd
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> Tensor
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Dictionary</span>(<span class="hljs-title class_ inherited__">object</span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    Creates a dictionary from a list of words, mapping each word to a
+    unique integer.
+    Attributes:
+    word2idx: dictionary mapping from a word to its unique ID
+    idx2word: list of words in the dictionary, in the order they were added
+        to the dictionary (i.e. each word only appears once in this list)
+    &quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-variable language_">self</span>.word2idx = {}
+        <span class="hljs-variable language_">self</span>.idx2word = []
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">add_word</span>(<span class="hljs-params">self, word</span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Input: word of type str
+        If the word is not in the dictionary, adds the word to the dictionary
+        and appends to the list of words.
+        Returns the word&#x27;s unique ID.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__len__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Returns the number of unique words in the dictionary.
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Corpus</span>(<span class="hljs-title class_ inherited__">object</span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    Creates corpus from train, and test txt files.
+    &quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, base_dir, max_lines=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-variable language_">self</span>.dictionary = Dictionary()
+        <span class="hljs-variable language_">self</span>.train = <span class="hljs-variable language_">self</span>.tokenize(os.path.join(base_dir, <span class="hljs-string">&#x27;train.txt&#x27;</span>), max_lines)
+        <span class="hljs-variable language_">self</span>.test = <span class="hljs-variable language_">self</span>.tokenize(os.path.join(base_dir, <span class="hljs-string">&#x27;test.txt&#x27;</span>), max_lines)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">tokenize</span>(<span class="hljs-params">self, path, max_lines=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Input:
+        path - path to text file
+        max_lines - maximum number of lines to read in
+        Tokenizes a text file, first adding each word in the file to the dictionary,
+        and then tokenizing the text file to a list of IDs. When adding words to the
+        dictionary (and tokenizing the file content) &#x27;&lt;eos&gt;&#x27; should be appended to
+        the end of each line in order to properly account for the end of the sentence.
+        Output:
+        ids: List of ids
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">batchify</span>(<span class="hljs-params">data, batch_size, device, dtype</span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    Starting from sequential data, batchify arranges the dataset into columns.
+    If the data cannot be evenly divided by the batch size, trim off the remainder.
+    Returns the data as a numpy array of shape (nbatch, batch_size).
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">get_batch</span>(<span class="hljs-params">batches, i, bptt, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-literal">None</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    get_batch subdivides the source data into chunks of length bptt along dim 0.
+    Inputs:
+    batches - numpy array returned from batchify function
+    i - index
+    bptt - Sequence length
+    Returns:
+    data - Tensor of shape (bptt, bs) with cached data as NDArray
+    target - Tensor of shape (bptt*bs,) with cached data as NDArray
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<h3 id="文件appsmodelspy-与-appssimplemlpy模型与训练脚本接口">文件：<code>apps/models.py</code> 与 <code>apps/simple_ml.py</code>（模型与训练脚本接口）</h3>
+<pre><code class="hljs language-python"><span class="hljs-comment"># apps/models.py</span>
+<span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&#x27;./python&#x27;</span>)
+<span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+<span class="hljs-keyword">import</span> needle.nn <span class="hljs-keyword">as</span> nn
+<span class="hljs-keyword">import</span> math
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+np.random.seed(<span class="hljs-number">0</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ResNet9</span>(ndl.nn.Module):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION ###</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError() <span class="hljs-comment">###</span>
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x</span>):
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LanguageModel</span>(nn.Module):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, embedding_size, output_size, hidden_size, num_layers=<span class="hljs-number">1</span>,
+                 seq_model=<span class="hljs-string">&#x27;rnn&#x27;</span>, seq_len=<span class="hljs-number">40</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Consists of an embedding layer, a sequence model (either RNN or LSTM), and a
+        linear layer.
+        Parameters:
+        output_size: Size of dictionary
+        embedding_size: Size of embeddings
+        hidden_size: The number of features in the hidden state of LSTM or RNN
+        seq_model: &#x27;rnn&#x27; or &#x27;lstm&#x27;, whether to use RNN or LSTM
+        num_layers: Number of layers in RNN or LSTM
+        &quot;&quot;&quot;</span>
+        <span class="hljs-built_in">super</span>(LanguageModel, <span class="hljs-variable language_">self</span>).__init__()
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x, h=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;
+        Given sequence (and the previous hidden state if given), returns probabilities of next word
+        (along with the last hidden state from the sequence model).
+        Inputs:
+        x of shape (seq_len, bs)
+        h of shape (num_layers, bs, hidden_size) if using RNN,
+            else h is tuple of (h0, c0), each of shape (num_layers, bs, hidden_size)
+        Returns (out, h)
+        out of shape (seq_len*bs, output_size)
+        h of shape (num_layers, bs, hidden_size) if using RNN,
+            else h is tuple of (h0, c0), each of shape (num_layers, bs, hidden_size)
+        &quot;&quot;&quot;</span>
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># apps/simple_ml.py（HW4 CIFAR-10 与 PTB 训练/评估接口）</span>
+<span class="hljs-comment">### CIFAR-10 training ###</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">epoch_general_cifar10</span>(<span class="hljs-params">dataloader, model, loss_fn=nn.SoftmaxLoss(<span class="hljs-params"></span>), opt=<span class="hljs-literal">None</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    Iterates over the dataloader. If optimizer is not None, sets the
+    model to train mode, and for each batch updates the model parameters.
+    If optimizer is None, sets the model to eval mode, and simply computes
+    the loss/accuracy.
+    Returns: (avg_acc, avg_loss)
+    &quot;&quot;&quot;</span>
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_cifar10</span>(<span class="hljs-params">model, dataloader, n_epochs=<span class="hljs-number">1</span>, optimizer=ndl.optim.Adam,
+          lr=<span class="hljs-number">0.001</span>, weight_decay=<span class="hljs-number">0.001</span>, loss_fn=nn.SoftmaxLoss</span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">evaluate_cifar10</span>(<span class="hljs-params">model, dataloader, loss_fn=nn.SoftmaxLoss</span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-comment">### PTB training ###</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">epoch_general_ptb</span>(<span class="hljs-params">data, model, seq_len=<span class="hljs-number">40</span>, loss_fn=nn.SoftmaxLoss(<span class="hljs-params"></span>), opt=<span class="hljs-literal">None</span>,
+        clip=<span class="hljs-literal">None</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot;
+    Iterates over the data of shape (nbatch, batch_size) given from batchify.
+    Returns: (avg_acc, avg_loss)
+    &quot;&quot;&quot;</span>
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_ptb</span>(<span class="hljs-params">model, data, seq_len=<span class="hljs-number">40</span>, n_epochs=<span class="hljs-number">1</span>, optimizer=ndl.optim.SGD,
+          lr=<span class="hljs-number">4.0</span>, weight_decay=<span class="hljs-number">0.0</span>, loss_fn=nn.SoftmaxLoss, clip=<span class="hljs-literal">None</span>,
+          device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">evaluate_ptb</span>(<span class="hljs-params">model, data, seq_len=<span class="hljs-number">40</span>, loss_fn=nn.SoftmaxLoss,
+        device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+    <span class="hljs-keyword">raise</span> NotImplementedError()
+    <span class="hljs-comment">### END YOUR SOLUTION</span>
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../hw3/"><span class="pager-dir">← 上一节 (HW 3)</span><span class="pager-title">HW3 C++ &amp; CUDA NDArray</span></a>
+        <div></div>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#环境配置与数据准备hw4ipynb">环境配置与数据准备（hw4.ipynb）</a></li><li class="toc-h2"><a href="#part-1nd-后端迁移与新算子10-分">Part 1：ND 后端迁移与新算子（10 分）</a></li><li class="toc-h2"><a href="#part-2cifar-10-数据集10-分">Part 2：CIFAR-10 数据集（10 分）</a></li><li class="toc-h2"><a href="#part-3卷积神经网络40-分">Part 3：卷积神经网络（40 分）</a></li><li class="toc-h3"><a href="#31-数组填充ndarraypad">3.1 数组填充（NDArray.pad）</a></li><li class="toc-h3"><a href="#32-数组翻转ndarrayflip与-flip-算子">3.2 数组翻转（NDArray.flip）与 Flip 算子</a></li><li class="toc-h3"><a href="#33-膨胀与反膨胀dilate-amp-undilate">3.3 膨胀与反膨胀（Dilate &amp;amp; UnDilate）</a></li><li class="toc-h3"><a href="#34-二维多通道卷积前向传播convcompute">3.4 二维多通道卷积前向传播（Conv.compute）</a></li><li class="toc-h3"><a href="#35-二维多通道卷积反向传播convgradient">3.5 二维多通道卷积反向传播（Conv.gradient）</a></li><li class="toc-h3"><a href="#36-初始化修正与-nnconv-模块">3.6 初始化修正与 nn.Conv 模块</a></li><li class="toc-h3"><a href="#37-构建与训练-resnet910-分">3.7 构建与训练 ResNet9（10 分）</a></li><li class="toc-h2"><a href="#part-4循环神经网络rnn10-分">Part 4：循环神经网络（RNN，10 分）</a></li><li class="toc-h3"><a href="#41-rnncell">4.1 RNNCell</a></li><li class="toc-h3"><a href="#42-多层-rnn">4.2 多层 RNN</a></li><li class="toc-h2"><a href="#part-5长短期记忆网络lstm10-分">Part 5：长短期记忆网络（LSTM，10 分）</a></li><li class="toc-h3"><a href="#51-sigmoid">5.1 Sigmoid</a></li><li class="toc-h3"><a href="#52-lstmcell">5.2 LSTMCell</a></li><li class="toc-h3"><a href="#53-多层-lstm">5.3 多层 LSTM</a></li><li class="toc-h2"><a href="#part-6penn-treebankptb数据集10-分">Part 6：Penn Treebank（PTB）数据集（10 分）</a></li><li class="toc-h2"><a href="#part-7训练词级语言模型10-分">Part 7：训练词级语言模型（10 分）</a></li><li class="toc-h2"><a href="#官方核心-starter-code-清单">官方核心 Starter Code 清单</a></li><li class="toc-h3"><a href="#文件pythonneedlebackendndarrayndarraypyhw4-核心新增与关键视图接口">文件：python/needle/backend_ndarray/ndarray.py（HW4 核心新增与关键视图接口）</a></li><li class="toc-h3"><a href="#文件pythonneedleopsopsmathematicpy完整官方-starter-code">文件：python/needle/ops/ops_mathematic.py（完整官方 Starter Code）</a></li><li class="toc-h3"><a href="#文件pythonneedleinitinitinitializerspy-与-pythonneedlennnnbasicpyhw4-关键片段">文件：python/needle/init/init_initializers.py 与 python/needle/nn/nn_basic.py（HW4 关键片段）</a></li><li class="toc-h3"><a href="#文件pythonneedlennnnconvpy">文件：python/needle/nn/nn_conv.py</a></li><li class="toc-h3"><a href="#文件pythonneedlennnnsequencepy">文件：python/needle/nn/nn_sequence.py</a></li><li class="toc-h3"><a href="#文件pythonneedledatadatasetscifar10datasetpy-与-ptbdatasetpy">文件：python/needle/data/datasets/cifar10_dataset.py 与 ptb_dataset.py</a></li><li class="toc-h3"><a href="#文件appsmodelspy-与-appssimplemlpy模型与训练脚本接口">文件：apps/models.py 与 apps/simple_ml.py（模型与训练脚本接口）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

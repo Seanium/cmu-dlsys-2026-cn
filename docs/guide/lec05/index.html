@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 05：自动微分现场实现（Needle Autograd Notebook） · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="Value / Op / Tensor 类设计、Lazy Evaluation 与 compute_gradient_of_variables" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec05/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link active" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 05 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 05：自动微分现场实现（Needle Autograd Notebook）</h1>
+        <p class="chapter-subtitle">Value / Op / Tensor 类设计、Lazy Evaluation 与 compute_gradient_of_variables</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec05/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>上一讲从数学层面推导了反向模式自动微分（Reverse-Mode AD）的伴随图（Adjoint Graph）与向量-雅可比积（VJP）算法；本讲则完成从“纸面算法”到“系统代码”的关键一跃——系统拆解课程自研深度学习框架 <strong>Needle</strong>（<strong>ne</strong>cessary <strong>e</strong>lements of <strong>d</strong>eep <strong>le</strong>arning）的完整软件架构。透彻理解本讲的 <code>Value</code>/<code>Op</code>/<code>Tensor</code> 对象模型、惰性求值机制、拓扑排序反向引擎与图截断内存管理，不仅是高质量完成 HW1 的直接前提，更是看懂 PyTorch <code>autograd</code> 引擎底层设计与排查显存泄漏（OOM）的工程基石。</p>
+<h2 id="一系统定位与学习地图">一、系统定位与学习地图</h2>
+<p>在 CMU 10-414/714 的全栈课程蓝图中，第 5 讲处于<strong>前端表达与底层算子后端之间的枢纽层</strong>：</p>
+<pre><code class="hljs language-text">[高层模型层 (HW2)]   nn.Module / SoftmaxLoss / SGD / Adam (依赖 Tensor.data 原地更新)
+        |
+        v
+[自动微分层 (Lec05 &amp; HW1)]  needle/autograd.py  &lt;--- 本讲核心焦点
+  ├── Value / Tensor / TensorTuple : 动态计算图节点 + 惰性/即时缓存 (cached_data)
+  ├── Op / TensorOp                : 算子契约 (compute 前向数值 + gradient 反向建图)
+  └── Reverse-Mode AD Engine       : find_topo_sort + compute_gradient_of_variables
+        |
+        v
+[算子注册层 (HW1/HW2)]  needle/ops/ops_mathematic.py (EWiseMul, AddScalar, Exp, MatMul...)
+        |
+        v
+[数组后端层 (HW3/HW4)]  array_api: 初期为 numpy.ndarray -&gt; 后期无缝替换为自研 C++/CUDA NDArray
+</code></pre>
+<div class="callout"><p><strong>核心架构洞察：两层抽象彻底解耦“求导逻辑”与“硬件执行”</strong><br/>
+Needle 之所以能用不足 400 行核心代码就撑起现代深度学习框架的全部骨架，秘诀在于把<strong>计算图追踪与微分规则</strong>（<code>autograd.py</code> + <code>ops/</code>）和<strong>底层硬件张量存储与算术计算</strong>（<code>array_api</code> / <code>NDArray</code>）严格隔离。只要底层后端提供统一的 <code>array_api</code> 接口（初期是 NumPy，后期是自定义 CPU/GPU <code>NDArray</code>），整个自动微分引擎无需改动一行代码即可迁移至 GPU。</p>
+</div>
+<h2 id="二needle-核心对象模型valueop-与-tensor">二、Needle 核心对象模型：<code>Value</code>、<code>Op</code> 与 <code>Tensor</code></h2>
+<h3 id="1-类层次结构与字段剖析">1. 类层次结构与字段剖析</h3>
+<p>在 <code>needle/python/needle/autograd.py</code> 中，计算图由两大类层次构成：<strong>值节点（<code>Value</code> 家族）</strong>与<strong>算子（<code>Op</code> 家族）</strong>。</p>
+<pre><code class="hljs language-text">           Value (计算图节点基类)                       Op (计算算子基类)
+         /                      \                     /                  \
+      Tensor                 TensorTuple          TensorOp           TensorTupleOp
+  (单张量节点 + 运算符重载)  (多输出张量元组)    (__call__ -&gt; Tensor) (__call__ -&gt; TensorTuple)
+</code></pre>
+<p>每一个 <code>Value</code> / <code>Tensor</code> 对象在内存中维护以下关键字段（以及两个模块级全局状态变量）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">字段 / 全局状态</th>
+<th style="text-align:left">类型</th>
+<th style="text-align:left">作用与工程语义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>self.op</code></td>
+<td style="text-align:left"><code>Optional[Op]</code></td>
+<td style="text-align:left">生成当前节点的算子实例（如 <code>AddScalar(1)</code>）；若为 <code>None</code>，说明该节点是<strong>叶节点（Leaf Node）</strong>，<code>is_leaf()</code> 返回 <code>True</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>self.inputs</code></td>
+<td style="text-align:left"><code>List[Value]</code></td>
+<td style="text-align:left">指向前驱输入节点的引用列表（构成 DAG 的<strong>反向有向边</strong>，用于反向遍历与依赖追踪）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>self.cached_data</code></td>
+<td style="text-align:left"><code>Optional[NDArray]</code></td>
+<td style="text-align:left">存放已经物化（realize）的底层数组（初期为 <code>np.ndarray</code>）；在 <code>LAZY_MODE=True</code> 且尚未读取时为 <code>None</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>self.requires_grad</code></td>
+<td style="text-align:left"><code>bool</code></td>
+<td style="text-align:left">是否需要对该节点追踪梯度；非叶节点默认继承 <code>any(x.requires_grad for x in inputs)</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>self.grad</code></td>
+<td style="text-align:left"><code>Tensor</code></td>
+<td style="text-align:left">反向传播结束后挂载的伴随梯度节点 $\bar{v} = \frac{\partial L}{\partial v}$（注意：<code>grad</code> 本身也是 <code>Tensor</code>！）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>LAZY_MODE</code>（全局）</td>
+<td style="text-align:left"><code>bool</code></td>
+<td style="text-align:left">控制建图时立即计算（<code>False</code>，默认 Eager）还是延迟到读取时计算（<code>True</code>，Lazy）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>TENSOR_COUNTER</code>（全局）</td>
+<td style="text-align:left"><code>int</code></td>
+<td style="text-align:left">在 <code>_init</code> 时 <code>+1</code>、在 <code>__del__</code> 时 <code>-1</code>，用于测试与审计是否存在计算图泄漏导致的张量未释放</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="2-前向运算的完整调用栈">2. 前向运算的完整调用栈</h3>
+<p>当用户在 Python 中写下 <code>x3 = x1 * 2</code> 时，Needle 并非直接做数组乘法，而是走完一条严谨的 5 级调用链：</p>
+<pre><code class="hljs language-text">1. 用户表达式:        x3 = x1 * 2
+                         |  (Python 触发运算符重载 Tensor.__mul__)
+                         v
+2. 算子实例化与调用:   needle.ops.MulScalar(2)(x1)
+                         |  (MulScalar 继承自 TensorOp，触发 TensorOp.__call__)
+                         v
+3. 构造计算图节点:     Tensor.make_from_op(op=MulScalar(2), inputs=(x1,))
+                         |  (分配 Tensor 实例，绑定 op/inputs，推导 requires_grad)
+                         v
+4. 触发数值物化:       tensor.realize_cached_data()   [仅当 LAZY_MODE=False 时立即执行]
+                         |  (递归确保所有 inputs 已物化，提取其底层 cached_data)
+                         v
+5. 底层后端算术:       op.compute(*[x.realize_cached_data() for x in inputs])
+                         |  (调用 array_api，如 numpy.multiply(a, self.scalar))
+                         v
+                      返回底层 NDArray 写入 x3.cached_data
+</code></pre>
+<p>注意算子内部的超参数保存方式：像 <code>y = x + 1</code>（<code>AddScalar(1)</code>）或 <code>v3 = v2 + 1</code> 这类含非张量常量参数的算子，其输入节点 <code>v3.inputs</code> 中<strong>只包含张量 <code>[v2]</code></strong>，而常量 <code>1</code> 保存在算子对象自身属性 <code>v3.op.scalar</code>（即 <code>v3.op.__dict__ == {'scalar': 1}</code>）中。这样做保证 <code>inputs</code> 永远是纯净的 <code>Value</code> 节点列表，避免拓扑排序和梯度传播处理非张量常量。</p>
+<h3 id="3-核心设计铁律opcompute-与-opgradient-的类型分离">3. 核心设计铁律：<code>Op.compute</code> 与 <code>Op.gradient</code> 的类型分离</h3>
+<p>这是理解 Needle（乃至 PyTorch/JAX）最容易被初学者忽略的架构分水岭：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">维度</th>
+<th style="text-align:left"><code>Op.compute(self, *args)</code></th>
+<th style="text-align:left"><code>Op.gradient(self, out_grad, node)</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>输入类型</strong></td>
+<td style="text-align:left">底层裸数组 <code>NDArray</code>（如 <code>np.ndarray</code>）</td>
+<td style="text-align:left">计算图节点 <code>Value</code> / <code>Tensor</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>输出类型</strong></td>
+<td style="text-align:left">底层裸数组 <code>NDArray</code></td>
+<td style="text-align:left">偏伴随梯度节点 <code>Tensor</code> 或 <code>Tuple[Tensor]</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>内部调用 API</strong></td>
+<td style="text-align:left">仅调用 <code>array_api</code>（如 <code>array_api.exp(a)</code>）</td>
+<td style="text-align:left"><strong>必须调用 Needle 的 <code>Tensor</code> 运算符 / <code>ops</code> 函数</strong>（如 <code>out_grad * b</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>是否建图</strong></td>
+<td style="text-align:left"><strong>否</strong>（纯底层数值核函数）</td>
+<td style="text-align:left"><strong>是</strong>（将反向传播本身构建为前向图的扩展计算图！）</td>
+</tr>
+</tbody>
+</table></div>
+<p>以逐元素乘法 <code>EWiseMul</code>（$v_4 = v_2 \cdot v_3$）为例：</p>
+<ul>
+<li><code>compute(self, a, b)</code> 执行 <code>return array_api.multiply(a, b)</code>（输入输出都是 <code>np.ndarray</code>）。</li>
+<li><code>gradient(self, out_grad, node)</code> 取出 <code>lhs, rhs = node.inputs</code>，返回 <code>(out_grad * rhs, out_grad * lhs)</code>——这里的 <code>*</code> 调用的是 <code>Tensor.__mul__</code>！</li>
+</ul>
+<p>正因如此，当课堂 Notebook 中执行：</p>
+<pre><code class="hljs language-python">v2adj, v3adj = v4.op.gradient_as_tuple(ndl.Tensor([<span class="hljs-number">1</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>), v4)
+v2adj.inputs  <span class="hljs-comment"># 输出: (Tensor([1.]), v3)</span>
+</code></pre>
+<p>你会发现 <strong><code>v2adj</code> 本身也带有 <code>op = EWiseMul()</code> 和 <code>inputs = [out_grad, v3]</code></strong>！这种“<strong>用同一套 <code>Tensor</code> 图表达反向传播</strong>”的统一设计，直接带来了<strong>免费的高阶微分能力</strong>（对 <code>v2adj</code> 或 <code>v1.grad</code> 再调用 <code>.backward()</code> 即可求二阶导数/Hessian-Vector Product），同时让反向计算也能直接复用 Lazy Mode 下的图优化通道。</p>
+<h2 id="三即时求值eagervs-惰性求值lazy-evaluation">三、即时求值（Eager）vs. 惰性求值（Lazy Evaluation）</h2>
+<p>Needle 在 <code>Tensor.make_from_op</code> 与 <code>Value.realize_cached_data</code> 中用不到 20 行代码同时支持了 Eager 与 Lazy 两种执行范式：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># needle/autograd.py 核心机制提炼</span>
+<span class="hljs-meta">@staticmethod</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">make_from_op</span>(<span class="hljs-params">op: Op, inputs: <span class="hljs-type">List</span>[<span class="hljs-string">&quot;Value&quot;</span>]</span>):
+    tensor = Tensor.__new__(Tensor)
+    tensor._init(op, inputs)
+    <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> LAZY_MODE:
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> tensor.requires_grad:
+            <span class="hljs-keyword">return</span> tensor.detach()     <span class="hljs-comment"># 推理剪枝：无需梯度时直接断开计算图！</span>
+        tensor.realize_cached_data()   <span class="hljs-comment"># Eager 模式：立即计算 cached_data</span>
+    <span class="hljs-keyword">return</span> tensor
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">realize_cached_data</span>(<span class="hljs-params">self</span>):
+    <span class="hljs-comment"># 记忆化（Memoization）：防止菱形计算图中同一共享节点被重复计算！</span>
+    <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.cached_data <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.cached_data
+    <span class="hljs-variable language_">self</span>.cached_data = <span class="hljs-variable language_">self</span>.op.compute(
+        *[x.realize_cached_data() <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.inputs]
+    )
+    <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.cached_data
+</code></pre>
+<h3 id="1-惰性求值的递归触发与记忆化memoization">1. 惰性求值的递归触发与记忆化（Memoization）</h3>
+<p>当设置 <code>ndl.autograd.LAZY_MODE = True</code> 并执行：</p>
+<pre><code class="hljs language-python">v1 = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)  <span class="hljs-comment"># 叶节点：cached_data = array([0.])</span>
+v2 = ndl.exp(v1)                       <span class="hljs-comment"># cached_data = None</span>
+v3 = v2 + <span class="hljs-number">1</span>                            <span class="hljs-comment"># cached_data = None</span>
+v4 = v2 * v3                           <span class="hljs-comment"># cached_data = None</span>
+</code></pre>
+<p>此时<strong>没有任何浮点运算被执行</strong>，内存中仅存在 4 个极轻量的图节点。直到用户调用触发物化的“边界方法”（<code>.numpy()</code>、<code>.data</code>、<code>.detach()</code>、<code>.shape</code>、<code>.dtype</code>、<code>__repr__</code> 等）时：</p>
+<pre><code class="hljs language-text">v4.numpy()
+  └─&gt; v4.realize_cached_data()          [cached_data is None -&gt; 递归求 inputs]
+        ├─&gt; v2.realize_cached_data()    [cached_data is None -&gt; 调 exp(v1) -&gt; 写入 v2.cached_data = [1.]]
+        └─&gt; v3.realize_cached_data()    [cached_data is None -&gt; 递归求 v2]
+              └─&gt; v2.realize_cached_data()  [命中缓存！直接返回 [1.]，绝不重复算 exp(v1)]
+            -&gt; 调 add_scalar([1.], 1) -&gt; 写入 v3.cached_data = [2.]
+      -&gt; 调 multiply([1.], [2.]) -&gt; 写入 v4.cached_data = [2.]
+</code></pre>
+<p>如果没有 <code>if self.cached_data is not None: return self.cached_data</code> 这一行记忆化守卫，在深度残差网络（ResNet）或 Transformer 的多分支共享结构中，递归求值复杂度会从 $O(|V|)$ 瞬间退化为指数级 $O(2^{|V|})$！</p>
+<h3 id="2-eager-vs-lazy-工程权衡">2. Eager vs. Lazy 工程权衡</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">即时求值 Eager Mode（<code>LAZY_MODE=False</code>）</th>
+<th style="text-align:left">惰性求值 Lazy Mode（<code>LAZY_MODE=True</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>执行时机</strong></td>
+<td style="text-align:left">建图节点的同时立刻调用 <code>op.compute</code></td>
+<td style="text-align:left">仅记录 DAG 拓扑；直到外部观测（<code>.numpy()</code> 等）才按需触发</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>调试体验</strong></td>
+<td style="text-align:left">极佳：可在任意行打断点、打印 <code>shape</code>/数值，报错栈直指源码行</td>
+<td style="text-align:left">较难：错误延迟到最终物化时才暴露，堆栈远离构图位置</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>图级优化潜力</strong></td>
+<td style="text-align:left">受限：框架一次只能看见单个算子，无法跨算子优化</td>
+<td style="text-align:left">极高：可先获取整张 DAG，实施<strong>算子融合（Fusion）</strong>、<strong>死代码消除（DCE）</strong>、<strong>静态内存复用规划</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>工业界对应</strong></td>
+<td style="text-align:left">PyTorch 默认 Eager 模式、TensorFlow 2 Eager</td>
+<td style="text-align:left">XLA / JAX <code>jax.jit</code> / TVM Relay / PyTorch 2 <code>torch.compile</code></td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>细节点睛</strong>：仔细看 <code>make_from_op</code> 中的 <code>if not tensor.requires_grad: return tensor.detach()</code>。在 Eager 模式下，如果所有输入都不需要梯度（如模型推理阶段 <code>requires_grad=False</code>），<code>make_from_op</code> 会立刻触发计算并返回脱离图的叶节点——这相当于自动释放了整个推理过程的图边引用，防止推理阶段内存膨胀。</p>
+</blockquote>
+<h2 id="四反向模式自动微分核心引擎findtoposort-与-computegradientofvariables">四、反向模式自动微分核心引擎：<code>find_topo_sort</code> 与 <code>compute_gradient_of_variables</code></h2>
+<p>调用 <code>output_tensor.backward(out_grad=None)</code> 时，若未传入 <code>out_grad</code>，Needle 会默认构造与 <code>output_tensor</code> 同形状、同类型、同设备的全 1 张量（等价于对标量 $\sum \text{output\_tensor}$ 求导），随后将其交给 <code>compute_gradient_of_variables(self, out_grad)</code>。</p>
+<h3 id="1-为什么后序-dfs-沿反向边遍历正好给出前向拓扑序">1. 为什么后序 DFS 沿反向边遍历正好给出前向拓扑序？</h3>
+<p>Needle 的图节点只存了指向前驱的边 <code>node.inputs</code>（即<strong>反向邻接表</strong>），没有存指向后继的边 <code>outputs</code>。<code>find_topo_sort(node_list)</code> 利用<strong>后序深度优先搜索（Post-order DFS）</strong>巧妙解决这一问题：</p>
+<ul>
+<li><strong>图论不变量证明</strong>：设存在前向依赖边 $u \to v$（即 $u \in v.\text{inputs}$）。考虑算法何时将 $u$ 和 $v$ 加入结果列表 <code>topo_order</code>：
+<ol>
+<li>若先从外层访问到 $v$：<code>topo_sort_dfs(v)</code> 在将 $v$ 追加到 <code>topo_order</code> 之前，必须先递归访问并完成所有 $x \in v.\text{inputs}$（包括 $u$）。因此 $u$ 必然先于 $v$ 被追加。</li>
+<li>若先从外层访问到 $u$：因为图是有向无环图（DAG），从 $u$ 沿反向边（<code>inputs</code>）不可能到达 $v$；故 <code>topo_sort_dfs(u)</code> 会在访问 $v$ 之前就结束并将 $u$ 追加进 <code>topo_order</code>，仍然保证 $u$ 在 $v$ 之前。</li>
+</ol>
+</li>
+<li><strong>因此</strong>，<code>topo_order</code> 严格满足<strong>前向拓扑序</strong>（所有输入节点都在使用它的输出节点之前）。再对其调用 <code>list(reversed(topo_order))</code>，就得到反向传播所需的<strong>逆拓扑序（Reverse Topological Order）</strong>：在访问任意节点 $v_i$ 计算其完整伴随梯度 $\bar{v}_i$ 时，所有以 $v_i$ 为输入的下游节点 $v_k$ 均已被处理完毕，来自所有分支的偏伴随梯度 $\bar{v}_{i \to k}$ 已经全部到齐！</li>
+<li><strong>复杂度</strong>：借助全局哈希集合 <code>visited = set()</code> 记录已访问节点（Python 中未重写 <code>__hash__</code> 的类实例默认按对象内存地址 <code>id</code> 哈希，天然支持 <code>Value</code> 放入 <code>set</code> / <code>dict</code>），每个节点和每条边恰好被遍历一次，时间与空间复杂度均为严格的 $O(|V| + |E|)$。</li>
+</ul>
+<h3 id="2-逐步追踪讲义核心计算图">2. 逐步追踪讲义核心计算图</h3>
+<p>以讲义中的经典多分支汇聚图为例：
+\[v_1 = [0], \quad v_2 = \exp(v_1), \quad v_3 = v_2 + 1, \quad v_4 = v_2 \cdot v_3\]</p>
+<p><strong>步骤 1：前向求值与拓扑排序</strong></p>
+<ul>
+<li>前向数值：$v_1 = 0,\; v_2 = e^0 = 1,\; v_3 = 1 + 1 = 2,\; v_4 = 1 \times 2 = 2$。</li>
+<li><code>find_topo_sort([v4])</code> 返回前向拓扑序：$[v_1,\; v_2,\; v_3,\; v_4]$。</li>
+<li>翻转得到逆拓扑序：$[v_4,\; v_3,\; v_2,\; v_1]$。</li>
+</ul>
+<p><strong>步骤 2：维护 <code>node_to_output_grads_list</code> 字典并按逆拓扑序传播</strong></p>
+<p>初始化：<code>node_to_output_grads_list[v4] = [Tensor([1.0])]</code>。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">逆拓扑步骤</th>
+<th style="text-align:center">当前节点</th>
+<th style="text-align:left">汇总总伴随梯度 $\bar{v}_i = \text{sum\_node\_list}(\dots)$</th>
+<th style="text-align:left">算子 <code>gradient_as_tuple</code> 计算出的偏伴随梯度</th>
+<th style="text-align:left">写入上游列表 <code>node_to_output_grads_list</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Step 1</strong></td>
+<td style="text-align:center">$v_4$ (<code>EWiseMul</code>)</td>
+<td style="text-align:left">$\bar{v}_4 = 1$</td>
+<td style="text-align:left">$\bar{v}_{2\to 4} = \bar{v}_4 \cdot v_3 = 1 \times 2 = 2$<br/>$\bar{v}_{3\to 4} = \bar{v}_4 \cdot v_2 = 1 \times 1 = 1$</td>
+<td style="text-align:left"><code>map[v2].append(2)</code><br/><code>map[v3].append(1)</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Step 2</strong></td>
+<td style="text-align:center">$v_3$ (<code>AddScalar(1)</code>)</td>
+<td style="text-align:left">$\bar{v}_3 = 1$</td>
+<td style="text-align:left">$\bar{v}_{2\to 3} = \bar{v}_3 \cdot 1 = 1$</td>
+<td style="text-align:left"><code>map[v2].append(1)</code><br/>（此时 <code>map[v2] = [2, 1]</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Step 3</strong></td>
+<td style="text-align:center">$v_2$ (<code>Exp</code>)</td>
+<td style="text-align:left">$\bar{v}_2 = \bar{v}_{2\to 4} + \bar{v}_{2\to 3} = 2 + 1 = 3$</td>
+<td style="text-align:left">$\bar{v}_{1\to 2} = \bar{v}_2 \cdot \exp(v_1) = 3 \times 1 = 3$</td>
+<td style="text-align:left"><code>map[v1].append(3)</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Step 4</strong></td>
+<td style="text-align:center">$v_1$ (Leaf, <code>op=None</code>)</td>
+<td style="text-align:left">$\bar{v}_1 = 3$</td>
+<td style="text-align:left">叶节点无前驱，停止传播</td>
+<td style="text-align:left"><code>v1.grad = Tensor([3.0])</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>解析验算：$f(v_1) = e^{v_1}(e^{v_1} + 1) = e^{2v_1} + e^{v_1}$，导数 $f'(v_1) = 2e^{2v_1} + e^{v_1}$，代入 $v_1 = 0$ 得 $f'(0) = 2 + 1 = 3$，完全一致！</p>
+<h3 id="3-交互实验实时观察多分支汇聚节点的伴随梯度累加">3. 交互实验：实时观察多分支汇聚节点的伴随梯度累加</h3>
+<p>拖动下方滑块调节输入 $x_1, x_2$，观察双分支节点 $v_1$（同时流向 $v_3 = v_1 \cdot v_2$ 和 $v_4 = \ln(v_1 + 4)$）如何在逆拓扑序中分别接收两条分支的偏伴随贡献并汇总为 $\frac{\partial y}{\partial x_1}$：</p>
+<div data-widget="dlsys-autograd-sim"></div>
+<h3 id="4-为何必须使用-sumnodelist-而非-python-内置-sum">4. 为何必须使用 <code>sum_node_list</code> 而非 Python 内置 <code>sum()</code>？</h3>
+<p>Needle 在 <code>autograd.py</code> 末尾专门提供了一个看似不起眼的辅助函数：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">sum_node_list</span>(<span class="hljs-params">node_list</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Custom sum function in order to avoid create redundant nodes in Python sum implementation.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">from</span> operator <span class="hljs-keyword">import</span> add
+    <span class="hljs-keyword">from</span> functools <span class="hljs-keyword">import</span> reduce
+    <span class="hljs-keyword">return</span> reduce(add, node_list)
+</code></pre>
+<p>为什么不能直接写 <code>sum(node_list)</code>？因为 Python 内置的 <code>sum([g1, g2])</code> 等价于 <code>((0 + g1) + g2)</code>——它会把整数 <code>0</code> 作为累加初始值！在 Needle 中，<code>0 + g1</code> 会触发 <code>Tensor.__radd__</code>，强行在反向图中额外创建一个毫无意义的 <code>AddScalar(0)</code> 算子节点（当 <code>len(node_list) == 1</code> 时更是白白多出一次整张量加零拷贝！）。而 <code>reduce(operator.add, node_list)</code> 在 <code>len == 1</code> 时直接零开销返回 <code>node_list[0]</code>，在 <code>len &gt;= 2</code> 时仅创建 $k-1$ 个 <code>EWiseAdd</code> 节点。</p>
+<h2 id="五内存泄漏陷阱与图生命周期管理detach-与-data">五、内存泄漏陷阱与图生命周期管理：<code>detach()</code> 与 <code>.data</code></h2>
+<p>课堂 Notebook 用两段几乎一模一样的 100 步循环，精准揭示了深度学习训练中最隐蔽、最致命的系统级 Bug——<strong>计算图滞留引发的内存/显存泄漏（Graph Retention Leak）</strong>。</p>
+<h3 id="1-错误写法-vs-正确写法的内存引用链对比">1. 错误写法 vs. 正确写法的内存引用链对比</h3>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ❌ 灾难写法：未截断计算图</span>
+sum_loss = ndl.Tensor([<span class="hljs-number">0</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+<span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">100</span>):
+    sum_loss = sum_loss + x * x
+</code></pre>
+<p>在内存中，每一次迭代的 <code>sum_loss</code> 都通过 <code>.inputs</code> 强引用上一次迭代的 <code>sum_loss</code> 和本次产生的 <code>x * x</code> 中间节点：</p>
+<pre><code class="hljs language-text">❌ 未调用 .detach() 时的内存引用链（100 次迭代全部存活，Python GC 无法回收任何节点！）：
+
+  sum_loss(100) --inputs--&gt; [sum_loss(99), mul(99)]
+                                  |
+                               inputs
+                                  v
+                            [sum_loss(98), mul(98)]
+                                  |
+                                 ...  (整条链持有 200+ 个中间 Tensor 及其庞大的 cached_data！)
+                                  v
+                            [sum_loss(0),  mul(0)]
+
+✅ 调用 sum_loss = (sum_loss + x * x).detach() 时的内存状态：
+
+  sum_loss(100)  [op=None, inputs=[], cached_data=array([900.])]
+  (第 0~99 次迭代产生的所有中间 Tensor 引用计数归零 -&gt; 立即触发 __del__，释放全部缓冲内存！)
+</code></pre>
+<p>如果这是一段真实神经网络训练日志代码（例如每个 mini-batch 执行 <code>total_loss += loss</code>，其中 <code>loss</code> 连接到整张前向激活图），<strong>一次 epoch 下来，前面所有 batch 的全部中间层激活张量都会被死死锁在显存里，几步就会触发 CUDA OOM</strong>！</p>
+<h3 id="2-精准辨析-detachdatagetter与-datasetter">2. 精准辨析 <code>detach()</code>、<code>.data</code>（getter）与 <code>.data</code>（setter）</h3>
+<p>在 Needle 的 <code>Tensor</code> 类中，这三个接口的实现仅数行，但工程用途截然不同：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">detach</span>(<span class="hljs-params">self</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Create a new tensor that shares the data but detaches from the graph.&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">return</span> Tensor.make_const(<span class="hljs-variable language_">self</span>.realize_cached_data())
+
+<span class="hljs-meta">@property</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">data</span>(<span class="hljs-params">self</span>):
+    <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.detach()
+
+<span class="hljs-meta">@data.setter</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">data</span>(<span class="hljs-params">self, value</span>):
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">isinstance</span>(value, Tensor)
+    <span class="hljs-keyword">assert</span> value.dtype == <span class="hljs-variable language_">self</span>.dtype
+    <span class="hljs-variable language_">self</span>.cached_data = value.realize_cached_data()
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">操作</th>
+<th style="text-align:left">返回对象 / 身份变化</th>
+<th style="text-align:left"><code>op</code> 与 <code>inputs</code></th>
+<th style="text-align:center"><code>requires_grad</code></th>
+<th style="text-align:left">底层 <code>cached_data</code></th>
+<th style="text-align:left">典型工程使用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>y = x.detach()</code></td>
+<td style="text-align:left"><strong>新建</strong>叶节点 <code>Tensor</code>（<code>id(y) != id(x)</code>）</td>
+<td style="text-align:left"><code>op=None, inputs=[]</code></td>
+<td style="text-align:center"><code>False</code></td>
+<td style="text-align:left"><strong>零拷贝共享</strong>同一底层数组</td>
+<td style="text-align:left">统计累计 loss、切断 GAN/RL 中的梯度回传（Stop-Gradient）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>y = x.data</code> (getter)</td>
+<td style="text-align:left">等价于 <code>x.detach()</code></td>
+<td style="text-align:left"><code>op=None, inputs=[]</code></td>
+<td style="text-align:center"><code>False</code></td>
+<td style="text-align:left"><strong>零拷贝共享</strong>同一底层数组</td>
+<td style="text-align:left">在无图模式下读取当前参数数值参与运算</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>w.data = new_t</code> (setter)</td>
+<td style="text-align:left"><strong>原地修改</strong> <code>w</code> 本身（<code>id(w)</code> 不变！）</td>
+<td style="text-align:left">保持 <code>w</code> 原叶节点状态</td>
+<td style="text-align:center">保持 <code>True</code></td>
+<td style="text-align:left">替换指向 <code>new_t.realize_cached_data()</code></td>
+<td style="text-align:left"><strong>优化器参数更新</strong>（SGD / Adam）</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>为什么优化器必须写 <code>w.data = w.data - lr * w.grad.data</code>？</strong><br/>
+考虑两种错误写法：</p>
+<ol>
+<li><strong>错误写法 A：<code>w = w - lr * w.grad</code></strong>。不仅会把第 $t$ 步的梯度图永久拼接到第 $t+1$ 步的权重节点上导致<strong>显存随训练步数线性爆炸</strong>，而且重绑定了局部变量 <code>w</code>，模型对象里保存的原始参数引用根本没被更新！</li>
+<li><strong>错误写法 B：<code>w.data = w - lr * w.grad</code></strong>。虽然更新了 <code>w.cached_data</code>，但右侧 <code>w - lr * w.grad</code> 仍在构建临时计算图（且可能保留对 <code>w.grad</code> 图的引用，多消耗额外图节点与计算）。</li>
+<li><strong>标准写法：<code>w.data = w.data - lr * w.grad.data</code></strong>。右侧所有操作数均为 <code>requires_grad=False</code> 的脱离叶节点，在 Eager 模式下 <code>make_from_op</code> 自动走 <code>detach()</code> 剪枝通道，<strong>零建图开销、零跨步引用滞留</strong>，同时完美保留 <code>w</code> 的对象身份与 <code>requires_grad=True</code> 属性（在 PyTorch 中对应 <code>with torch.no_grad(): w -= lr * w.grad</code>）。</li>
+</ol></div>
+<h2 id="六深度推导与自测思考题">六、深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1（HW1 核心实现）：请写出 find_topo_sort、topo_sort_dfs 与 compute_gradient_of_variables 的完整参考实现，并列出 4 个最容易踩中的工程 Bug</summary><div class="details-body"><h3 id="完整参考实现">完整参考实现</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">find_topo_sort</span>(<span class="hljs-params">node_list: <span class="hljs-type">List</span>[Value]</span>) -&gt; <span class="hljs-type">List</span>[Value]:
+    visited = <span class="hljs-built_in">set</span>()
+    topo_order = []
+    <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> node_list:
+        topo_sort_dfs(node, visited, topo_order)
+    <span class="hljs-keyword">return</span> topo_order
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">topo_sort_dfs</span>(<span class="hljs-params">node, visited, topo_order</span>):
+    <span class="hljs-string">&quot;&quot;&quot;Post-order DFS along reversed edges (node.inputs).&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">if</span> node <span class="hljs-keyword">in</span> visited:
+        <span class="hljs-keyword">return</span>
+    visited.add(node)
+    <span class="hljs-keyword">for</span> inp <span class="hljs-keyword">in</span> node.inputs:
+        topo_sort_dfs(inp, visited, topo_order)
+    topo_order.append(node)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">compute_gradient_of_variables</span>(<span class="hljs-params">output_tensor, out_grad</span>):
+    node_to_output_grads_list: <span class="hljs-type">Dict</span>[Tensor, <span class="hljs-type">List</span>[Tensor]] = {}
+    node_to_output_grads_list[output_tensor] = [out_grad]
+
+    reverse_topo_order = <span class="hljs-built_in">list</span>(<span class="hljs-built_in">reversed</span>(find_topo_sort([output_tensor])))
+
+    <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> reverse_topo_order:
+        <span class="hljs-comment"># 1. 若某分支未连接到 output_tensor（多根调用等边界情况），直接跳过</span>
+        <span class="hljs-keyword">if</span> node <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> node_to_output_grads_list:
+            <span class="hljs-keyword">continue</span>
+        <span class="hljs-comment"># 2. 聚合所有下游传回的偏伴随梯度（切忌用内置 sum()）</span>
+        adjoint = sum_node_list(node_to_output_grads_list[node])
+        node.grad = adjoint
+
+        <span class="hljs-comment"># 3. 叶节点无需继续向 inputs 传播</span>
+        <span class="hljs-keyword">if</span> node.is_leaf():
+            <span class="hljs-keyword">continue</span>
+
+        <span class="hljs-comment"># 4. 调用算子的 gradient_as_tuple（统一处理单输入返回 Tensor 与多输入返回 Tuple）</span>
+        partial_adjoints = node.op.gradient_as_tuple(adjoint, node)
+        <span class="hljs-keyword">for</span> inp, partial_adj <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(node.inputs, partial_adjoints):
+            <span class="hljs-keyword">if</span> inp <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> node_to_output_grads_list:
+                node_to_output_grads_list[inp] = []
+            node_to_output_grads_list[inp].append(partial_adj)
+</code></pre>
+<h3 id="4-个最常见-hw1-踩坑排雷">4 个最常见 HW1 踩坑排雷</h3>
+<ol>
+<li><strong>忘记先 <code>visited.add(node)</code> 再递归，或在 <code>for</code> 循环中未共享同一个 <code>visited</code> 集合</strong>：若每个根节点各自新建 <code>visited</code>，公共祖先会被重复压入 <code>topo_order</code>，导致后续 <code>reverse_topo_order</code> 重复传播梯度，梯度值翻倍！</li>
+<li><strong>用 <code>node.op.gradient(...)</code> 代替 <code>node.op.gradient_as_tuple(...)</code></strong>：一元算子（如 <code>Exp</code>、<code>AddScalar</code>、<code>Negate</code>）的 <code>gradient</code> 直接返回单个 <code>Tensor</code> 而非 1-tuple，直接 <code>zip(node.inputs, ...)</code> 会触发 <code>TypeError: 'Tensor' object is not iterable</code>。</li>
+<li><strong>忘记判断 <code>if node.is_leaf(): continue</code></strong>：叶节点的 <code>node.op</code> 是 <code>None</code>，继续访问 <code>node.op.gradient_as_tuple</code> 会抛出 <code>AttributeError: 'NoneType' object has no attribute 'gradient_as_tuple'</code>。</li>
+<li><strong>使用 Python 内置 <code>sum(node_to_output_grads_list[node])</code></strong>：引入多余 <code>AddScalar(0)</code> 节点，在需要严格校验计算图结构或 <code>TENSOR_COUNTER</code> 的单元测试中会直接失败。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2（高阶自动微分）：为什么 Op.gradient 必须用 Tensor 运算构造新节点？请手动追踪讲义计算图的二阶反向传播并求 d²v₄/dv₁²</summary><div class="details-body"><h3 id="设计动机高阶微分double-backpropagation">设计动机：高阶微分（Double Backpropagation）</h3>
+<p>在许多现代 ML 算法中——例如 WGAN-GP 的梯度惩罚项 $\|\nabla_x D(x)\|_2^2$、物理信息神经网络（PINN）中的偏微分方程残差 $\frac{\partial^2 u}{\partial x^2}$、以及 MAML 元学习——损失函数本身显式包含<strong>一阶导数</strong>，需要对一阶导数再求一次导数。</p>
+<p>如果 <code>Op.gradient</code> 直接在 <code>array_api</code>（<code>np.ndarray</code>）层面硬算数值并返回脱离图的常量，那么一阶梯度 <code>v1.grad</code> 将成为没有 <code>op</code> 和 <code>inputs</code> 的孤立叶节点，<strong>无法继续追踪它与前向输入 <code>v1</code> 之间的函数依赖关系</strong>。</p>
+<h3 id="逐步追踪二阶求导以讲义-v4-ev1ev1-1-为例">逐步追踪二阶求导（以讲义 $v_4 = e^{v_1}(e^{v_1} + 1)$ 为例）</h3>
+<p>在第一次 <code>v4.backward()</code> 结束后，因为每个算子的 <code>gradient</code> 都用 <code>Tensor</code> 算子构图，实际上已经动态拼接出了如下伴随子图（以符号表示）：</p>
+<ul>
+<li>$\bar{v}_4 = \mathbf{1}$</li>
+<li>$\bar{v}_{2 \to 4} = \bar{v}_4 \cdot v_3$（<code>EWiseMul</code>，其 <code>inputs = [v4_bar, v3]</code>）</li>
+<li>$\bar{v}_3 = \bar{v}_4 \cdot v_2$（<code>EWiseMul</code>，其 <code>inputs = [v4_bar, v2]</code>）</li>
+<li>$\bar{v}_{2 \to 3} = \bar{v}_3$</li>
+<li>$\bar{v}_2 = \bar{v}_{2 \to 4} + \bar{v}_{2 \to 3} = \bar{v}_4 \cdot v_3 + \bar{v}_4 \cdot v_2$</li>
+<li>$\bar{v}_1 = \text{v1.grad} = \bar{v}_2 \cdot v_2 = \big(\bar{v}_4 (v_2 + 1) + \bar{v}_4 v_2\big) \cdot v_2$</li>
+</ul>
+<p>注意观察：<code>v1.grad</code> 通过 <code>v2</code> 和 <code>v3</code> <strong>仍然完整地连接回原始叶节点 <code>v1</code></strong>！因此我们可以直接执行：</p>
+<pre><code class="hljs language-python">grad1 = v1.grad          <span class="hljs-comment"># Tensor([3.0])，且 grad1.op = EWiseMul()</span>
+grad1.backward()         <span class="hljs-comment"># 对一阶导数计算图再次执行反向传播！</span>
+</code></pre>
+<p>按链式法则求导（代入 $v_1 = 0, v_2 = 1, v_3 = 2, \bar{v}_4 = 1$）：
+\[\frac{d(\text{grad}_1)}{d v_2} = \frac{d}{dv_2}\Big[(2 v_2 + 1) v_2\Big] = 4 v_2 + 1 = 5\]
+\[\frac{d^2 v_4}{d v_1^2} = \frac{d(\text{grad}_1)}{d v_2} \cdot \frac{d v_2}{d v_1} = (4 v_2 + 1) \cdot e^{v_1}\Big|_{v_1=0} = 5 \times 1 = 5\]</p>
+<p>验证解析二阶导：$f'(v_1) = 2 e^{2v_1} + e^{v_1} \implies f''(v_1) = 4 e^{2v_1} + e^{v_1}$，在 $v_1=0$ 处 $f''(0) = 4 + 1 = 5$。完全吻合！</p>
+</div></details>
+<details class="problem-details"><summary>思考题 3（显存审计与 TENSOR_COUNTER）：量化对比 T 步训练循环中忘记 detach() 与错误参数更新的显存泄漏量</summary><div class="details-body"><h3 id="场景设定">场景设定</h3>
+<p>假设一个模型单步前向计算会产生 $M = 100$ 个中间激活张量，平均每个张量占 $4\text{ MB}$（总单步激活约 $400\text{ MB}$），模型权重参数 $W$ 占 $50\text{ MB}$。训练循环执行 $T = 1000$ 步。</p>
+<h3 id="情况-1日志累加忘记-detachtotalloss-totalloss-loss">情况 1：日志累加忘记 <code>.detach()</code>（<code>total_loss = total_loss + loss</code>）</h3>
+<ul>
+<li>第 $t$ 步生成的 <code>loss_t</code> 通过 <code>.inputs</code> 强引用本步全部 $M=100$ 个中间激活节点（$400\text{ MB}$）。</li>
+<li><code>total_loss</code> 的累加节点同时持有 <code>total_loss_{t-1}</code> 与 <code>loss_t</code>，因此第 $1, 2, \dots, T$ 步的前向计算图全部被 <code>total_loss</code> 根引用锁死，无法被 Python 引用计数回收。</li>
+<li>经过 $T = 1000$ 步后：
+<ul>
+<li>滞留 <code>Tensor</code> 数量（反映在 <code>TENSOR_COUNTER</code> 上）：$\approx T \cdot (M + 2) \approx 102{,}000$ 个活跃对象。</li>
+<li>滞留激活显存：$1000 \times 400\text{ MB} = \mathbf{400\text{ GB}}$（单张 80 GB A100/H100 在第 200 步之前即触发 OOM）。</li>
+</ul>
+</li>
+<li><strong>修复</strong>：改为 <code>total_loss += loss.numpy()</code> 或 <code>total_loss = (total_loss + loss).detach()</code>，每步结束后旧图引用计数归零，常驻激活显存恒定为 $400\text{ MB}$（$O(1)$ 随步数不增长）。</li>
+</ul>
+<h3 id="情况-2优化器更新写成-w-w---lr-wgrad-而非-wdata-wdata---lr-wgraddata">情况 2：优化器更新写成 <code>w = w - lr * w.grad</code> 而非 <code>w.data = w.data - lr * w.grad.data</code></h3>
+<ul>
+<li>不仅 <code>w_t</code> 会记住 <code>w_{t-1}</code>，更致命的是它同时持有了 <code>w_{t-1}.grad</code>——而由于 <code>Op.gradient</code> 是有图运算，<code>w_{t-1}.grad</code> 又连接着第 $t-1$ 步的整张反向图和前向激活图！</li>
+<li>因此 <code>w</code> 会把历史上全部 $T$ 步的前向图 <strong>与</strong> 反向图串成一条超级 DAG，单步显存开销接近前向+反向的双倍（约 $800\text{ MB/step}$），$T$ 步累计滞留达 $\mathbf{800\text{ GB}}$；同时 <code>w</code> 的对象引用被替换，指向旧 <code>w</code> 的 <code>nn.Module</code> 参数列表甚至永远得不到更新。</li>
+</ul>
+<h3 id="零泄漏标准训练步范式">零泄漏标准训练步范式</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> x_batch, y_batch <span class="hljs-keyword">in</span> dataloader:
+    <span class="hljs-comment"># 1. 前向建图并求损失</span>
+    logits = model(x_batch)
+    loss = loss_fn(logits, y_batch)
+
+    <span class="hljs-comment"># 2. 反向传播计算每个参数的 .grad</span>
+    loss.backward()
+
+    <span class="hljs-comment"># 3. 使用 .data 原地无图更新参数</span>
+    <span class="hljs-keyword">for</span> param <span class="hljs-keyword">in</span> model.parameters():
+        param.data = param.data - lr * param.grad.data
+
+    <span class="hljs-comment"># 4. 标量统计务必 detach / numpy，绝不持有计算图引用</span>
+    epoch_loss += <span class="hljs-built_in">float</span>(loss.numpy())
+</code></pre>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec04/"><span class="pager-dir">← 上一节 (Lec 04)</span><span class="pager-title">L04 自动微分（AD）原理</span></a>
+        <a class="pager-card next" href="../lec06/"><span class="pager-dir">下一节 (Lec 06) →</span><span class="pager-title">L06 优化算法与初始化</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一系统定位与学习地图">一、系统定位与学习地图</a></li><li class="toc-h2"><a href="#二needle-核心对象模型valueop-与-tensor">二、Needle 核心对象模型：Value、Op 与 Tensor</a></li><li class="toc-h3"><a href="#1-类层次结构与字段剖析">1. 类层次结构与字段剖析</a></li><li class="toc-h3"><a href="#2-前向运算的完整调用栈">2. 前向运算的完整调用栈</a></li><li class="toc-h3"><a href="#3-核心设计铁律opcompute-与-opgradient-的类型分离">3. 核心设计铁律：Op.compute 与 Op.gradient 的类型分离</a></li><li class="toc-h2"><a href="#三即时求值eagervs-惰性求值lazy-evaluation">三、即时求值（Eager）vs. 惰性求值（Lazy Evaluation）</a></li><li class="toc-h3"><a href="#1-惰性求值的递归触发与记忆化memoization">1. 惰性求值的递归触发与记忆化（Memoization）</a></li><li class="toc-h3"><a href="#2-eager-vs-lazy-工程权衡">2. Eager vs. Lazy 工程权衡</a></li><li class="toc-h2"><a href="#四反向模式自动微分核心引擎findtoposort-与-computegradientofvariables">四、反向模式自动微分核心引擎：find_topo_sort 与 compute_gradient_of_variables</a></li><li class="toc-h3"><a href="#1-为什么后序-dfs-沿反向边遍历正好给出前向拓扑序">1. 为什么后序 DFS 沿反向边遍历正好给出前向拓扑序？</a></li><li class="toc-h3"><a href="#2-逐步追踪讲义核心计算图">2. 逐步追踪讲义核心计算图</a></li><li class="toc-h3"><a href="#3-交互实验实时观察多分支汇聚节点的伴随梯度累加">3. 交互实验：实时观察多分支汇聚节点的伴随梯度累加</a></li><li class="toc-h3"><a href="#4-为何必须使用-sumnodelist-而非-python-内置-sum">4. 为何必须使用 sum_node_list 而非 Python 内置 sum()？</a></li><li class="toc-h2"><a href="#五内存泄漏陷阱与图生命周期管理detach-与-data">五、内存泄漏陷阱与图生命周期管理：detach() 与 .data</a></li><li class="toc-h3"><a href="#1-错误写法-vs-正确写法的内存引用链对比">1. 错误写法 vs. 正确写法的内存引用链对比</a></li><li class="toc-h3"><a href="#2-精准辨析-detachdatagetter与-datasetter">2. 精准辨析 detach()、.data（getter）与 .data（setter）</a></li><li class="toc-h2"><a href="#六深度推导与自测思考题">六、深度推导与自测思考题</a></li><li class="toc-h3"><a href="#完整参考实现">完整参考实现</a></li><li class="toc-h3"><a href="#4-个最常见-hw1-踩坑排雷">4 个最常见 HW1 踩坑排雷</a></li><li class="toc-h3"><a href="#设计动机高阶微分double-backpropagation">设计动机：高阶微分（Double Backpropagation）</a></li><li class="toc-h3"><a href="#逐步追踪二阶求导以讲义-v4-ev1ev1-1-为例">逐步追踪二阶求导（以讲义 $v_4 = e^{v_1}(e^{v_1} + 1)$ 为例）</a></li><li class="toc-h3"><a href="#场景设定">场景设定</a></li><li class="toc-h3"><a href="#情况-1日志累加忘记-detachtotalloss-totalloss-loss">情况 1：日志累加忘记 .detach()（total_loss = total_loss + loss）</a></li><li class="toc-h3"><a href="#情况-2优化器更新写成-w-w---lr-wgrad-而非-wdata-wdata---lr-wgraddata">情况 2：优化器更新写成 w = w - lr * w.grad 而非 w.data = w.data - lr * w.grad.data</a></li><li class="toc-h3"><a href="#零泄漏标准训练步范式">零泄漏标准训练步范式</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

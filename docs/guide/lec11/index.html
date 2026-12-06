@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 11：卷积神经网络系统——Im2col、Padding 与 Stride · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="多通道卷积张量布局（NHWC vs NCHW）、矩阵乘降维与卷积反向传播推导" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec11/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link active" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 11 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 11：卷积神经网络系统——Im2col、Padding 与 Stride</h1>
+        <p class="chapter-subtitle">多通道卷积张量布局（NHWC vs NCHW）、矩阵乘降维与卷积反向传播推导</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec11/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在 Lecture 10 中，我们从 CPU 缓存层级、SIMD 向量化与分块技术出发，证明了<strong>通用矩阵乘法（GEMM）</strong>是硬件利用率最高的计算核心原语。然而，计算机视觉与空间信号建模面临的核心算子是<strong>多通道二维卷积（Multi-channel 2D Convolution）</strong>。Lecture 11 完成了从“算法直觉”到“线性代数降维与自动微分实现”的关键桥梁：不仅建立了多通道卷积的矩阵-向量视角与核心超参数（Padding / Stride / Grouping / Dilation）的数学模型，更揭示了如何通过 <strong><code>im2col</code>（Image-to-Column）</strong> 与<strong>转置卷积（Transposed Convolution）</strong>将卷积的前向计算与反向梯度全部规约为高效 GEMM——这正是 Lecture 14 现场编程与 HW4 实现 ResNet9 的底层基石。</p>
+<div class="callout"><p><strong>本讲在 DLSys 全栈中的定位</strong></p>
+<ul>
+<li><strong>承上（Lecture 04 &amp; 10）</strong>：将自动微分的伴随算子（Adjoint / VJP）推广到高阶张量卷积，并把看似复杂的 7 重嵌套循环映射到 Lecture 10 优化的 Tiled GEMM 上。</li>
+<li><strong>启下（Lecture 14 &amp; HW4）</strong>：本讲推导出的 <code>NHWC</code> 内存布局、<code>im2col</code> 展开维度、以及带 <code>stride</code> / <code>padding</code> 的卷积反向 <code>dilate</code> + <code>flip</code> + <code>transpose</code> 公式，将直接转化为 Needle 框架中的 <code>ops.Conv</code> 源码。</li>
+</ul>
+</div>
+<hr>
+<h2 id="一为什么全连接层不适用于图像参数计算与归纳偏置">一、为什么全连接层不适用于图像：参数、计算与归纳偏置</h2>
+<p>将一幅尺寸为 $H \times W \times C_{\text{in}}$ 的输入图像直接展平为向量 $x \in \mathbb{R}^{HWC_{\text{in}}}$ 送入全连接层，若输出同样保持空间分辨率与通道数 $H \times W \times C_{\text{out}}$，则全连接权重矩阵的规模为：</p>
+<p>\[
+\text{Params}_{\text{FC}} = (H W C_{\text{in}}) \cdot (H W C_{\text{out}}) = H^2 W^2 C_{\text{in}} C_{\text{out}}
+\]</p>
+<p>对于 Slide 6 给出的 $256 \times 256$ 单通道灰度图像映射到同尺寸隐藏层：</p>
+<ul>
+<li><strong>全连接层</strong>：$256^4 = 4{,}294{,}967{,}296 \approx 4.29 \times 10^9$ 个参数（FP32 仅权重就占 <strong>16 GB 显存</strong>！）。</li>
+<li><strong>$3\times 3$ 单通道卷积</strong>：仅需 $k^2 = 9$ 个参数（参数压缩比高达 <strong>$4.77 \times 10^8$ 倍</strong>）。</li>
+</ul>
+<p>卷积通过两条强归纳偏置（Inductive Bias）彻底改写了参数与计算结构：</p>
+<ol>
+<li><strong>空间局部性（Spatial Locality）</strong>：每个输出位置 $(i, j)$ 仅与输入中 $k \times k$ 邻域相连，对应全连接大矩阵绝大多数元素强制置零（<strong>稀疏化</strong>）。</li>
+<li><strong>空间权重共享（Weight Sharing）</strong>：所有空间位置复用同一套滤波器参数 $W$，对应稀疏权重矩阵呈现<strong>块双层 Toeplitz（Block Doubly-Toeplitz）结构</strong>。</li>
+</ol>
+<p>这一结构直接赋予卷积层<strong>平移等变性（Translation Equivariance）</strong>：若平移算子 $T_{\Delta}$ 将图像沿空间偏移 $\Delta$，在忽略边界填充效应时有：</p>
+<p>\[
+(T_{\Delta} x) * W = T_{\Delta}(x * W)
+\]</p>
+<p>也就是说，特征在输入图像中移动了多少像素，它在隐藏特征图中的激活响应就会同步移动多少像素，而不会像全连接层那样触发完全陌生的权重列。</p>
+<h3 id="严格辨析信号处理卷积-vs-深度学习互相关">严格辨析：信号处理“卷积” vs 深度学习“互相关”</h3>
+<p>在传统数字信号处理（Slide 14–15）中，二维离散卷积定义需要对滤波器做 $180^\circ$ 空间翻转：$(z *_{\text{DSP}} w)[i, j] = \sum_{a,b} z[i-a, j-b]\, w[a, b]$。而在深度学习框架（PyTorch、TensorFlow、Needle）中，前向算子实际计算的是<strong>不翻转核的二维互相关（2D Cross-Correlation）</strong>：</p>
+<p>\[
+y[i, j] = \sum_{a=0}^{k_h - 1} \sum_{b=0}^{k_w - 1} z[i + a,\, j + b]\, w[a, b]
+\]</p>
+<p>工程上之所以直接采用互相关，是因为卷积核 $w$ 是可学习参数——翻转与否只改变参数索引的排列顺序，不改变假设空间的表达能力；且省略翻转使前向访存地址单调递增，对缓存预取更友好。但务必牢记：<strong>在反向传播求输入梯度 $\frac{\partial \mathcal{L}}{\partial x}$ 时，由于矩阵转置的数学必然性，核的 $180^\circ$ 空间翻转会重新出现！</strong></p>
+<figure class="book-figure"><img src="../../assets/images/lec11_s14.png" alt="Lecture 11 Slide 14：图像处理中的预定义卷积核（高斯模糊与 Sobel 梯度算子），深度卷积网络将手工设计滤波器替换为反向传播自动学习的滤波器" loading="lazy" /><figcaption>Lecture 11 Slide 14：图像处理中的预定义卷积核（高斯模糊与 Sobel 梯度算子），深度卷积网络将手工设计滤波器替换为反向传播自动学习的滤波器</figcaption></figure>
+<hr>
+<h2 id="二多通道-2d-卷积与张量内存布局nhwc-vs-nchw">二、多通道 2D 卷积与张量内存布局：<code>NHWC</code> vs <code>NCHW</code></h2>
+<h3 id="21-从通道求和视角到矩阵-向量视角">2.1 从通道求和视角到矩阵-向量视角</h3>
+<p>给定批量大小 $N$、空间尺寸 $H \times W$、输入通道 $C_{\text{in}}$ 的输入张量，以及输出通道 $C_{\text{out}}$、核尺寸 $K_h \times K_w$ 的卷积核，多通道卷积有两种完全等价的数学写法：</p>
+<ol>
+<li><strong>逐通道卷积再求和（Slide 16）</strong>：
+\[
+   z[n, :, :, s] = \sum_{r=0}^{C_{\text{in}}-1} x[n, :, :, r] * W[:, :, r, s]
+   \]</li>
+<li><strong>空间滑窗内的矩阵-向量乘积累加（Slide 17）</strong>：将输入每个空间像素视为向量 $\mathbf{x}_{n, i, j} \in \mathbb{R}^{C_{\text{in}}}$，将卷积核每个空间偏移 $(a, b)$ 处的权重视为矩阵 $\mathbf{W}_{a, b} \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}}}$（或在行向量约定下为 $\mathbb{R}^{C_{\text{in}} \times C_{\text{out}}}$）：
+\[
+   \mathbf{z}_{n, i, j} = \sum_{a=0}^{K_h - 1} \sum_{b=0}^{K_w - 1} \mathbf{W}_{a, b}\, \mathbf{x}_{n,\, i+a,\, j+b}
+   \]</li>
+</ol>
+<figure class="book-figure"><img src="../../assets/images/lec11_s17.png" alt="Lecture 11 Slide 17：多通道卷积的矩阵-向量形式，直接对应每个像素位置上通道维度的连续向量与权重矩阵相乘累加" loading="lazy" /><figcaption>Lecture 11 Slide 17：多通道卷积的矩阵-向量形式，直接对应每个像素位置上通道维度的连续向量与权重矩阵相乘累加</figcaption></figure>
+<h3 id="22-硬件级张量布局剖析nhwc-vs-nchw">2.2 硬件级张量布局剖析：<code>NHWC</code> vs <code>NCHW</code></h3>
+<p>同一 4D 激活张量在物理 DRAM（一维线性字节数组）中主要有两种排布方式：<strong><code>NCHW</code>（Channel-First，PyTorch 默认）</strong> 与 <strong><code>NHWC</code>（Channel-Last，Needle / TensorFlow / cuDNN Tensor Core 首选）</strong>。</p>
+<p>假设单个样本（$N=1$）具有 $H=2, W=2, C=3$（通道记为 <code>R, G, B</code>，像素记为 $p_{00}, p_{01}, p_{10}, p_{11}$），其 DRAM 物理连续排布与步长（Strides）对比如下：</p>
+<pre><code class="hljs language-text">1) NCHW (Channel-First)   strides = (H*W*C, H*W, W, 1) = (12, 4, 2, 1)
+DRAM 地址递增 ──────────────────────────────────────────────────────────────────▶
+| p00.R | p01.R | p10.R | p11.R | p00.G | p01.G | p10.G | p11.G | p00.B | p01.B | p10.B | p11.B |
+└────────── Channel R ──────────┘└────────── Channel G ──────────┘└────────── Channel B ──────────┘
+  ▲ 同一像素的 R/G/B 相隔 H*W 个元素（跨步访存，大分辨率下易触发 Cache Miss / TLB 抖动）
+
+2) NHWC (Channel-Last)    strides = (H*W*C, W*C, C, 1) = (12, 6, 3, 1)
+DRAM 地址递增 ──────────────────────────────────────────────────────────────────▶
+| p00.R | p00.G | p00.B | p01.R | p01.G | p01.B | p10.R | p10.G | p10.B | p11.R | p11.G | p11.B |
+└─────── 像素 p00 ──────┘└─────── 像素 p01 ──────┘└─────── 像素 p10 ──────┘└─────── 像素 p11 ──────┘
+  ▲ 同一像素的向量 x_{ij} ∈ R^{C_in} 在内存中严格连续，单条 SIMD / Warp 事务即可整块加载！
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left"><code>NHWC</code>（Channel-Last）</th>
+<th style="text-align:left"><code>NCHW</code>（Channel-First）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>物理内存步长（Strides）</strong></td>
+<td style="text-align:left">$(HWC,\; WC,\; C,\; 1)$</td>
+<td style="text-align:left">$(CHW,\; HW,\; W,\; 1)$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>单像素通道向量连续性</strong></td>
+<td style="text-align:left"><strong>严格连续</strong>（直接匹配 Slide 17 矩阵-向量视角）</td>
+<td style="text-align:left">跨步 $H \times W$，不连续</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Im2col 展开内存拷贝效率</strong></td>
+<td style="text-align:left">每个滑窗包含 $K_h K_w$ 段连续的 $C_{\text{in}}$ 向量，拷贝指令少、Cache 局部性极佳</td>
+<td style="text-align:left">需跨 $C_{\text{in}}$ 个大步长平面拼接，小特征图易产生碎片访存</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>GPU Tensor Core 适配</strong></td>
+<td style="text-align:left"><strong>原生最优</strong>（cuDNN FP16/BF16/INT8 Tensor Core 要求沿 $C$ 维对齐到 8/16 元素，直接做 <code>mma</code> 指令）</td>
+<td style="text-align:left">往往需要先隐式转置为 <code>NHWC</code> 再进 Tensor Core，引入额外带宽开销</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>逐通道算子性能（如 BatchNorm2d）</strong></td>
+<td style="text-align:left">跨像素统计均值/方差时步长为 $C$，需借助向量归约</td>
+<td style="text-align:left">单通道平面完全连续，空间归约与 2D 滤波访存极顺畅</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>典型框架默认选型</strong></td>
+<td style="text-align:left"><strong>Needle（本课程）</strong>、TensorFlow / XLA、TFLite</td>
+<td style="text-align:left"><strong>PyTorch</strong>（同时支持 <code>memory_format=torch.channels_last</code> 切换至 <code>NHWC</code>）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="23-权重张量轴序约定hw4-避坑指南">2.3 权重张量轴序约定（HW4 避坑指南）</h3>
+<p>不同教材与框架对 4D 卷积核 $W$ 的轴序命名极易混淆，必须在一开始就建立精确映射：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">来源 / 框架</th>
+<th style="text-align:left">输入张量轴序</th>
+<th style="text-align:left">权重张量轴序</th>
+<th style="text-align:left">展平为 GEMM 矩阵时的形状</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>本讲 Slides（Slide 16）</strong></td>
+<td style="text-align:left">$(H, W, C_{\text{in}})$</td>
+<td style="text-align:left">$(C_{\text{in}}, C_{\text{out}}, K_h, K_w)$</td>
+<td style="text-align:left">—（理论记号）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Needle（Lecture 14 &amp; HW4）</strong></td>
+<td style="text-align:left"><strong><code>NHWC</code></strong> $(N, H, W, C_{\text{in}})$</td>
+<td style="text-align:left"><strong><code>KKIO</code></strong> $(K_h, K_w, C_{\text{in}}, C_{\text{out}})$</td>
+<td style="text-align:left">$(K_h K_w C_{\text{in}}) \times C_{\text{out}}$（<strong>零转置直接 <code>reshape</code></strong>！）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PyTorch (<code>nn.Conv2d</code>)</strong></td>
+<td style="text-align:left"><strong><code>NCHW</code></strong> $(N, C_{\text{in}}, H, W)$</td>
+<td style="text-align:left"><strong><code>OIKK</code></strong> $(C_{\text{out}}, C_{\text{in}}, K_h, K_w)$</td>
+<td style="text-align:left">$C_{\text{out}} \times (C_{\text{in}} K_h K_w)$（左乘权重）</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout"><p><strong>为什么 Needle 选择 <code>NHWC</code> + <code>KKIO</code>？</strong>
+在 <code>NHWC</code> 布局下，将一个感受野窗口 $(K_h, K_w, C_{\text{in}})$ 展平后，最内层连续维度是 $C_{\text{in}}$，次内层是 $K_w$，最外层是 $K_h$。如果权重恰好按 <code>(K_h, K_w, C_in, C_out)</code> 存储，那么无需任何内存转置（<code>transpose</code>），直接调用零拷贝 <code>reshape((K_h * K_w * C_in, C_out))</code> 就能作为 GEMM 的右操作数矩阵 $W_{\text{mat}}$！</p>
+</div>
+<hr>
+<h2 id="三im2col-矩阵乘法降维lowering-convolution-to-gemm">三、Im2col 矩阵乘法降维（Lowering Convolution to GEMM）</h2>
+<h3 id="31-为什么不能直接写-7-重嵌套循环">3.1 为什么不能直接写 7 重嵌套循环？</h3>
+<p>最朴素的多通道 2D 卷积包含 7 层循环：<code>for n in N: for h in H_out: for w in W_out: for c_out in C_out: for kh in K_h: for kw in K_w: for c_in in C_in:</code>。这种写法在现代 CPU/GPU 上效率极低（往往不足峰值算力的 1%–5%）：</p>
+<ul>
+<li>每次乘加对应非连续的 4D 索引计算，编译器难以自动矢量化（SIMD）和寄存器分块；</li>
+<li>无法直接复用厂商历时数十年极致调优的 BLAS / cuBLAS / CUTLASS 高性能矩阵乘内核。</li>
+</ul>
+<p>Slide 28 提出的 <strong>Version 2（把滤波器作为列向量，把输入滑窗按行排成矩阵）</strong>，正是工业界最经典的卷积降维算法——<strong><code>im2col</code>（Image-to-Column，在 <code>NHWC</code> 行主序下也常称为 <code>im2row</code>）</strong>。</p>
+<h3 id="32-4d-批量多通道-im2col-完整维度推导">3.2 4D 批量多通道 <code>im2col</code> 完整维度推导</h3>
+<p>给定输入 $X \in \mathbb{R}^{N \times H \times W \times C_{\text{in}}}$（已做完 Padding），权重 $W \in \mathbb{R}^{K_h \times K_w \times C_{\text{in}} \times C_{\text{out}}}$，输出空间尺寸为 $H_{\text{out}} \times W_{\text{out}}$。</p>
+<p>对每一个样本 $n$ 和每一个输出空间坐标 $(i, j)$，提取对应的输入局部感受野窗口 $X[n,\; i\cdot s : i\cdot s + K_h,\; j\cdot s : j\cdot s + K_w,\; :]$（形状为 $K_h \times K_w \times C_{\text{in}}$），将其拉平为一行长度为 $K_h K_w C_{\text{in}}$ 的向量。所有 $N \cdot H_{\text{out}} \cdot W_{\text{out}}$ 个窗口堆叠起来，构成矩阵 $X_{\text{col}}$：</p>
+<p>\[
+X_{\text{col}} \in \mathbb{R}^{(N \cdot H_{\text{out}} \cdot W_{\text{out}}) \times (K_h \cdot K_w \cdot C_{\text{in}})}, \qquad
+W_{\text{mat}} = \operatorname{reshape}(W) \in \mathbb{R}^{(K_h \cdot K_w \cdot C_{\text{in}}) \times C_{\text{out}}}
+\]</p>
+<p>整层多通道 2D 卷积彻底等价于<strong>单次大型稠密矩阵乘法（GEMM）</strong>：</p>
+<p>\[
+Y_{\text{mat}} = X_{\text{col}}\, W_{\text{mat}} \in \mathbb{R}^{(N \cdot H_{\text{out}} \cdot W_{\text{out}}) \times C_{\text{out}}}
+\]</p>
+<p>最后执行零拷贝 <code>reshape</code> 还原四维张量：$Y = \operatorname{reshape}(Y_{\text{mat}},\, (N, H_{\text{out}}, W_{\text{out}}, C_{\text{out}}))$。</p>
+<pre><code class="hljs language-text">输入张量 X (N, H, W, C_in)         Im2col 展开矩阵 X_col                 权重矩阵 W_mat              输出矩阵 Y_mat
+                                   [ M = N*H_out*W_out, K = Kh*Kw*Cin ]  [ K = Kh*Kw*Cin, N_c = Cout ] [ M, Cout ]
+  ┌───────────┐
+  │[patch 0,0]│─ ─ ─ ─ ─ ─ ─ ─ ─▶ ┌────────────────────────────────┐   ┌──────────────┐            ┌──────────────┐
+  │ [patch 0,1]─ ─ ─ ─ ─ ─ ─ ─ ─▶ │ patch(0,0,0) 展平 (Kh*Kw*Cin)  │   │  W[0,0,:,:]  │            │ Y[0,0,0, :]  │
+  │   ...     │                   │ patch(0,0,1) 展平 (Kh*Kw*Cin)  │ × │  W[0,1,:,:]  │     =      │ Y[0,0,1, :]  │
+  └───────────┘                   │             ...                │   │     ...      │            │     ...      │
+                                  │ patch(N-1,Ho-1,Wo-1) 展平      │   │ W[Kh-1,Kw-1] │            │Y[N-1,Ho-1,..]│
+                                  └────────────────────────────────┘   └──────────────┘            └──────────────┘
+                                                                                                           │ reshape
+                                                                                                           ▼
+                                                                                                   输出 Y (N, H_out, W_out, C_out)
+</code></pre>
+<h3 id="33-零拷贝-strided-视图预览lecture-14-核心技巧">3.3 零拷贝 Strided 视图预览（Lecture 14 核心技巧）</h3>
+<p>利用 NDArray 的步长元数据（<code>as_strided</code>），我们甚至可以先不复制数据、仅修改 <code>shape</code> 与 <code>strides</code> 就构造出逻辑上的 6D 滑窗张量 $(N, H_{\text{out}}, W_{\text{out}}, K_h, K_w, C_{\text{in}})$，再调用一次 <code>compact()</code> 物化为连续内存送入 GEMM：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">conv2d_im2col_nhwc</span>(<span class="hljs-params">X: np.ndarray, W: np.ndarray, stride: <span class="hljs-built_in">int</span> = <span class="hljs-number">1</span>, padding: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span></span>) -&gt; np.ndarray:
+    <span class="hljs-string">&quot;&quot;&quot;
+    NHWC + KKIO 布局下基于 as_strided + GEMM 的多通道 2D 卷积参考实现
+    X: (N, H, W, C_in), W: (K_h, K_w, C_in, C_out)
+    &quot;&quot;&quot;</span>
+    N, H, W_in, C_in = X.shape
+    K_h, K_w, C_in_w, C_out = W.shape
+    <span class="hljs-keyword">assert</span> C_in == C_in_w
+
+    <span class="hljs-comment"># 1. 在空间维 (H, W) 上零填充，通道维和 Batch 维不填充</span>
+    <span class="hljs-keyword">if</span> padding &gt; <span class="hljs-number">0</span>:
+        X_pad = np.pad(X, ((<span class="hljs-number">0</span>, <span class="hljs-number">0</span>), (padding, padding), (padding, padding), (<span class="hljs-number">0</span>, <span class="hljs-number">0</span>)), mode=<span class="hljs-string">&quot;constant&quot;</span>)
+    <span class="hljs-keyword">else</span>:
+        X_pad = X
+
+    H_out = (X_pad.shape[<span class="hljs-number">1</span>] - K_h) // stride + <span class="hljs-number">1</span>
+    W_out = (X_pad.shape[<span class="hljs-number">2</span>] - K_w) // stride + <span class="hljs-number">1</span>
+
+    <span class="hljs-comment"># 2. 利用 as_strided 构造 6D 滑窗视图: (N, H_out, W_out, K_h, K_w, C_in)</span>
+    sN, sH, sW, sC = X_pad.strides
+    view_shape = (N, H_out, W_out, K_h, K_w, C_in)
+    view_strides = (sN, sH * stride, sW * stride, sH, sW, sC)
+    X_6d = np.lib.stride_tricks.as_strided(X_pad, shape=view_shape, strides=view_strides)
+
+    <span class="hljs-comment"># 3. compact 并 reshape 为 2D 矩阵 X_col: (N * H_out * W_out, K_h * K_w * C_in)</span>
+    X_col = np.ascontiguousarray(X_6d).reshape(N * H_out * W_out, K_h * K_w * C_in)
+    W_mat = W.reshape(K_h * K_w * C_in, C_out)
+
+    <span class="hljs-comment"># 4. 单次 GEMM + reshape 回 NHWC</span>
+    Y_mat = X_col @ W_mat
+    <span class="hljs-keyword">return</span> Y_mat.reshape(N, H_out, W_out, C_out)
+</code></pre>
+<h3 id="34-显存开销账本与生产级演进explicit-im2col-vs-implicit-gemm">3.4 显存开销账本与生产级演进：Explicit Im2col vs Implicit GEMM</h3>
+<p>显式构造 $X_{\text{col}}$ 有一个致命的硬件代价——<strong>显存膨胀（Memory Footprint Amplification）</strong>。由于相邻滑窗存在大量重叠像素，当 $s = 1$ 且 $H_{\text{out}} \approx H$ 时，$X_{\text{col}}$ 的元素总数约为原输入张量 $X$ 的 $K_h \cdot K_w$ 倍：</p>
+<ul>
+<li>对 $3 \times 3$ 卷积，显存占用放大约 <strong>$9\times$</strong>；</li>
+<li>对 $7 \times 7$ 首层卷积（如 ResNet 第一层），若 $s=1$ 将放大近 <strong>$49\times$</strong>（即便 $s=2$ 也有 $49/4 \approx 12.25\times$）！</li>
+</ul>
+<p>同时，显式 <code>im2col</code> 需要先从 DRAM 读 $X$、写 $X_{\text{col}}$ 回 DRAM，再由 GEMM 从 DRAM 读回 $X_{\text{col}}$，白白多出一次庞大的全局内存读写往返。</p>
+<p>因此，工业级库（cuDNN、CUTLASS、Triton）普遍采用 <strong>Implicit GEMM（隐式矩阵乘）</strong>：</p>
+<ul>
+<li><strong>核心思想</strong>：<strong>绝不在 Global Memory（HBM）中物化 $X_{\text{col}}$</strong>！而是在 GEMM 的 Tiled Kernel 内部，当线程块（Thread Block）从 HBM 搬运输入分块（Tile）到片上 Shared Memory 时，直接根据坐标映射公式实时计算 <code>(n, h_out, w_out, kh, kw, c_in) -&gt; (n, h_out*s + kh - p, w_out*s + kw - p, c_in)</code> 并取数。</li>
+<li><strong>额外算法家族</strong>：除了 Im2col / Implicit GEMM，小卷积核（如 $3\times 3, s=1$）还可采用 <strong>Winograd 算法</strong>（将 $2\times 2$ 输出块的 $3\times 3$ 卷积乘法数从 36 降至 16，理论提速 $2.25\times$），而超大卷积核（如 $k \ge 11$）则可转至频域利用 <strong>FFT（快速傅里叶变换）</strong> 降低渐近复杂度。</li>
+</ul>
+<hr>
+<h2 id="四paddingstridedilation-与-grouped-conv-的精确数学">四、Padding、Stride、Dilation 与 Grouped Conv 的精确数学</h2>
+<h3 id="41-统一输出空间尺寸公式推导">4.1 统一输出空间尺寸公式推导</h3>
+<p>设输入空间高度为 $H$（宽度 $W$ 完全对称）、双侧对称填充为 $p$、卷积核大小为 $k$、步幅为 $s \ge 1$、膨胀率为 $d \ge 1$（标准卷积 $d = 1$）。</p>
+<p><strong>第一步：计算膨胀后的等效核跨度（Effective Kernel Size）</strong>。
+在核的 $k$ 个采样点之间共有 $k - 1$ 个间隔，膨胀率 $d$ 意味着相邻两个采样点中心间距为 $d$（中间插入 $d - 1$ 个零），因此实际覆盖的输入跨度为：</p>
+<p>\[
+k_{\text{eff}} = (k - 1) \cdot d + 1
+\]</p>
+<ul>
+<li>当 $d = 1$（标准卷积）：$k_{\text{eff}} = k$；</li>
+<li>当 $k = 3, d = 2$（Slide 22 右图）：$k_{\text{eff}} = 2 \times 2 + 1 = 5$。</li>
+</ul>
+<p><strong>第二步：计算可容纳的合法滑动位置数</strong>。
+填充后的输入总长度为 $H_{\text{pad}} = H + 2p$。第一个窗口占据 $[0,\; k_{\text{eff}} - 1]$，此后每向右滑动 1 步起点增加 $s$，最大合法起点下标满足 $m \cdot s + k_{\text{eff}} \le H + 2p$，即 $m_{\max} = \left\lfloor \frac{H + 2p - k_{\text{eff}}}{s} \right\rfloor$。加上起点 $m = 0$，总输出尺寸为：</p>
+<p>\[
+H_{\text{out}} = \left\lfloor \frac{H + 2p - d(k - 1) - 1}{s} \right\rfloor + 1
+\]</p>
+<p><strong>用统一公式立刻验证讲义中的全部图示</strong>：</p>
+<ol>
+<li><strong>Slide 19 左图（无填充）</strong>：$H=4, k=3, p=0, s=1, d=1 \Rightarrow H_{\text{out}} = \lfloor (4 + 0 - 2 - 1)/1 \rfloor + 1 = 2$。</li>
+<li><strong>Slide 19 右图（Same Padding）</strong>：$H=4, k=3, p=1, s=1, d=1 \Rightarrow H_{\text{out}} = \lfloor (4 + 2 - 2 - 1)/1 \rfloor + 1 = 4$。</li>
+<li><strong>Slide 20 右图（Strided Conv）</strong>：$H=4, k=3, p=1, s=2, d=1 \Rightarrow H_{\text{out}} = \lfloor (4 + 2 - 2 - 1)/2 \rfloor + 1 = \lfloor 1.5 \rfloor + 1 = 2$。</li>
+<li><strong>Slide 22 右图（Dilation $=2$）</strong>：$H=4, k=3, p=1, s=1, d=2 \Rightarrow H_{\text{out}} = \lfloor (4 + 2 - 4 - 1)/1 \rfloor + 1 = 2$。</li>
+</ol>
+<figure class="book-figure"><img src="../../assets/images/lec11_s19.png" alt="Lecture 11 Slide 19：Padding 保持空间分辨率机制——当 s=1, d=1 且 k 为奇数时，设置 p=(k-1)/2 保证 H_out = H" loading="lazy" /><figcaption>Lecture 11 Slide 19：Padding 保持空间分辨率机制——当 s=1, d=1 且 k 为奇数时，设置 p=(k-1)/2 保证 H_out = H</figcaption></figure>
+<p>由此可得一般情况下的 <strong>Same Padding 条件</strong>（令 $s = 1$ 且 $H_{\text{out}} = H$）：</p>
+<p>\[
+2p = d(k - 1) \implies p = \frac{d(k - 1)}{2}
+\]</p>
+<ul>
+<li>当 $d = 1$ 且 $k$ 为奇数时，退化为 Slide 19 的经典公式 $p = (k - 1)/2$；</li>
+<li>当 $d > 1$ 时（如 Slide 22），必须将填充扩大 $d$ 倍（$k=3, d=2$ 需要 $p = 2$ 才能维持 $4\times 4$ 同尺寸输出）。</li>
+</ul>
+<h3 id="42-多层堆叠的感受野receptive-field递推">4.2 多层堆叠的感受野（Receptive Field）递推</h3>
+<p>为什么现代 CNN（如 VGG / ResNet）偏好堆叠多个 $3\times 3$ 卷积而不是使用单个大核（如 $7\times 7$）？我们可以用精确的感受野递推公式定量分析。</p>
+<p>设第 $l$ 层特征图中单个像素对应原图的感受野边长为 $R_l$（初始输入层 $R_0 = 1$），前 $l-1$ 层的累积下采样倍率（Jump）为 $J_{l-1} = \prod_{i=1}^{l-1} s_i$（其中 $J_0 = 1$）。第 $l$ 层卷积核跨度为 $k_{\text{eff}, l} - 1 = d_l(k_l - 1)$，在原图坐标上每跨 1 格相当于 $J_{l-1}$ 个原图像素，因此：</p>
+<p>\[
+R_l = R_{l-1} + d_l (k_l - 1) \cdot J_{l-1}, \qquad J_l = J_{l-1} \cdot s_l
+\]</p>
+<p><strong>对比</strong>：连续堆叠 3 层 $3\times 3$ 卷积（$s=1, d=1$）：</p>
+<ul>
+<li>$R_1 = 3,\; R_2 = 5,\; R_3 = 7$，与单层 $7\times 7$ 卷积拥有<strong>完全相同的 $7\times 7$ 感受野</strong>；</li>
+<li>参数量对比（假设通道数均为 $C$）：3 层 $3\times 3$ 共 $3 \times (9 C^2) = 27 C^2$，而单层 $7\times 7$ 需要 $49 C^2$（节省 <strong>45% 参数与 FLOPs</strong>），且中间多出了两层非线性激活函数，表达能力更强！</li>
+</ul>
+<h3 id="43-分组卷积与深度可分离卷积的块对角结构">4.3 分组卷积与深度可分离卷积的块对角结构</h3>
+<p>在 Slide 21 的分组卷积（Grouped Convolution）中，将输入与输出通道均分为 $G$ 组（要求 $G \mid C_{\text{in}}$ 且 $G \mid C_{\text{out}}$），每组仅在 $C_{\text{in}}/G \to C_{\text{out}}/G$ 内部做全通道卷积。在 Slide 17 的矩阵-向量视角下，每个空间偏移 $(a, b)$ 处的权重矩阵 $\mathbf{W}_{a, b} \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}}}$ 被约束为<strong>块对角矩阵</strong>：</p>
+<p>\[
+\mathbf{W}_{a, b} =
+\begin{bmatrix}
+\mathbf{W}_{a,b}^{(1)} & \mathbf{0} & \cdots & \mathbf{0} \\
+\mathbf{0} & \mathbf{W}_{a,b}^{(2)} & \cdots & \mathbf{0} \\
+\vdots & \vdots & \ddots & \vdots \\
+\mathbf{0} & \mathbf{0} & \cdots & \mathbf{W}_{a,b}^{(G)}
+\end{bmatrix},
+\qquad \mathbf{W}_{a,b}^{(g)} \in \mathbb{R}^{(C_{\text{out}}/G) \times (C_{\text{in}}/G)}
+\]</p>
+<ul>
+<li><strong>参数量与 FLOPs 缩减</strong>：单层参数从 $K_h K_w C_{\text{in}} C_{\text{out}}$ 降至 $G \cdot K_h K_w \frac{C_{\text{in}}}{G}\frac{C_{\text{out}}}{G} = \frac{1}{G} K_h K_w C_{\text{in}} C_{\text{out}}$，<strong>严格缩减 $G$ 倍</strong>。</li>
+<li><strong>极端特例——深度卷积（Depthwise Conv）</strong>：令 $G = C_{\text{in}} = C_{\text{out}}$，此时每个输入通道仅配 1 个 $k\times k$ 滤波器，通道间零交互；随后紧跟一个 $1\times 1$ 逐点卷积（Pointwise Conv）混合通道信息，即构成 MobileNet / ConvNeXt 的核心原语——<strong>深度可分离卷积（Depthwise Separable Convolution）</strong>。</li>
+</ul>
+<hr>
+<h2 id="五卷积反向传播与转置卷积transposed-convolution完整推导">五、卷积反向传播与转置卷积（Transposed Convolution）完整推导</h2>
+<p>在反向模式自动微分中，给定前向输出 $Z = \operatorname{conv}(X, W)$ 及上游标量损失对输出的伴随梯度 $\bar{Z} = \frac{\partial \mathcal{L}}{\partial Z}$（形状与 $Z$ 完全相同），我们需要严格推导并高效计算：</p>
+<ol>
+<li><strong>输入梯度（Input Gradient / Data Grad）</strong>：$\bar{X} = \frac{\partial \mathcal{L}}{\partial X}$</li>
+<li><strong>权重梯度（Weight Gradient / Filter Grad）</strong>：$\bar{W} = \frac{\partial \mathcal{L}}{\partial W}$</li>
+</ol>
+<h3 id="51-输入梯度-barx从-1d-toeplitz-矩阵转置到一般-2d-转置卷积">5.1 输入梯度 $\bar{X}$：从 1D Toeplitz 矩阵转置到一般 2D 转置卷积</h3>
+<figure class="book-figure"><img src="../../assets/images/lec11_s26.png" alt="Lecture 11 Slide 26：1D 零填充卷积展开为 Toeplitz 矩阵乘积 \hat{W}x，其反向传播即为左乘转置矩阵 \hat{W}^T" loading="lazy" /><figcaption>Lecture 11 Slide 26：1D 零填充卷积展开为 Toeplitz 矩阵乘积 \hat{W}x，其反向传播即为左乘转置矩阵 \hat{W}^T</figcaption></figure>
+<p><strong>第一步：从 $s = 1$ 的 1D 情况洞察核心结构（Slides 26–27）</strong>。
+当 $x \in \mathbb{R}^5, w \in \mathbb{R}^3, p = 1, s = 1$ 时，$z = \widehat{W} x$ 的转置乘法 $\bar{x} = \widehat{W}^T \bar{z}$ 展开为：</p>
+<p>\[
+\begin{bmatrix} \bar{x}_1 \\ \bar{x}_2 \\ \bar{x}_3 \\ \bar{x}_4 \\ \bar{x}_5 \end{bmatrix}
+=
+\begin{bmatrix}
+w_2 & w_1 & 0 & 0 & 0 \\
+w_3 & w_2 & w_1 & 0 & 0 \\
+0 & w_3 & w_2 & w_1 & 0 \\
+0 & 0 & w_3 & w_2 & w_1 \\
+0 & 0 & 0 & w_3 & w_2
+\end{bmatrix}
+\begin{bmatrix} \bar{z}_1 \\ \bar{z}_2 \\ \bar{z}_3 \\ \bar{z}_4 \\ \bar{z}_5 \end{bmatrix}
+=
+\operatorname{pad}(\bar{z}, 1) * [w_3,\; w_2,\; w_1]
+\]</p>
+<p>如果原始卷积<strong>没有填充</strong>（$p = 0$），例如 $x \in \mathbb{R}^5, w \in \mathbb{R}^3 \implies z \in \mathbb{R}^3$，则前向矩阵 $\widehat{W} \in \mathbb{R}^{3\times 5}$ 与转置矩阵 $\widehat{W}^T \in \mathbb{R}^{5\times 3}$ 为：</p>
+<p>\[
+\widehat{W} =
+\begin{bmatrix}
+w_1 & w_2 & w_3 & 0 & 0 \\
+0 & w_1 & w_2 & w_3 & 0 \\
+0 & 0 & w_1 & w_2 & w_3
+\end{bmatrix}
+\implies
+\widehat{W}^T =
+\begin{bmatrix}
+w_1 & 0 & 0 \\
+w_2 & w_1 & 0 \\
+w_3 & w_2 & w_1 \\
+0 & w_3 & w_2 \\
+0 & 0 & w_3
+\end{bmatrix}
+\]</p>
+<p>观察 $\widehat{W}^T \bar{z}$ 的每一行：$\bar{x}_1 = w_1 \bar{z}_1$，$\bar{x}_2 = w_2 \bar{z}_1 + w_1 \bar{z}_2$，$\bar{x}_3 = w_3 \bar{z}_1 + w_2 \bar{z}_2 + w_1 \bar{z}_3 \dots$ 这恰恰是给 $\bar{z}$ 两端各填充 $p_{\text{back}} = k - 1 = 2$ 个零（称为 <strong>Full Convolution</strong>）后再与翻转核 $[w_3, w_2, w_1]$ 做互相关！</p>
+<p>推广至任意前向填充 $p$（当 $s = 1$）：前向在 $x$ 上每增 1 圈填充，相当于从 $\widehat{W}$ 的两端各裁掉 1 列，对应 $\widehat{W}^T$ 两端各裁掉 1 行，因此反向填充长度严格等于：</p>
+<p>\[
+p_{\text{back}} = k - 1 - p
+\]</p>
+<ul>
+<li>验证 $p = 0$（Valid Conv）$\implies p_{\text{back}} = k - 1$（Full Conv）；</li>
+<li>验证 $p = (k - 1)/2$（Same Conv）$\implies p_{\text{back}} = (k - 1)/2$（仍为 Same Conv，正是 Slide 27 的情形！）。</li>
+</ul>
+<p><strong>第二步：推广至带步幅 $s > 1$ 的卷积——为什么必须对 $\bar{z}$ 做零插值膨胀（Dilate）？</strong></p>
+<p>设 $x \in \mathbb{R}^5, w \in \mathbb{R}^3, p = 0, s = 2$，此时输出 $z \in \mathbb{R}^2$：</p>
+<ul>
+<li>$z_1 = w_1 x_1 + w_2 x_2 + w_3 x_3$</li>
+<li>$z_2 = w_1 x_3 + w_2 x_4 + w_3 x_5$</li>
+</ul>
+<p>写出对应的矩阵 $\widehat{W} \in \mathbb{R}^{2 \times 5}$ 及其转置 $\widehat{W}^T \in \mathbb{R}^{5 \times 2}$：</p>
+<p>\[
+\widehat{W} =
+\begin{bmatrix}
+w_1 & w_2 & w_3 & 0 & 0 \\
+0 & 0 & w_1 & w_2 & w_3
+\end{bmatrix}
+\implies
+\bar{x} = \widehat{W}^T \bar{z} =
+\begin{bmatrix}
+w_1 & 0 \\
+w_2 & 0 \\
+w_3 & w_1 \\
+0 & w_2 \\
+0 & w_3
+\end{bmatrix}
+\begin{bmatrix} \bar{z}_1 \\ \bar{z}_2 \end{bmatrix}
+=
+\begin{bmatrix}
+w_1 \bar{z}_1 \\
+w_2 \bar{z}_1 \\
+w_3 \bar{z}_1 + w_1 \bar{z}_2 \\
+w_2 \bar{z}_2 \\
+w_3 \bar{z}_2
+\end{bmatrix}
+\]</p>
+<p>将 $\bar{z} = [\bar{z}_1, \bar{z}_2]$ 相邻元素之间插入 $s - 1 = 1$ 个零，得到膨胀向量 $\tilde{z} = \operatorname{dilate}(\bar{z}, s-1) = [\bar{z}_1, 0, \bar{z}_2]$，再在其两端各填 $p_{\text{back}} = k - 1 - p = 2$ 个零得到 $[0, 0, \bar{z}_1, 0, \bar{z}_2, 0, 0]$，与翻转核 $[w_3, w_2, w_1]$ 以步幅 $1$ 做标准互相关：</p>
+<ul>
+<li>窗口 1：$[0, 0, \bar{z}_1] \cdot [w_3, w_2, w_1] = w_1 \bar{z}_1$</li>
+<li>窗口 2：$[0, \bar{z}_1, 0] \cdot [w_3, w_2, w_1] = w_2 \bar{z}_1$</li>
+<li>窗口 3：$[\bar{z}_1, 0, \bar{z}_2] \cdot [w_3, w_2, w_1] = w_3 \bar{z}_1 + w_1 \bar{z}_2$</li>
+<li>窗口 4：$[0, \bar{z}_2, 0] \cdot [w_3, w_2, w_1] = w_2 \bar{z}_2$</li>
+<li>窗口 5：$[\bar{z}_2, 0, 0] \cdot [w_3, w_2, w_1] = w_3 \bar{z}_2$</li>
+</ul>
+<p><strong>丝毫不差！</strong> 这就是著名的<strong>转置卷积（Transposed Convolution / Fractionally-Strided Convolution）</strong>的数学实质：</p>
+<blockquote>
+<p><strong>步幅为 $s$ 的前向卷积的伴随算子，等价于对上游梯度 $\bar{z}$ 执行 $(s - 1)$ 零插值膨胀，再与“空间 $180^\circ$ 翻转 + 通道转置”后的卷积核做步幅为 $1$、填充为 $p_{\text{back}} = k - 1 - p$ 的标准卷积。</strong></p>
+</blockquote>
+<p><strong>第三步：扩展至多通道 4D 张量（通道转置规则）</strong>。
+在 Slide 17 的矩阵-向量形式中，$\mathbf{z}_{i,j} = \sum_{a,b} \mathbf{W}_{a,b}\, \mathbf{x}_{i+a, j+b}$，对每个局部矩阵-向量乘积求伴随都会使 $\mathbf{W}_{a,b} \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}}}$ 转置为 $\mathbf{W}_{a,b}^T \in \mathbb{R}^{C_{\text{in}} \times C_{\text{out}}}$。对应到 Needle 的 <code>KKIO</code> 权重张量 $W \in \mathbb{R}^{K_h \times K_w \times C_{\text{in}} \times C_{\text{out}}}$：</p>
+<p>\[
+W_{\text{back}} = \operatorname{transpose}\!\Big(\operatorname{flip}(W,\; \text{axes}=(0, 1)),\; (0, 1, 3, 2)\Big) \in \mathbb{R}^{K_h \times K_w \times C_{\text{out}} \times C_{\text{in}}}
+\]</p>
+<p>于是多通道 2D 输入梯度可写成简洁的纯卷积调用（假设 $H + 2p - k$ 能被 $s$ 整除）：</p>
+<p>\[
+\bar{X} = \operatorname{conv}\!\Big(\operatorname{dilate}(\bar{Z},\; \text{axes}=(1, 2),\; \text{dilation}=s-1),\; W_{\text{back}},\; \text{stride}=1,\; \text{padding}=k - 1 - p\Big)
+\]</p>
+<div class="callout"><p><strong>HW4 边界余数陷阱：当 $(H + 2p - k) \bmod s \ne 0$ 时怎么办？</strong>
+例如 $H = 4, k = 3, p = 1, s = 2$（Slide 20 右图），前向输出 $H_{\text{out}} = \lfloor (4+2-3)/2 \rfloor + 1 = 2$，注意前向滑窗起点只走到 $0$ 和 $2$，填充后的最后一行（原图第 4 行右侧/底侧的某些零元素或边界像素）可能存在余数 $r = (H + 2p - k) \bmod s = 1$。</p>
+<ul>
+<li>若使用 <code>dilate(Z_bar, s-1)</code>（末尾<strong>不</strong>补额外零，即长度 $(H_{\text{out}}-1)s + 1 = 3$），加上两侧 $p_{\text{back}} = 1$，反向卷积输出长度为 $3 + 2 - 3 + 1 = 3 \ne 4$！缺少的那 $r = 1$ 个边界位置（在 PyTorch <code>ConvTranspose2d</code> 中即参数 <code>output_padding</code>）梯度严格为 0，必须在右/下侧补零；</li>
+<li><strong>Needle HW4 的优雅实现</strong>：在 Needle 中，<code>ops.dilate(Z_bar, axes=(1, 2), dilation=s-1)</code> 的定义会在<strong>每个元素之后（包括最后一个元素之后）</strong>都插入 $s - 1$ 个零，使长度变为 $H_{\text{out}} \cdot s = 4$！此时只需根据 $H$ 的精确尺寸，在必要时对反向卷积结果切片或调整填充即可完美对齐 $(N, H, W, C_{\text{in}})$。</li>
+</ul>
+</div>
+<h3 id="52-权重梯度-barwim2col-转置与以梯度为核的卷积等价性">5.2 权重梯度 $\bar{W}$：Im2col 转置与“以梯度为核”的卷积等价性</h3>
+<p>回到 Slide 28（Version 2）：前向计算可写作 $Y_{\text{mat}} = X_{\text{col}} W_{\text{mat}}$。根据矩阵乘法求导法则：</p>
+<p>\[
+\bar{W}_{\text{mat}} = X_{\text{col}}^T\, \bar{Y}_{\text{mat}} \in \mathbb{R}^{(K_h K_w C_{\text{in}}) \times C_{\text{out}}}
+\]</p>
+<p>其中 $\bar{Y}_{\text{mat}} = \operatorname{reshape}(\bar{Z},\; (N H_{\text{out}} W_{\text{out}},\, C_{\text{out}}))$。这是基于 <code>im2col</code> 直接求 $\bar{W}$ 的标准路径——只需再做一次 GEMM！</p>
+<p><strong>更进一步：如何在 Needle 中直接调用 <code>ops.conv</code> 自身来计算 $\bar{W}$？（HW4 标准解法）</strong></p>
+<p>写出 $\bar{W}$ 的分量求和定义（以 $s = 1$ 为例，对 $s > 1$ 先对 $\bar{Z}$ 执行 <code>dilate(s - 1)</code> 记为 $\tilde{Z}$）：</p>
+<p>\[
+\bar{W}[a, b, r, c] = \sum_{n=0}^{N-1} \sum_{i=0}^{H_{\text{out}}-1} \sum_{j=0}^{W_{\text{out}}-1} X_{\text{pad}}[n,\; i\cdot s + a,\; j\cdot s + b,\; r] \cdot \bar{Z}[n, i, j, c]
+\]</p>
+<p>观察上述求和的索引角色互换：</p>
+<ul>
+<li>归约（求和）维度是 $n$（Batch）以及 $(i, j)$（空间滑动窗口）；</li>
+<li>自由输出维度是 $(a, b)$（新输出的空间坐标！）、$r$（新输出的 Batch 维！）与 $c$（新输出的 Output Channel 维！）。</li>
+</ul>
+<p>把 $X$ 的轴从 $(N, H, W, C_{\text{in}})$ 重排为 <strong>$(C_{\text{in}}, H, W, N)$</strong>（将 $C_{\text{in}}$ 当作“伪 Batch”，将 $N$ 当作“伪输入通道”），同时把 $\tilde{Z}$ 从 $(N, H_{\text{dil}}, W_{\text{dil}}, C_{\text{out}})$ 重排为 <strong>$(H_{\text{dil}}, W_{\text{dil}}, N, C_{\text{out}})$</strong>（将空间维当作“伪卷积核尺寸”，$N$ 当作“伪输入通道”，$C_{\text{out}}$ 当作“伪输出通道”）：</p>
+<p>\[
+\text{tmp} = \operatorname{conv}\!\Big(\underbrace{X.\text{transpose}(3, 1, 2, 0)}_{(C_{\text{in}},\; H,\; W,\; N)},\; \underbrace{\tilde{Z}.\text{transpose}(1, 2, 0, 3)}_{(H_{\text{dil}},\; W_{\text{dil}},\; N,\; C_{\text{out}})},\; \text{stride}=1,\; \text{padding}=p\Big)
+\]</p>
+<p>所得张量 <code>tmp</code> 的形状为 $(C_{\text{in}}, K_h, K_w, C_{\text{out}})$，最后做一次轴重排 <code>transpose(1, 2, 0, 3)</code> 即精确还原为 $\bar{W} \in \mathbb{R}^{K_h \times K_w \times C_{\text{in}} \times C_{\text{out}}}$！</p>
+<h3 id="53-卷积前向与反向三大算子统一速查表nhwc-kkio-约定">5.3 卷积前向与反向三大算子统一速查表（<code>NHWC</code> + <code>KKIO</code> 约定）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">计算阶段</th>
+<th style="text-align:left">Im2col GEMM 形式</th>
+<th style="text-align:left">等价 <code>conv</code> 算子形式（Needle HW4）</th>
+<th style="text-align:left">核翻转？</th>
+<th style="text-align:left">通道 / 轴变换</th>
+<th style="text-align:left">反向填充 / 膨胀</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>前向 $Z$</strong></td>
+<td style="text-align:left">$X_{\text{col}} W_{\text{mat}}$</td>
+<td style="text-align:left">$\operatorname{conv}(X, W, s, p)$</td>
+<td style="text-align:left">否</td>
+<td style="text-align:left">无</td>
+<td style="text-align:left">填充 $p$，步幅 $s$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>输入梯度 $\bar{X}$</strong></td>
+<td style="text-align:left">$\operatorname{col2im}(\bar{Y}_{\text{mat}} W_{\text{mat}}^T)$</td>
+<td style="text-align:left">$\operatorname{conv}(\tilde{Z}, W_{\text{back}}, 1, p_{\text{back}})$</td>
+<td style="text-align:left"><strong>是</strong>（轴 0, 1 翻转 $180^\circ$）</td>
+<td style="text-align:left">$W$ 交换 $C_{\text{in}} \leftrightarrow C_{\text{out}}$</td>
+<td style="text-align:left">$\bar{Z}$ 膨胀 $s-1$；填充 $k-1-p$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>权重梯度 $\bar{W}$</strong></td>
+<td style="text-align:left">$X_{\text{col}}^T \bar{Y}_{\text{mat}}$</td>
+<td style="text-align:left">$\operatorname{conv}(X^{T_{3120}}, \tilde{Z}^{T_{1203}}, 1, p)^{T_{1203}}$</td>
+<td style="text-align:left">否</td>
+<td style="text-align:left">$N$ 变为归约通道，$C_{\text{in}}$ 变为 Batch</td>
+<td style="text-align:left">$\bar{Z}$ 膨胀 $s-1$；保持原填充 $p$</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="六深度推导与自测思考题">六、深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1：Roofline 视角下对比 1×1、3×3 与 Depthwise 3×3 卷积的算术强度（Arithmetic Intensity）</summary><div class="details-body"><p><strong>题目</strong>：设输入特征图尺寸为 $H \times W$，输入输出通道数均为 $C$，批量大小 $N$，元素数据类型为 FP16（每元素 2 Bytes），步幅 $s=1$ 且使用 Same Padding。忽略激活函数与偏置，分别推导以下三种卷积的<strong>理论最小 DRAM 访存量（假设理想缓存无重复读取）</strong>、<strong>FLOPs（1 次 MAC 计 2 FLOPs）</strong>及<strong>算术强度（AI = FLOPs / Bytes）</strong>，并判断在 NVIDIA H100（FP16 算力约 $989\text{ TFLOP/s}$，HBM3 带宽 $3.35\text{ TB/s}$，拐点 $\text{AI}^* \approx 295\text{ FLOP/Byte}$）上哪类算子最容易陷入带宽受限（Memory-Bound）？</p>
+<ol>
+<li>标准 $1 \times 1$ 卷积</li>
+<li>标准 $3 \times 3$ 卷积</li>
+<li>Depthwise $3 \times 3$ 卷积（$G = C$）</li>
+</ol>
+<hr>
+<p><strong>分步解答</strong>：</p>
+<p>在理想片上缓存复用假设下，每种算子需读入一次输入 $X$、读入一次权重 $W$、写出一次输出 $Y$，总访存字节数为 $B = 2 \cdot (\text{elems}(X) + \text{elems}(Y) + \text{elems}(W))$。</p>
+<ol>
+<li>
+<p><strong>标准 $k \times k$ 卷积</strong>：</p>
+<ul>
+<li>计算量：$\text{FLOPs} = 2 \cdot N H W \cdot C^2 k^2$</li>
+<li>访存字节：$B = 2 \cdot (2 N H W C + k^2 C^2)$</li>
+<li>算术强度：
+\[
+     \text{AI}_{\text{std}} = \frac{N H W C^2 k^2}{2 N H W C + k^2 C^2} = \frac{1}{\frac{2}{C k^2} + \frac{1}{N H W}}
+     \]</li>
+<li>代入典型 ResNet 中层参数（$N=32, H=W=28, C=256$）：
+<ul>
+<li><strong>$1 \times 1$ 卷积（$k=1$）</strong>：$\text{AI} \approx \frac{1}{2/256 + 1/25088} \approx 127.4\text{ FLOP/Byte}$（仍低于 H100 拐点 295，处于轻微带宽受限区）；</li>
+<li><strong>$3 \times 3$ 卷积（$k=3$）</strong>：$\text{AI} \approx \frac{1}{2/(256 \times 9) + 1/25088} \approx 1101\text{ FLOP/Byte} \gg 295$，<strong>牢牢处于计算受限（Compute-Bound）区</strong>，能充分跑满 Tensor Core！</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>
+<p><strong>Depthwise $3 \times 3$ 卷积（$G = C, k = 3$）</strong>：</p>
+<ul>
+<li>计算量：每个通道独立做 $3\times 3$ 卷积，$\text{FLOPs} = 2 \cdot N H W C \cdot k^2$</li>
+<li>访存字节：$B = 2 \cdot (2 N H W C + k^2 C)$</li>
+<li>算术强度：
+\[
+     \text{AI}_{\text{dw}} = \frac{N H W C k^2}{2 N H W C + k^2 C} = \frac{k^2}{2 + \frac{k^2}{N H W}} < \frac{k^2}{2} = 4.5\text{ FLOP/Byte}
+     \]</li>
+</ul>
+</li>
+</ol>
+<p><strong>工程结论</strong>：
+Depthwise $3\times 3$ 卷积的算术强度存在与批量大小 $N$ 和通道数 $C$ <strong>完全无关的硬天花板 $k^2 / 2 = 4.5\text{ FLOP/Byte}$</strong>！在 H100 这种高算存比 GPU 上，即使把 FLOPs 削减了 $C$ 倍，Depthwise 卷积也会被严重钉死在 <strong>Memory-Bound</strong> 区域（硬件算力利用率不足 2%），因此大模型与 GPU 视觉骨干网络常需要算子融合（如将 Depthwise Conv 与前后 Pointwise / GeLU 融合成单 Kernel）甚至增大核尺寸（如 ConvNeXt 采用 $7\times 7$ Depthwise，将天花板从 $4.5$ 提至 $24.5$）来缓解带宽瓶颈。</p>
+</div></details>
+<details class="problem-details"><summary>思考题 2：手工推演带 Stride 与偶数输入尺寸的 2D 卷积反向传播（直击 HW4 边界对齐）</summary><div class="details-body"><p><strong>题目</strong>：考虑一个单样本、单通道 2D 卷积：输入 $X \in \mathbb{R}^{1 \times 4 \times 4 \times 1}$，卷积核 $W \in \mathbb{R}^{3 \times 3 \times 1 \times 1}$，前向参数 <code>stride = 2</code>、<code>padding = 1</code>。</p>
+<ol>
+<li>计算前向输出 $Z$ 的空间尺寸，并指出 $X$ 中哪些像素参与了 $Z$ 的计算、哪些边界元素被余数裁掉。</li>
+<li>写出利用 <code>ops.dilate</code>（Needle 语义：在每个元素<strong>之后</strong>插入 <code>dilation</code> 个零，长度为原长 $\times (\text{dilation}+1)$）计算输入梯度 $\bar{X}$ 与权重梯度 $\bar{W}$ 的精确形状演进与必要裁剪步骤。</li>
+</ol>
+<hr>
+<p><strong>分步解答</strong>：</p>
+<ol>
+<li>
+<p><strong>前向尺寸与滑窗落点</strong>：</p>
+<ul>
+<li>填充后输入 $X_{\text{pad}}$ 尺寸为 $(4 + 2) \times (4 + 2) = 6 \times 6$（下标 $0..5$，其中原图 $X$ 占据下标 $1..4$）。</li>
+<li>由统一公式：$H_{\text{out}} = \lfloor (4 + 2 - 3)/2 \rfloor + 1 = \lfloor 1.5 \rfloor + 1 = 2$，故 $Z$ 形状为 $(1, 2, 2, 1)$。</li>
+<li>滑窗起点仅取 $0$ 和 $2$，覆盖 $X_{\text{pad}}$ 的下标为 $[0, 1, 2]$ 和 $[2, 3, 4]$。注意：<strong>$X_{\text{pad}}$ 的第 $5$ 行与第 $5$ 列（恰好全为右侧/底侧填充的 $0$）完全未参与前向计算</strong>，原图 $X$ 的 16 个像素（下标 $1..4$）实际上全部参与了前向计算！</li>
+<li>余数 $r = (H + 2p - k) \bmod s = (4 + 2 - 3) \bmod 2 = 1$。</li>
+</ul>
+</li>
+<li>
+<p><strong>Needle 语义下的 $\bar{X}$ 精确形状演进</strong>：</p>
+<ul>
+<li>上游梯度 $\bar{Z}$ 形状：$(1, 2, 2, 1)$。</li>
+<li>执行 Needle <code>dilate(Z_bar, axes=(1, 2), dilation=1)</code>：由于在末尾也插入 1 个零，每个空间维从 $2$ 变为 $2 \times 2 = 4$（形如 $[\bar{z}_0, 0, \bar{z}_1, 0]$），得到 $\tilde{Z}$ 形状 $(1, 4, 4, 1)$。</li>
+<li>计算反向填充：$p_{\text{back}} = k - 1 - p = 3 - 1 - 1 = 1$。</li>
+<li>对 $\tilde{Z}$ 以 <code>stride = 1, padding = 1</code> 与翻转核 $W_{\text{back}}$ 卷积：输出空间尺寸为 $(4 + 2\times 1 - 3)/1 + 1 = 4$！</li>
+<li>核对第 4 个位置（下标 $3$）的值：由于 $\tilde{Z}$ 末尾补了 1 个 0，填充后的序列为 $[0, \bar{z}_0, 0, \bar{z}_1, 0, 0]$。
+<ul>
+<li>窗口 0：$[0, \bar{z}_0, 0] \cdot [w_2, w_1, w_0] = w_1 \bar{z}_0$（对应 $X$ 下标 0，恰好是前向窗口 0 的第 1 列 $w_1$！）</li>
+<li>窗口 1：$[\bar{z}_0, 0, \bar{z}_1] \cdot [w_2, w_1, w_0] = w_2 \bar{z}_0 + w_0 \bar{z}_1$（对应 $X$ 下标 1！）</li>
+<li>窗口 2：$[0, \bar{z}_1, 0] \cdot [w_2, w_1, w_0] = w_1 \bar{z}_1$（对应 $X$ 下标 2！）</li>
+<li>窗口 3：$[\bar{z}_1, 0, 0] \cdot [w_2, w_1, w_0] = w_2 \bar{z}_1$（对应 $X$ 下标 3，即 $X_{\text{pad}}$ 下标 4！）</li>
+</ul>
+</li>
+<li><strong>完全吻合！</strong> 无需任何裁剪即精确得到 $(1, 4, 4, 1)$。</li>
+</ul>
+</li>
+<li>
+<p><strong>Needle 语义下的 $\bar{W}$ 精确形状演进</strong>：</p>
+<ul>
+<li>注意 $\tilde{Z}$ 空间尺寸为 $4 \times 4$（末尾多出 $s - 1 = 1$ 个零），而真正对应有效滑窗跨度的“最小膨胀核”尺寸应为 $(H_{\text{out}} - 1)s + 1 = 3$。</li>
+<li>若直接拿 $(4, 4, 1, 1)$ 的 $\tilde{Z}$ 作为核去和填充后的 $X_{\text{pad}}$（$6\times 6$）做卷积，输出尺寸为 $(6 - 4)/1 + 1 = 3 = K_h$！让我们检验其第 3 个输出（对应 $w_2$）：它覆盖 $X_{\text{pad}}[2..5]$ 与 $[\bar{z}_0, 0, \bar{z}_1, 0]$ 点积，恰好为 $X_{\text{pad}}[2]\bar{z}_0 + X_{\text{pad}}[4]\bar{z}_1$，末尾那个 $0$ 正好把未参与前向计算的 $X_{\text{pad}}[5]$ 乘以零消去了！</li>
+<li><strong>关键推论（HW4 必考边界条件）</strong>：当且仅当 $H$ 能被 $s$ 整除且 $p = (k-1)/2$ 时，Needle 末尾补零的 <code>dilate</code> 与反向输出维度自动严丝合缝；更一般地，当 $H + 2p - K_h$ 的余数与 $s-1$ 不等时，需先将 <code>dilate</code> 后的 $\tilde{Z}$ 切片至 $(H_{\text{out}} - 1)s + 1$，再根据目标输出尺寸决定右侧补零量。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：证明 Im2col 显存膨胀系数，并比较深度可分离卷积与标准卷积的参数/计算节省比</summary><div class="details-body"><p><strong>题目</strong>：</p>
+<ol>
+<li>给定输入 $X \in \mathbb{R}^{N \times H \times W \times C_{\text{in}}}$ 与核大小 $k \times k$、步幅 $s$、Same Padding 的卷积层，导出显式 <code>im2col</code> 矩阵 $X_{\text{col}}$ 相对于原输入 $X$ 的显存倍率表达式；说明为什么当 $s = 2$ 时显式 <code>im2col</code> 的显存压力大幅减轻。</li>
+<li>将一层标准 $k \times k$ 卷积（$C_{\text{in}} \to C_{\text{out}}$）分解为“Depthwise $k \times k$ 卷积 + Pointwise $1 \times 1$ 卷积”，推导总参数量与 FLOPs 的理论压缩比。</li>
+</ol>
+<hr>
+<p><strong>分步解答</strong>：</p>
+<ol>
+<li>
+<p><strong>Im2col 显存膨胀倍率</strong>：</p>
+<ul>
+<li>原输入元素数：$E_X = N H W C_{\text{in}}$。</li>
+<li>$X_{\text{col}}$ 的形状为 $(N H_{\text{out}} W_{\text{out}}) \times (k^2 C_{\text{in}})$，其中 $H_{\text{out}} \approx H / s,\; W_{\text{out}} \approx W / s$。</li>
+<li>显存倍率：
+\[
+     \frac{E_{X_{\text{col}}}}{E_X} = \frac{N \cdot (H/s) \cdot (W/s) \cdot k^2 C_{\text{in}}}{N H W C_{\text{in}}} \approx \frac{k^2}{s^2}
+     \]</li>
+<li>当 $k = 3, s = 1$ 时倍率为 $9\times$；而当 $s = 2$ 时倍率骤降至 $9/4 = 2.25\times$（因为滑窗跳格大幅减少了窗口重叠度，输出行数锐减为原来的 $1/4$）。</li>
+</ul>
+</li>
+<li>
+<p><strong>深度可分离卷积（Depthwise Separable Conv）的压缩比</strong>：</p>
+<ul>
+<li>标准卷积参数量（与每像素 MACs 成正比）：$P_{\text{std}} = k^2 C_{\text{in}} C_{\text{out}}$。</li>
+<li>深度可分离卷积参数量：Depthwise 层 $k^2 C_{\text{in}}$ + Pointwise 层 $1^2 C_{\text{in}} C_{\text{out}}$，总计 $P_{\text{sep}} = k^2 C_{\text{in}} + C_{\text{in}} C_{\text{out}}$。</li>
+<li>压缩比（新 / 旧）：
+\[
+     \frac{P_{\text{sep}}}{P_{\text{std}}} = \frac{k^2 C_{\text{in}} + C_{\text{in}} C_{\text{out}}}{k^2 C_{\text{in}} C_{\text{out}}} = \frac{1}{C_{\text{out}}} + \frac{1}{k^2}
+     \]</li>
+<li>当 $k = 3, C_{\text{out}} = 256$ 时，$\frac{1}{256} + \frac{1}{9} \approx 0.115$，即参数与理论计算量直接降至标准卷积的 <strong>11.5%（约 $8.7\times$ 压缩）</strong>！但结合思考题 1 可知，在端侧带宽相对充裕或批处理极小的 CPU 上能兑现接近 $6\text{–}8\times$ 的实测加速，而在大吞吐 GPU 上需警惕 Depthwise 阶段的带宽受限问题。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec10/"><span class="pager-dir">← 上一节 (Lec 10)</span><span class="pager-title">L10 硬件加速与线性代数</span></a>
+        <a class="pager-card next" href="../lec12/"><span class="pager-dir">下一节 (Lec 12) →</span><span class="pager-title">L12 GPU 架构与并行加速</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一为什么全连接层不适用于图像参数计算与归纳偏置">一、为什么全连接层不适用于图像：参数、计算与归纳偏置</a></li><li class="toc-h3"><a href="#严格辨析信号处理卷积-vs-深度学习互相关">严格辨析：信号处理“卷积” vs 深度学习“互相关”</a></li><li class="toc-h2"><a href="#二多通道-2d-卷积与张量内存布局nhwc-vs-nchw">二、多通道 2D 卷积与张量内存布局：NHWC vs NCHW</a></li><li class="toc-h3"><a href="#21-从通道求和视角到矩阵-向量视角">2.1 从通道求和视角到矩阵-向量视角</a></li><li class="toc-h3"><a href="#22-硬件级张量布局剖析nhwc-vs-nchw">2.2 硬件级张量布局剖析：NHWC vs NCHW</a></li><li class="toc-h3"><a href="#23-权重张量轴序约定hw4-避坑指南">2.3 权重张量轴序约定（HW4 避坑指南）</a></li><li class="toc-h2"><a href="#三im2col-矩阵乘法降维lowering-convolution-to-gemm">三、Im2col 矩阵乘法降维（Lowering Convolution to GEMM）</a></li><li class="toc-h3"><a href="#31-为什么不能直接写-7-重嵌套循环">3.1 为什么不能直接写 7 重嵌套循环？</a></li><li class="toc-h3"><a href="#32-4d-批量多通道-im2col-完整维度推导">3.2 4D 批量多通道 im2col 完整维度推导</a></li><li class="toc-h3"><a href="#33-零拷贝-strided-视图预览lecture-14-核心技巧">3.3 零拷贝 Strided 视图预览（Lecture 14 核心技巧）</a></li><li class="toc-h3"><a href="#34-显存开销账本与生产级演进explicit-im2col-vs-implicit-gemm">3.4 显存开销账本与生产级演进：Explicit Im2col vs Implicit GEMM</a></li><li class="toc-h2"><a href="#四paddingstridedilation-与-grouped-conv-的精确数学">四、Padding、Stride、Dilation 与 Grouped Conv 的精确数学</a></li><li class="toc-h3"><a href="#41-统一输出空间尺寸公式推导">4.1 统一输出空间尺寸公式推导</a></li><li class="toc-h3"><a href="#42-多层堆叠的感受野receptive-field递推">4.2 多层堆叠的感受野（Receptive Field）递推</a></li><li class="toc-h3"><a href="#43-分组卷积与深度可分离卷积的块对角结构">4.3 分组卷积与深度可分离卷积的块对角结构</a></li><li class="toc-h2"><a href="#五卷积反向传播与转置卷积transposed-convolution完整推导">五、卷积反向传播与转置卷积（Transposed Convolution）完整推导</a></li><li class="toc-h3"><a href="#51-输入梯度-barx从-1d-toeplitz-矩阵转置到一般-2d-转置卷积">5.1 输入梯度 $\bar{X}$：从 1D Toeplitz 矩阵转置到一般 2D 转置卷积</a></li><li class="toc-h3"><a href="#52-权重梯度-barwim2col-转置与以梯度为核的卷积等价性">5.2 权重梯度 $\bar{W}$：Im2col 转置与“以梯度为核”的卷积等价性</a></li><li class="toc-h3"><a href="#53-卷积前向与反向三大算子统一速查表nhwc-kkio-约定">5.3 卷积前向与反向三大算子统一速查表（NHWC + KKIO 约定）</a></li><li class="toc-h2"><a href="#六深度推导与自测思考题">六、深度推导与自测思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 04：自动微分——前向模式与反向模式 AD · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="DAG 计算图、Adjoint（伴随量）、反向拓扑遍历与扩展计算图求高阶导" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec04/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link active" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 04 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 04：自动微分——前向模式与反向模式 AD</h1>
+        <p class="chapter-subtitle">DAG 计算图、Adjoint（伴随量）、反向拓扑遍历与扩展计算图求高阶导</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec04/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在 Lecture 03 中，我们已经体会到哪怕只是一个两层 ReLU MLP，手推矩阵梯度公式、手工核对维度转置并维护中间激活缓存也极易出错；一旦模型演进为带残差跳连、多头注意力或动态控制流的现代神经网络，人工推导梯度将彻底不可维护。本讲是从“手写反向传播”迈向“现代深度学习框架自动微分引擎（Needle / PyTorch / JAX）”的关键分水岭：我们将从线性代数本质（JVP vs VJP）、图论拓扑约束、扩展计算图变换以及张量内存生命周期四个维度，彻底吃透自动微分（Automatic Differentiation, AD）的数学原理与系统工程实现。</p>
+<h2 id="系统全局定位自动微分在深度学习栈中的角色">系统全局定位：自动微分在深度学习栈中的角色</h2>
+<p>在机器学习“假设类 $h_\theta(x)$ + 损失函数 $\ell$ + 优化器（SGD/Adam）”的三要素闭环中，自动微分引擎承担着<strong>将任意可微前向程序自动编译为等价梯度计算图</strong>的职责：</p>
+<pre><code class="hljs language-text">  高层模型定义 (Module / Transformer / ResNet)
+        │  声明前向组合：y = Loss(Model(x; θ))
+        ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  自动微分引擎 (Autograd / Lecture 04–05 &amp; HW1)           │
+  │  • 记录前向 DAG 计算图 (Value / Op / inputs)             │
+  │  • 反向拓扑排序 (DFS Post-Order Reversal)                │
+  │  • 扩展计算图构造 VJP 伴随节点 (支持高阶导与全图编译优化) │
+  └──────────────────────────────────────────────────────────┘
+        │  下发基础张量算子 (MatMul, Broadcast, Sum, Exp...)
+        ▼
+  底层张量与硬件加速后端 (NDArray / C++ SIMD / CUDA, Lec 10–14)
+</code></pre>
+<figure class="book-figure"><img src="../../assets/images/lec04_s04.png" alt="Lecture 4 Slide 4：机器学习三要素中的梯度计算核心位置——AD 引擎负责自动化红圈中的 \nabla_\theta \ell 计算" loading="lazy" /><figcaption>Lecture 4 Slide 4：机器学习三要素中的梯度计算核心位置——AD 引擎负责自动化红圈中的 \nabla_\theta \ell 计算</figcaption></figure>
+<hr>
+<h2 id="四大微分范式全景对比与数学本质推导">四大微分范式全景对比与数学本质推导</h2>
+<p>工程实践中存在四种截然不同的求导技术，理解它们在<strong>精确性、计算复杂度、内存占用与适用场景</strong>上的根本差异，是设计 AD 引擎的第一步。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">微分范式</th>
+<th style="text-align:left">数学原理</th>
+<th style="text-align:left">数值精度</th>
+<th style="text-align:left">$f: \mathbb{R}^n \to \mathbb{R}^k$ 的时间复杂度</th>
+<th style="text-align:left">中间激活显存需求</th>
+<th style="text-align:left">在 DL 系统中的工程定位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>数值微分</strong>（Numerical）</td>
+<td style="text-align:left">有限差分近似</td>
+<td style="text-align:left">截断误差 + 浮点舍入误差</td>
+<td style="text-align:left">$O(n) \cdot \text{Cost}(f)$（逐维扰动）</td>
+<td style="text-align:left">$O(1)$（仅前向峰值）</td>
+<td style="text-align:left"><strong>仅用于单元测试梯度检验</strong>（Gradient Checking）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>符号微分</strong>（Symbolic）</td>
+<td style="text-align:left">代数表达式重写</td>
+<td style="text-align:left">精确（解析式）</td>
+<td style="text-align:left">存在<strong>表达式膨胀</strong>（可达 $\Theta(n^2)$ 甚至指数级）</td>
+<td style="text-align:left">无统一中间值复用</td>
+<td style="text-align:left">计算机代数系统（SymPy/Mathematica），不直接用于大网络</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>前向模式 AD</strong>（Forward AD）</td>
+<td style="text-align:left">沿前向拓扑序传播切向量 $\dot{v}_i$（JVP）</td>
+<td style="text-align:left">机器精度精确</td>
+<td style="text-align:left">$O(n) \cdot \text{Cost}(f)$</td>
+<td style="text-align:left">$O(1)$（可边算边释放）</td>
+<td style="text-align:left">适用于 <strong>$n \ll k$</strong> 场景（如 JVP、部分二阶导 $Hv$ 计算）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>反向模式 AD</strong>（Reverse AD）</td>
+<td style="text-align:left">沿反向拓扑序传播伴随量 $\bar{v}_i$（VJP）</td>
+<td style="text-align:left">机器精度精确</td>
+<td style="text-align:left"><strong>$O(k) \cdot \text{Cost}(f)$</strong>（$k=1$ 时与 $n$ 无关！）</td>
+<td style="text-align:left"><strong>$O(\text{图节点数})$</strong>（需保存前向中间值）</td>
+<td style="text-align:left"><strong>深度学习训练基石</strong>（$n \gg k=1$，如十亿参数标量 Loss）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="深度推导-1为什么中心差分是-oepsilon2以及浮点误差的最优步长">深度推导 1：为什么中心差分是 $o(\epsilon^2)$，以及浮点误差的最优步长</h3>
+<p>将光滑函数 $f(\theta)$ 在点 $\theta$ 沿单位方向 $e_i$ 做三阶泰勒展开：</p>
+<p>\[f(\theta + \epsilon e_i) = f(\theta) + \epsilon \frac{\partial f}{\partial \theta_i} + \frac{\epsilon^2}{2}\frac{\partial^2 f}{\partial \theta_i^2} + \frac{\epsilon^3}{6}\frac{\partial^3 f}{\partial \theta_i^3} + O(\epsilon^4)\]</p>
+<p>\[f(\theta - \epsilon e_i) = f(\theta) - \epsilon \frac{\partial f}{\partial \theta_i} + \frac{\epsilon^2}{2}\frac{\partial^2 f}{\partial \theta_i^2} - \frac{\epsilon^3}{6}\frac{\partial^3 f}{\partial \theta_i^3} + O(\epsilon^4)\]</p>
+<ol>
+<li><strong>前向差分</strong>：仅用第一式，移项除以 $\epsilon$ 得
+\[\frac{f(\theta + \epsilon e_i) - f(\theta)}{\epsilon} = \frac{\partial f}{\partial \theta_i} + \underbrace{\frac{\epsilon}{2}\frac{\partial^2 f}{\partial \theta_i^2}}_{O(\epsilon)\text{ 截断误差}} + O(\epsilon^2)\]</li>
+<li><strong>中心差分</strong>：两式相减，<strong>二阶导数项 $\frac{\epsilon^2}{2} f''$ 精确抵消</strong>，除以 $2\epsilon$ 得
+\[\frac{f(\theta + \epsilon e_i) - f(\theta - \epsilon e_i)}{2\epsilon} = \frac{\partial f}{\partial \theta_i} + \underbrace{\frac{\epsilon^2}{6}\frac{\partial^3 f}{\partial \theta_i^3}}_{O(\epsilon^2)\text{ 截断误差}} + O(\epsilon^4)\]</li>
+</ol>
+<p><strong>硬件浮点舍入与截断误差的博弈</strong>：在 IEEE-754 浮点数中，函数求值存在相对机器精度 $\varepsilon_{\text{mach}}$（FP64 约为 $2.2 \times 10^{-16}$，FP32 约为 $1.2 \times 10^{-7}$）。当 $\epsilon$ 过小时，分子 $f(\theta + \epsilon e_i) - f(\theta - \epsilon e_i)$ 会遭遇<strong>灾难性抵消（Catastrophic Cancellation）</strong>，引入约 $O(\varepsilon_{\text{mach}} / \epsilon)$ 的舍入误差。令总误差 $E(\epsilon) \approx c_1 \epsilon^2 + c_2 \frac{\varepsilon_{\text{mach}}}{\epsilon}$ 对 $\epsilon$ 求导置零，得中心差分的最优步长：</p>
+<p>\[\epsilon_{\text{central}}^* \sim \varepsilon_{\text{mach}}^{1/3} \approx \begin{cases} 6 \times 10^{-6}, & \text{FP64} \\ 5 \times 10^{-3}, & \text{FP32} \end{cases}\]</p>
+<p>这也解释了为什么在 HW1 的梯度数值检验（<code>gradient_check</code>）中，通常使用 <strong>FP64 + $\epsilon \approx 10^{-4}\text{–}10^{-6}$</strong>，而不宜直接用 FP32 搭配极小步长 $10^{-8}$。</p>
+<p><strong>随机方向梯度检验的 $O(1)$ 威力</strong>：对于高维参数 $\theta \in \mathbb{R}^n$，若验证每个分量需 $2n$ 次前向计算。取单位球内随机向量 $\delta \in \mathbb{R}^n$，定义标量函数 $g(t) = f(\theta + t\delta)$，由方向导数定义 $g'(0) = \delta^T \nabla_\theta f(\theta)$，对 $g(t)$ 应用中心差分即得：</p>
+<p>\[\delta^T \nabla_\theta f(\theta) \approx \frac{f(\theta + \epsilon \delta) - f(\theta - \epsilon \delta)}{2\epsilon}\]</p>
+<p>仅需 <strong>2 次前向求值</strong>（与参数维度 $n$ 无关！），即可同时对 $\nabla_\theta f(\theta)$ 的全部 $n$ 个分量进行随机线性投影校验；若任意一个分量的 AD 实现有错，除非误差向量恰好与 $\delta$ 正交（连续空间下概率为 $0$），检验都会立即报错。</p>
+<h3 id="深度推导-2为什么符号微分会膨胀而计算图-ad-不会">深度推导 2：为什么符号微分会膨胀，而计算图 AD 不会</h3>
+<p>以讲义 Slide 7 的连乘函数 $f(\theta) = \prod_{i=1}^n \theta_i$ 为例：</p>
+<ul>
+<li><strong>朴素符号微分</strong>：将每个偏导写成独立解析式 $\frac{\partial f}{\partial \theta_k} = \prod_{j \neq k} \theta_j$。求一个偏导需 $n-2$ 次乘法，求全部 $n$ 个偏导总计 $n(n-2) = \Theta(n^2)$ 次乘法。</li>
+<li><strong>反向模式 AD（共享前缀/后缀 DAG）</strong>：前向按链式顺序计算前缀积 $p_1 = \theta_1,\; p_k = p_{k-1} \cdot \theta_k$（共 $n-1$ 次乘法）；反向维护后缀伴随量 $s_n = 1,\; s_{k-1} = s_k \cdot \theta_k$，并立即输出 $\bar{\theta}_k = s_k \cdot p_{k-1}$（共 $2(n-1)$ 次乘法）。总乘法数仅为 $3(n-1) = \Theta(n)$！</li>
+</ul>
+<p>核心本质：<strong>自动微分并不是“对公式求导”，而是“对计算过程（DAG）求导”</strong>。通过将公共中间变量绑定到图节点并复用其数值或节点引用，从根本上消除了符号微分中的公共子表达式重复展开。</p>
+<hr>
+<h2 id="前向模式-vs-反向模式-ad雅可比矩阵与复杂度定理">前向模式 vs 反向模式 AD：雅可比矩阵与复杂度定理</h2>
+<p>设可微映射 $f: \mathbb{R}^n \to \mathbb{R}^k$，其在输入点 $x$ 处的完整雅可比矩阵（Jacobian Matrix）定义为：</p>
+<p>\[J_f(x) = \begin{bmatrix} \frac{\partial f_1}{\partial x_1} & \cdots & \frac{\partial f_1}{\partial x_n} \\ \vdots & \ddots & \vdots \\ \frac{\partial f_k}{\partial x_1} & \cdots & \frac{\partial f_k}{\partial x_n} \end{bmatrix} \in \mathbb{R}^{k \times n}\]</p>
+<p>假设 $f$ 由 $L$ 个基础算子复合而成：$f = f_L \circ f_{L-1} \circ \cdots \circ f_1$。由链式法则，整体雅可比等于各层局部雅可比矩阵的连乘：</p>
+<p>\[J_f = J_L \cdot J_{L-1} \cdots J_2 \cdot J_1\]</p>
+<p>矩阵乘法满足结合律，但<strong>不同的加括号顺序（计算结合顺序）决定了两种截然不同的自动微分模式</strong>：</p>
+<ol>
+<li>
+<p><strong>前向模式 AD = 雅可比-向量积（JVP, Jacobian-Vector Product）</strong></p>
+<ul>
+<li>给定输入切向量（种子向量）$\dot{x} \in \mathbb{R}^n$，<strong>从右向左</strong>依次乘以局部雅可比：
+\[\dot{y} = J_f \dot{x} = J_L \Big( J_{L-1} \big( \cdots (J_2 (J_1 \dot{x})) \big) \Big) \in \mathbb{R}^k\]</li>
+<li>令 $\dot{x} = e_i$（第 $i$ 个标准基向量），一次前向 AD 遍历精准提取出 $J_f$ 的<strong>第 $i$ 列</strong>。因此计算完整雅可比矩阵需要 <strong>$n$ 次遍历</strong>。</li>
+<li><strong>代数视角（对偶数 Dual Numbers）</strong>：在每个节点同时携带二元组 $(v_i, \dot{v}_i)$，即 $v_i + \dot{v}_i \varepsilon$（其中 $\varepsilon^2 = 0$）。每走过一个算子即可覆盖前驱节点的数值，<strong>无需保存任何历史中间激活</strong>，额外显存为 $O(1)$。</li>
+</ul>
+</li>
+<li>
+<p><strong>反向模式 AD = 向量-雅可比积（VJP, Vector-Jacobian Product）</strong></p>
+<ul>
+<li>给定输出余切向量（伴随种子）$\bar{y}^T \in \mathbb{R}^{1 \times k}$，<strong>从左向右</strong>依次右乘局部雅可比：
+\[\bar{x}^T = \bar{y}^T J_f = \Big( \big( (\bar{y}^T J_L) J_{L-1} \big) \cdots J_2 \Big) J_1 \in \mathbb{R}^{1 \times n}\]</li>
+<li>令 $\bar{y} = e_j$，一次反向 AD 遍历精准提取出 $J_f$ 的<strong>第 $j$ 行</strong>。因此计算完整雅可比矩阵需要 <strong>$k$ 次遍历</strong>。</li>
+<li>当输出为标量损失（$k = 1$）时，设置 $\bar{y} = 1$，<strong>仅需 1 次反向遍历</strong>即可同时获得全部 $n$ 个参数的梯度 $\nabla_x f(x) = J_f^T \cdot 1$！</li>
+</ul>
+</li>
+</ol>
+<div class="callout"><p><strong>Baur–Strassen 定理（廉价梯度原理，Cheap Gradient Principle）</strong><br>
+对于任意标量函数 $f: \mathbb{R}^n \to \mathbb{R}$，反向模式 AD 计算出全部 $n$ 个偏导数所需的算术运算量，严格满足上界：
+\[\text{Cost}(\text{Forward} + \text{Reverse AD}) \le c \cdot \text{Cost}(f), \qquad c \le 5\text{（实际深度学习中 } c \approx 2.5 \sim 3.0\text{）}\]
+这个常数因子 $c$ <strong>完全独立于参数量 $n$</strong>！但天下没有免费的午餐：反向模式付出的核心系统代价是<strong>显存占用</strong>——因为节点 $v_i$ 的局部偏导 $\frac{\partial v_i}{\partial v_k}$ 通常依赖前向激活值（例如 $v_4 = v_1 v_2$ 求导需要 $v_1, v_2$，$v_3 = \ln v_1$ 求导需要 $v_1$），所有前向中间激活必须驻留显存直到反向遍历消费完毕。这正是 Lecture 19 中 <strong>Activation Checkpointing（重计算换显存）</strong> 优化的根本动因。</p>
+</div>
+<h3 id="示例对比数据流与伴随流的双视角追踪">示例对比：数据流与伴随流的双视角追踪</h3>
+<p>回顾讲义 Slide 8–12 的函数 $y = \ln(x_1) + x_1 x_2 - \sin(x_2)$ 在 $(x_1, x_2) = (2, 5)$ 处的数据流与梯度流：</p>
+<pre><code class="hljs language-text"> 前向数据流 (Forward Pass: 左 ──► 右，计算并缓存 v1..v7)
+ ═══════════════════════════════════════════════════════════════════════►
+   x1(v1=2) ──┬──► [ln]  ──► v3=0.693 ──┐
+              │                         ├──► [+] ──► v6=10.693 ──┐
+              └──► [×]   ──► v4=10.0  ──┘                        ├──► [-] ──► v7=11.652 (y)
+              ┌──►                                               │
+   x2(v2=5) ──┴──► [sin] ──► v5=-0.959 ──────────────────────────┘
+ ◄═══════════════════════════════════════════════════════════════════════
+ 反向伴随流 (Reverse Pass: 右 ──► 左，沿反边传播 \bar{v} 并在扇出点累加)
+   \bar{v1} = \bar{v3}*(1/v1) + \bar{v4}*v2 = 0.5 + 5.0 = 5.5
+   \bar{v2} = \bar{v4}*v1 + \bar{v5}*cos(v2) = 2.0 + (-0.284) = 1.716
+</code></pre>
+<p>对比前向模式与反向模式在该图上的工作量：</p>
+<ul>
+<li><strong>前向模式</strong>：若要同时拿到 $\frac{\partial y}{\partial x_1}$ 和 $\frac{\partial y}{\partial x_2}$，必须跑 <strong>2 遍</strong>（第一遍设 $(\dot{v}_1, \dot{v}_2) = (1, 0)$ 得 $5.5$，第二遍设 $(0, 1)$ 得 $1.716$）。</li>
+<li><strong>反向模式</strong>：从 $\bar{v}_7 = 1$ 出发仅跑 <strong>1 遍</strong>，就在叶节点同时产出 $\bar{v}_1 = 5.5$ 与 $\bar{v}_2 = 1.716$。</li>
+</ul>
+<hr>
+<h2 id="多分支-dag-的伴随累加反向拓扑序与交互实验">多分支 DAG 的伴随累加、反向拓扑序与交互实验</h2>
+<p>在真实计算图中，几乎所有中间张量都存在<strong>扇出（Fan-out）</strong>——例如残差连接中的特征图 $x$ 同时流入主干层和恒等支路、RNN/Transformer 中同一权重矩阵 $W$ 被多个时间步共享。</p>
+<h3 id="局部伴随量partial-adjoint分解">局部伴随量（Partial Adjoint）分解</h3>
+<p>对于存在多条出边的节点 $v_i$，将其对最终输出 $y$ 的总敏感度分解为沿每条出边 $(i \to j)$ 传递的<strong>局部伴随量</strong>：</p>
+<p>\[\bar{v}_{i \to j} = \bar{v}_j \frac{\partial v_j}{\partial v_i}, \qquad \bar{v}_i = \sum_{j \in \text{next}(i)} \bar{v}_{i \to j}\]</p>
+<p>下面通过交互实验室直观体验多分支计算图的伴随量分解与汇聚过程：拖动输入滑块 $x_1, x_2$，观察节点 $v_1$ 如何分别接收来自乘法分支 $v_3 = v_1 v_2$ 的局部伴随贡献 $\bar{v}_{1 \to 3} = x_2$ 与对数分支 $v_4 = \ln(v_1 + 4)$ 的局部伴随贡献 $\bar{v}_{1 \to 4} = \frac{1}{x_1 + 4}$，并求和汇总为总梯度 $\frac{\partial y}{\partial x_1}$。</p>
+<div data-widget="dlsys-autograd-sim"></div>
+<h3 id="严格证明为什么必须按反向拓扑序遍历">严格证明：为什么必须按“反向拓扑序”遍历？</h3>
+<p>在 <code>gradient(out)</code> 算法中，当我们处理节点 $i$ 时，必须先执行：
+\[\bar{v}_i = \sum_{j \in \text{next}(i)} \bar{v}_{i \to j} = \text{sum}(\text{node\_to\_grad}[i])\]
+然后立刻用 $\bar{v}_i$ 计算传给前驱节点 $k \in \text{inputs}(i)$ 的梯度 $\bar{v}_{k \to i} = \bar{v}_i \frac{\partial v_i}{\partial v_k}$。</p>
+<p><strong>正确性不变式（Invariant）</strong>：节点 $i$ 在被弹出处理的那一刻，<strong>所有依赖 $i$ 的后继节点 $j \in \text{next}(i)$ 必须已经全部处理完毕</strong>，从而保证 <code>node_to_grad[i]</code> 中已经收齐了全部局部伴随量！</p>
+<p>如果错误地使用<strong>广度优先搜索（BFS）</strong>从输出节点反向遍历，在菱形/跳连 DAG（如 Slide 15 的 $v_2 \to v_3 \to v_4$ 与 $v_2 \to v_4$）上会发生灾难性错误：</p>
+<pre><code class="hljs language-text">  反向遍历起点：v4
+    BFS 第 1 层邻居：v2, v3   ◄── 致命 Bug！v2 在 v3 之前被访问！
+    此时处理 v2 时，node_to_grad[v2] 中只有 \bar{v}_{2-&gt;4}，
+    来自 v3 的 \bar{v}_{2-&gt;3} 尚未计算，导致传给 v1 的梯度永久漏掉一条路径！
+</code></pre>
+<p><strong>工程标准解法：DFS 后序遍历反转（Reverse Post-Order DFS）</strong>。
+在 HW1 实现 <code>find_topo_sort</code> 时，从目标输出节点出发沿着 <code>node.inputs</code> 反向做深度优先搜索（DFS）：</p>
+<ol>
+<li>递归访问当前节点 <code>node</code> 的所有尚未访问的输入前驱 <code>inp in node.inputs</code>；</li>
+<li>直到所有输入前驱全部回溯完成后，才将 <code>node</code> 追加到 <code>topo_order</code> 列表末尾（后序位置）；</li>
+<li>此时 <code>topo_order</code> 满足<strong>合法的前向拓扑序</strong>（任何输入都在其消费者之前）；</li>
+<li>执行 <code>reversed(topo_order)</code>，即严格保证<strong>任何消费者都在其输入之前被访问</strong>！</li>
+</ol>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">find_topo_sort</span>(<span class="hljs-params">node_list</span>):
+    visited = <span class="hljs-built_in">set</span>()
+    topo_order = []
+    <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> node_list:
+        topo_sort_dfs(node, visited, topo_order)
+    <span class="hljs-keyword">return</span> topo_order  <span class="hljs-comment"># 前向拓扑序；调用方执行 reversed(topo_order) 即得反向拓扑序</span>
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">topo_sort_dfs</span>(<span class="hljs-params">node, visited, topo_order</span>):
+    <span class="hljs-keyword">if</span> node <span class="hljs-keyword">in</span> visited:
+        <span class="hljs-keyword">return</span>
+    visited.add(node)
+    <span class="hljs-keyword">for</span> inp <span class="hljs-keyword">in</span> node.inputs:
+        topo_sort_dfs(inp, visited, topo_order)
+    topo_order.append(node)
+</code></pre>
+<hr>
+<h2 id="扩展计算图extended-computational-graph与高阶导数">扩展计算图（Extended Computational Graph）与高阶导数</h2>
+<p>第一代框架（如 Caffe）采用<strong>就地反向传播（In-place Backprop）</strong>：每个 <code>Layer</code> 类手动硬编码 <code>forward()</code> 和 <code>backward()</code> 两个方法，反向传播时直接沿前向图倒着写回数值缓冲区。而现代框架（PyTorch、TensorFlow、JAX、Needle）全部采用<strong>基于扩展计算图的反向模式 AD</strong>。</p>
+<h3 id="扩展计算图构造的精确代数验证slides-1520">扩展计算图构造的精确代数验证（Slides 15–20）</h3>
+<p>考察讲义中的前向计算图：$v_1 \xrightarrow{\exp} v_2$，$v_3 = v_2 + 1$，$v_4 = v_2 \times v_3$，即函数：</p>
+<p>\[y = v_4 = e^{v_1}(e^{v_1} + 1) = e^{2v_1} + e^{v_1}\]</p>
+<p>按照 <code>gradient(v4)</code> 构造扩展计算图，其反向拓扑序为 <code>[v4, v3, v2, v1]</code>：</p>
+<pre><code class="hljs language-text">  [前向图节点 (黑色)]                   [扩展出的伴随图节点 (红色)]
+        v1                                      \bar{v1} ◄──(×)── v2 (复用前向节点!)
+        │ (exp)                                    ▲
+        ▼                                          │
+        v2 ───────┬──────────────────────────►  \bar{v2} ◄──(+)── \bar{v2-&gt;3}
+        │         │ (直接复用前向节点 v2!)         ▲                 ▲ (id)
+        │ (+)     │                                │                 │
+   1 ──►v3 ───────┼───────────────────► \bar{v2-&gt;4}│              \bar{v3}
+        │         │                        ▲ (×)   │                 ▲ (×)
+        │ (×)     └────────────────────────┼───────┼─────────────────┘
+        ▼                                  │       │
+        v4                                 └── \bar{v4} ◄──(id)── 1
+</code></pre>
+<figure class="book-figure"><img src="../../assets/images/lec04_s19.png" alt="Lecture 4 Slide 19：扩展计算图在 i = 2 处新增加法节点 \bar{v}_2 = \bar{v}_{2\to 4} + \bar{v}_{2\to 3}" loading="lazy" /><figcaption>Lecture 4 Slide 19：扩展计算图在 i = 2 处新增加法节点 \bar{v}<em>2 = \bar{v}</em>{2\to 4} + \bar{v}_{2\to 3}</figcaption></figure>
+<figure class="book-figure"><img src="../../assets/images/lec04_s20.png" alt="Lecture 4 Slide 20：扩展计算图完成最后一步，直接连边复用前向节点 v_2 构造 \bar{v}_1 = \bar{v}_2 \times v_2" loading="lazy" /><figcaption>Lecture 4 Slide 20：扩展计算图完成最后一步，直接连边复用前向节点 v_2 构造 \bar{v}_1 = \bar{v}_2 \times v_2</figcaption></figure>
+<p>验证扩展计算图输出的符号表达式是否精确等于解析导数：
+\[\bar{v}_4 = 1, \quad \bar{v}_{2 \to 4} = 1 \cdot v_3 = e^{v_1} + 1, \quad \bar{v}_3 = 1 \cdot v_2 = e^{v_1}, \quad \bar{v}_{2 \to 3} = \bar{v}_3 = e^{v_1}\]
+\[\bar{v}_2 = \bar{v}_{2 \to 4} + \bar{v}_{2 \to 3} = (e^{v_1} + 1) + e^{v_1} = 2e^{v_1} + 1\]
+\[\bar{v}_1 = \bar{v}_2 \cdot v_2 = (2e^{v_1} + 1) e^{v_1} = 2e^{2v_1} + e^{v_1} = \frac{d}{dv_1}\big(e^{2v_1} + e^{v_1}\big)\]</p>
+<p>注意 Slide 20 中一个非常精妙的工程细节：构造 $\bar{v}_1$ 时<strong>没有重新插入 $\exp(v_1)$ 节点</strong>，而是直接拉一条跨图边复用已经存在的前向节点 $v_2$！这在数值求值时直接省去了一次昂贵的超越函数计算。</p>
+<h3 id="传统-backprop-vs-扩展计算图-ad深度工程权衡slides-21-amp-23">传统 Backprop vs 扩展计算图 AD：深度工程权衡（Slides 21 &amp; 23）</h3>
+<figure class="book-figure"><img src="../../assets/images/lec04_s21.png" alt="Lecture 4 Slide 21：传统就地反向传播（左）与扩展计算图反向模式 AD（右）的架构对比" loading="lazy" /><figcaption>Lecture 4 Slide 21：传统就地反向传播（左）与扩展计算图反向模式 AD（右）的架构对比</figcaption></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">传统反向传播（Caffe / cuda-convnet）</th>
+<th style="text-align:left">扩展计算图反向模式 AD（PyTorch / JAX / Needle）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>高阶导数（二阶/三阶导）</strong></td>
+<td style="text-align:left"><strong>极难支持</strong>：反向执行不产生图节点，必须手工推导并硬编码二阶反向算子</td>
+<td style="text-align:left"><strong>原生零成本支持</strong>：$\bar{v}_1$ 本身就是普通计算图节点，可直接再调一次 <code>gradient()</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>全图编译与算子融合</strong></td>
+<td style="text-align:left">割裂的前向/反向调用，编译器难以跨边界融合与公共子表达式消除</td>
+<td style="text-align:left">前向与反向同属一张统一 IR 图，TVM / XLA / Inductor 可执行全局融合、死代码消除（DCE）与重计算调度</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>任意 DAG 与控制流</strong></td>
+<td style="text-align:left">受限于固定层堆叠结构，复杂权重共享与多分支汇聚需手工管理缓冲</td>
+<td style="text-align:left">任何合法 DAG 甚至动态分支均可自动正确累加局部伴随量</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>显存与图开销管理</strong></td>
+<td style="text-align:left">静态预分配内存，开销固定且极低</td>
+<td style="text-align:left">若不加控制会持续扩展图导致显存泄漏——因此现代框架必须提供 <strong><code>detach()</code> / <code>no_grad()</code></strong> 在参数更新步主动截断计算图</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="高阶导数梯度的梯度机制剖析slide-24">高阶导数（梯度的梯度）机制剖析（Slide 24）</h3>
+<p>在 WGAN-GP（梯度惩罚 $\mathbb{E}[\|\nabla_x D(x)\|_2 - 1]^2$）、MAML 元学习（对内循环更新后的参数求外循环梯度）以及物理信息神经网络（PINNs，求解含 $\frac{\partial^2 u}{\partial x^2}$ 的偏微分方程）中，都必须计算<strong>梯度的梯度</strong>。</p>
+<p>使用扩展计算图后，计算 $\frac{d^2 y}{dv_1^2}$ 只需对上面构造出的节点 $\bar{v}_1$ <strong>再次调用完全相同的 <code>gradient(v_bar_1)</code></strong>：</p>
+<ul>
+<li>此时整张扩展图 $\mathcal{G}_{\text{ext}}$（既包含原来的黑色前向节点 $v_1, v_2, v_3$，也包含第一次反向生成的红色节点 $\bar{v}_4, \bar{v}_3, \bar{v}_{2\to 4}, \bar{v}_{2\to 3}, \bar{v}_2, \bar{v}_1$）都被视为新的“前向图”。</li>
+<li>第二次反向遍历会同时沿红色边和跨图连接向黑色前向节点 $v_2, v_3$ 回传二阶伴随量，并在 $v_1$ 处自动汇总所有路径贡献！</li>
+<li>这也解释了为什么在 <strong>HW1 的 Needle 框架</strong>中，每个算子的 <code>gradient(out_grad, node)</code> 方法必须使用 <strong>Needle Tensor 算子</strong>（而不是底层 NumPy 数值）来构造返回值——只有这样返回的 <code>out_grad</code> 才依然挂在计算图上，从而支持高阶求导！</li>
+</ul>
+<hr>
+<h2 id="张量级-vjp-推导与数据结构推广hw1-实战衔接">张量级 VJP 推导与数据结构推广（HW1 实战衔接）</h2>
+<h3 id="矩阵乘法-z-xw-的完整下标推导与维度校验slide-22">矩阵乘法 $Z = XW$ 的完整下标推导与维度校验（Slide 22）</h3>
+<p>设 $X \in \mathbb{R}^{m \times p}$，$W \in \mathbb{R}^{p \times n}$，前向计算矩阵乘 $Z = XW \in \mathbb{R}^{m \times n}$，后续经任意复合运算输出标量 $y$。已知上游传入与 $Z$ 同形的伴随矩阵 $\bar{Z} \in \mathbb{R}^{m \times n}$，其中 $\bar{Z}_{i,j} = \frac{\partial y}{\partial Z_{i,j}}$。</p>
+<p><strong>1. 推导 $\bar{X} \in \mathbb{R}^{m \times p}$</strong>：
+由 $Z_{i,j} = \sum_{r=1}^p X_{i,r} W_{r,j}$ 可知，元素 $X_{i,k}$ 仅影响矩阵 $Z$ 的第 $i$ 行全部元素 $\{Z_{i,1}, \dots, Z_{i,n}\}$（即 $X_{i,k}$ 有 $n$ 条扇出边），且 $\frac{\partial Z_{i,j}}{\partial X_{i,k}} = W_{k,j}$。应用多路径伴随累加公式：</p>
+<p>\[\bar{X}_{i,k} = \frac{\partial y}{\partial X_{i,k}} = \sum_{j=1}^n \frac{\partial y}{\partial Z_{i,j}} \frac{\partial Z_{i,j}}{\partial X_{i,k}} = \sum_{j=1}^n \bar{Z}_{i,j} W_{k,j} = \sum_{j=1}^n \bar{Z}_{i,j} (W^T)_{j,k} = (\bar{Z} W^T)_{i,k}\]</p>
+<p><strong>2. 推导 $\bar{W} \in \mathbb{R}^{p \times n}$</strong>：
+元素 $W_{k,j}$ 仅影响矩阵 $Z$ 的第 $j$ 列全部元素 $\{Z_{1,j}, \dots, Z_{m,j}\}$（$m$ 条扇出边），且 $\frac{\partial Z_{i,j}}{\partial W_{k,j}} = X_{i,k}$。同理：</p>
+<p>\[\bar{W}_{k,j} = \frac{\partial y}{\partial W_{k,j}} = \sum_{i=1}^m \frac{\partial y}{\partial Z_{i,j}} \frac{\partial Z_{i,j}}{\partial W_{k,j}} = \sum_{i=1}^m X_{i,k} \bar{Z}_{i,j} = \sum_{i=1}^m (X^T)_{k,i} \bar{Z}_{i,j} = (X^T \bar{Z})_{k,j}\]</p>
+<p><strong>维度一致性快速校验法（Shape Sanity Check）</strong>：</p>
+<ul>
+<li>$\bar{Z}$ 形状 $(m, n)$，$W^T$ 形状 $(n, p)$ $\implies$ $\bar{X} = \bar{Z}W^T$ 形状 $(m, p) = \text{shape}(X)$ ✓</li>
+<li>$X^T$ 形状 $(p, m)$，$\bar{Z}$ 形状 $(m, n)$ $\implies$ $\bar{W} = X^T\bar{Z}$ 形状 $(p, n) = \text{shape}(W)$ ✓</li>
+</ul>
+<div class="callout"><p><strong>HW1 避坑预警：张量形状不变式与 Broadcast / Summation 对偶性</strong><br>
+在编写张量 AD 引擎时，有一条铁律：<strong>任何张量节点的伴随量 $\bar{X}$ 必须与前向节点 $X$ 具有严格相同的形状</strong>。这条铁律直接揭示了两个最高频算子的反向对偶关系：</p>
+<ul>
+  <li><strong>广播（<code>broadcast_to</code>）的反向是求和（<code>summation</code>）</strong>：前向将一个标量或小维度张量复制到 $M$ 个位置（1 对 $M$ 扇出），反向时这 $M$ 个位置的梯度必须沿广播轴<strong>求和归约</strong>回原形状（多分支伴随累加）。</li>
+  <li><strong>求和（<code>summation</code>）的反向是广播（<code>broadcast_to</code>）</strong>：前向将 $M$ 个元素相加（$s = \sum_{i=1}^M x_i$），每个元素局部偏导均为 $1$，因此反向时上游伴随量 $\bar{s}$ 需经 <code>reshape</code> 后<strong>广播</strong>回原张量形状。</li>
+  <li><strong>批量矩阵乘（Batched MatMul）</strong>：若 $X$ 形状为 $(B, m, p)$ 而 $W$ 形状为 $(p, n)$（存在隐式 batch 广播），算出的 $X^T \bar{Z}$ 形状为 $(B, p, n)$，必须额外沿 batch 维求和归约才能匹配 $W$ 的形状 $(p, n)$！</li>
+</ul></div>
+<h3 id="通用数据结构上的-ad-与余切空间抽象slide-25">通用数据结构上的 AD 与余切空间抽象（Slide 25）</h3>
+<p>从数学上看，只要某个数据类型 $\mathcal{X}$ 具有<strong>可加性（存在零元素 $0$ 与加法 $+$，即构成向量空间 / 模）</strong>，就可以为其定义与前向类型同构的伴随类型（余切空间 $T_x^* \mathcal{X}$）。</p>
+<ul>
+<li>对于字典 $d = \{\text{"cat"}: a_0, \text{"dog"}: a_1\}$，<code>lookup(&quot;cat&quot;)</code> 本质上是一个<strong>稀疏投影算子</strong>（仅提取 <code>&quot;cat&quot;</code> 分量），其转置/伴随算子就是<strong>稀疏注入（Scatter）</strong>：将标量/张量梯度 $\bar{b}$ 填回键 <code>&quot;cat&quot;</code>，其余键默认记为 $0$（在稀疏字典表示中可省略为 <code>{&quot;cat&quot;: \bar{b}}</code>）。</li>
+<li>这一抽象在现代函数式框架 <strong>JAX</strong> 中被称为 <strong>PyTree（任意嵌套的 list / tuple / dict / dataclass）</strong>——JAX 的 <code>jax.grad</code> 可以直接对嵌套字典形式的参数树求导并返回同结构的梯度树。在 Needle 中，支持 <strong>Tuple 值</strong> 即可优雅地覆盖诸如 <code>split</code>、自定义多输出算子等场景。</li>
+</ul>
+<hr>
+<h2 id="深度推导与自测思考题">深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1：为什么在菱形跳连计算图中 BFS 会算出错误梯度？请构造最小反例并追踪</summary><div class="details-body"><p><strong>题目</strong>：考察前向图 $v_1 \to v_2$（$v_2 = 2 v_1$），$v_2 \to v_3$（$v_3 = v_2 + 1$），$v_4 = v_2 \cdot v_3$（输出节点）。设 $v_1 = 3$。</p>
+<ol>
+<li>请分别按<strong>反向 BFS 顺序</strong>和<strong>正确反向拓扑序</strong>执行 <code>gradient(v4)</code>，比较两种顺序算出的 $\bar{v}_1$。</li>
+<li>说明为何在实际框架中如果不使用 <code>visited</code> 集合做 DFS 后序排序，还会出现指数级重复遍历的性能灾难。</li>
+</ol>
+<p><strong>解答</strong>：</p>
+<ol>
+<li>
+<p><strong>前向值</strong>：$v_1 = 3,\; v_2 = 6,\; v_3 = 7,\; v_4 = 42$。
+解析真实导数：$v_4 = 2v_1(2v_1 + 1) = 4v_1^2 + 2v_1 \implies \frac{dv_4}{dv_1} = 8v_1 + 2 = 26$。</p>
+<ul>
+<li><strong>错误反向 BFS 顺序 <code>[v4, v2, v3, v1]</code></strong>：
+<ul>
+<li>处理 <code>v4</code>：$\bar{v}_4 = 1$；推送 $\bar{v}_{2\to 4} = 1 \cdot v_3 = 7$ 到 <code>v2</code>，推送 $\bar{v}_{3\to 4} = 1 \cdot v_2 = 6$ 到 <code>v3</code>。</li>
+<li>错误地先处理 <code>v2</code>：此时 <code>node_to_grad[v2]</code> 仅含 <code>[7]</code>！算得错误的 $\bar{v}_2^{\text{wrong}} = 7$，并立刻推送 $\bar{v}_{1\to 2} = 7 \times 2 = 14$ 给 <code>v1</code>！</li>
+<li>再处理 <code>v3</code>：$\bar{v}_3 = 6$，推送 $\bar{v}_{2\to 3} = 6$ 到 <code>v2</code>——但 <strong><code>v2</code> 已经处理过了</strong>，这笔梯度永远不会传给 <code>v1</code>！</li>
+<li>处理 <code>v1</code>：输出错误结果 $\bar{v}_1^{\text{wrong}} = 14 \neq 26$。</li>
+</ul>
+</li>
+<li><strong>正确反向拓扑序 <code>[v4, v3, v2, v1]</code></strong>：
+<ul>
+<li>处理 <code>v4</code> 后，<code>node_to_grad</code> 为 <code>{v2: [7], v3: [6]}</code>。</li>
+<li>先处理 <code>v3</code>：$\bar{v}_3 = 6$，推送 $\bar{v}_{2\to 3} = 6$ 给 <code>v2</code>，此时 <code>node_to_grad[v2] = [7, 6]</code>。</li>
+<li>再处理 <code>v2</code>：汇总 $\bar{v}_2 = 7 + 6 = 13$，推送 $\bar{v}_{1\to 2} = 13 \times 2 = 26$ 给 <code>v1</code>。</li>
+<li>处理 <code>v1</code>：输出精确结果 $\bar{v}_1 = 26$ ✓。</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>
+<p><strong>性能灾难原因</strong>：在一个由 $L$ 层 ResNet 残差块串联而成的网络中，每层节点都有两条路径连向下一层。如果 DFS 不维护 <code>visited</code> 集合，对同一节点反复展开递归，遍历路径数将达到 $2^L$（$L=50$ 时为 $10^{15}$ 次调用，直接死循环）；加上 <code>visited</code> 后，每个节点和每条边恰好访问一次，严格保证 $O(|V| + |E|)$ 线性时间复杂度。</p>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2：在扩展计算图上手动追踪二阶导数（Double Backprop）</summary><div class="details-body"><p><strong>题目</strong>：沿用 Slides 15–20 的扩展计算图（前向：$v_2 = \exp(v_1),\; v_3 = v_2 + 1,\; v_4 = v_2 v_3$；一阶伴随节点：$\bar{v}_4 = 1,\; \bar{v}_{2\to 4} = \bar{v}_4 v_3,\; \bar{v}_3 = \bar{v}_4 v_2,\; \bar{v}_{2\to 3} = \bar{v}_3,\; \bar{v}_2 = \bar{v}_{2\to 4} + \bar{v}_{2\to 3},\; \bar{v}_1 = \bar{v}_2 v_2$）。
+现以 $\bar{v}_1$ 为新输出节点，对整张扩展计算图再次运行 <code>gradient(\bar{v}_1)</code>，逐步写出每个关键节点的二阶伴随量 $\widetilde{u} = \frac{\partial \bar{v}_1}{\partial u}$，并验证最终得到的 $\widetilde{v}_1$ 等于 $\frac{d^2 y}{dv_1^2}$。</p>
+<p><strong>解答</strong>：
+从输出节点 $\bar{v}_1$ 出发，其可达子图的合法反向拓扑序为：$[\bar{v}_1,\; \bar{v}_2,\; \bar{v}_{2\to 4},\; \bar{v}_{2\to 3},\; \bar{v}_3,\; \bar{v}_4,\; v_3,\; v_2,\; v_1]$。注意：<strong>前向节点 $v_3, v_2$ 因为同时被多个红色乘法节点引用，成为高阶微分中的多分支汇聚点！</strong></p>
+<p>逐步反向传播二阶伴随量 $\widetilde{u} = \frac{\partial \bar{v}_1}{\partial u}$：</p>
+<ol>
+<li><strong>$\bar{v}_1 = \bar{v}_2 \cdot v_2$</strong>：
+<ul>
+<li>$\widetilde{\bar{v}_1} = 1$</li>
+<li>推给 $\bar{v}_2$：$\widetilde{\bar{v}_2} = 1 \cdot v_2 = v_2$</li>
+<li>推给前向节点 $v_2$（第 1 条路径）：$\widetilde{v_2}_{\leftarrow \bar{v}_1} = 1 \cdot \bar{v}_2 = \bar{v}_2$</li>
+</ul>
+</li>
+<li><strong>$\bar{v}_2 = \bar{v}_{2\to 4} + \bar{v}_{2\to 3}$</strong>：
+<ul>
+<li>推给 $\bar{v}_{2\to 4}$：$\widetilde{\bar{v}_{2\to 4}} = \widetilde{\bar{v}_2} = v_2$</li>
+<li>推给 $\bar{v}_{2\to 3}$：$\widetilde{\bar{v}_{2\to 3}} = \widetilde{\bar{v}_2} = v_2$</li>
+</ul>
+</li>
+<li><strong>$\bar{v}_{2\to 4} = \bar{v}_4 \cdot v_3$</strong>：
+<ul>
+<li>推给前向节点 $v_3$：$\widetilde{v_3} = \widetilde{\bar{v}_{2\to 4}} \cdot \bar{v}_4 = v_2 \cdot 1 = v_2$</li>
+<li>（推给常量源 $\bar{v}_4$ 终止）</li>
+</ul>
+</li>
+<li><strong>$\bar{v}_{2\to 3} = \mathrm{id}(\bar{v}_3)$ 且 $\bar{v}_3 = \bar{v}_4 \cdot v_2$</strong>：
+<ul>
+<li>$\widetilde{\bar{v}_3} = \widetilde{\bar{v}_{2\to 3}} = v_2$</li>
+<li>推给前向节点 $v_2$（第 2 条路径）：$\widetilde{v_2}_{\leftarrow \bar{v}_3} = \widetilde{\bar{v}_3} \cdot \bar{v}_4 = v_2 \cdot 1 = v_2$</li>
+</ul>
+</li>
+<li><strong>前向节点 $v_3 = v_2 + 1$</strong>：
+<ul>
+<li>推给前向节点 $v_2$（第 3 条路径）：$\widetilde{v_2}_{\leftarrow v_3} = \widetilde{v_3} \cdot 1 = v_2$</li>
+</ul>
+</li>
+<li><strong>前向节点 $v_2 = \exp(v_1)$ 汇总全部 3 条路径</strong>：
+\[\widetilde{v_2} = \widetilde{v_2}_{\leftarrow \bar{v}_1} + \widetilde{v_2}_{\leftarrow \bar{v}_3} + \widetilde{v_2}_{\leftarrow v_3} = \bar{v}_2 + v_2 + v_2 = (2v_2 + 1) + 2v_2 = 4v_2 + 1\]</li>
+<li><strong>传播至 $v_1$</strong>：
+\[\widetilde{v_1} = \widetilde{v_2} \cdot \frac{\partial v_2}{\partial v_1} = (4v_2 + 1) \cdot v_2 = (4e^{v_1} + 1)e^{v_1} = 4e^{2v_1} + e^{v_1}\]</li>
+</ol>
+<p>核对解析二阶导数：$\frac{d^2}{dv_1^2}(e^{2v_1} + e^{v_1}) = \frac{d}{dv_1}(2e^{2v_1} + e^{v_1}) = 4e^{2v_1} + e^{v_1}$，<strong>完全精确一致！</strong> 这生动展示了扩展计算图如何自动打通前向节点与一阶伴随节点之间的全部二阶依赖路径。</p>
+</div></details>
+<details class="problem-details"><summary>思考题 3：如何不显式构造 $n \times n$ Hessian 矩阵而计算 Hessian-向量积 $Hv$（Pearlmutter 技巧）？</summary><div class="details-body"><p><strong>题目</strong>：在二阶优化器（如 Newton-CG、K-FAC）或曲率分析中，设损失函数 $f: \mathbb{R}^n \to \mathbb{R}$（$n = 10^8$），直接存储 Hessian 矩阵 $H = \nabla^2 f(\theta) \in \mathbb{R}^{n \times n}$ 需要 $10^{16}$ 个浮点数（数万 TB，完全不可行）。请说明如何利用扩展计算图（Reverse-over-Reverse AD）或 Forward-over-Reverse AD，仅以 $O(\text{Cost}(f))$ 的代价精确计算任意给定向量 $v \in \mathbb{R}^n$ 与 Hessian 的乘积 $Hv$。</p>
+<p><strong>解答</strong>：
+核心恒等式基于标量内积的梯度性质（$v$ 视为与 $\theta$ 无关的常量向量）：</p>
+<p>\[H v = \nabla_\theta \Big( \underbrace{v^T \nabla_\theta f(\theta)}_{\text{标量函数 } g(\theta)} \Big)\]</p>
+<p>证明：按分量展开 $[g(\theta)] = \sum_{j=1}^n v_j \frac{\partial f}{\partial \theta_j}$，对 $\theta_i$ 求偏导得 $\frac{\partial g}{\partial \theta_i} = \sum_{j=1}^n \frac{\partial^2 f}{\partial \theta_i \partial \theta_j} v_j = (Hv)_i$。</p>
+<p><strong>两种 $O(\text{Cost}(f))$ 实现方式</strong>：</p>
+<ol>
+<li><strong>Reverse-over-Reverse（直接复用扩展计算图）</strong>：
+<ul>
+<li>第 1 步（Reverse AD）：从标量 $f(\theta)$ 构建扩展计算图得到梯度节点 $G = \nabla_\theta f(\theta)$；</li>
+<li>第 2 步（标量收缩）：在扩展图上追加内积节点 $g = \text{sum}(G \odot v)$（输出退化回标量！）；</li>
+<li>第 3 步（第二次 Reverse AD）：对标量 $g$ 再运行一次 <code>gradient(g)</code>，以 $O(1)$ 次反向遍历直接产出向量 $Hv \in \mathbb{R}^n$！全程显存仅为 $O(\text{前向激活})$，彻底绕过 $O(n^2)$ 的 Hessian 矩阵构造。</li>
+</ul>
+</li>
+<li><strong>Forward-over-Reverse（速度更快的工业标准）</strong>：
+<ul>
+<li>第 1 步同上，用 Reverse AD 构建函数 $G(\theta) = \nabla_\theta f(\theta): \mathbb{R}^n \to \mathbb{R}^n$；</li>
+<li>第 2 步对 $G(\theta)$ 在切向量 $\dot{\theta} = v$ 处执行<strong>一次前向模式 AD（JVP）</strong>，直接算出 $J_G(\theta) v = H v$。相比 Reverse-over-Reverse，Forward-over-Reverse 在第二阶段无需再保存第一阶段反向图的中间激活，显存开销更小、常数因子更优（PyTorch <code>torch.func.jvp</code> + <code>grad</code> 及 JAX <code>jax.jvp</code> + <code>jax.grad</code> 即采用此组合）。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec03/"><span class="pager-dir">← 上一节 (Lec 03)</span><span class="pager-title">L03 手写网络与反向传播</span></a>
+        <a class="pager-card next" href="../lec05/"><span class="pager-dir">下一节 (Lec 05) →</span><span class="pager-title">L05 AD 现场代码实现</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#系统全局定位自动微分在深度学习栈中的角色">系统全局定位：自动微分在深度学习栈中的角色</a></li><li class="toc-h2"><a href="#四大微分范式全景对比与数学本质推导">四大微分范式全景对比与数学本质推导</a></li><li class="toc-h3"><a href="#深度推导-1为什么中心差分是-oepsilon2以及浮点误差的最优步长">深度推导 1：为什么中心差分是 $o(\epsilon^2)$，以及浮点误差的最优步长</a></li><li class="toc-h3"><a href="#深度推导-2为什么符号微分会膨胀而计算图-ad-不会">深度推导 2：为什么符号微分会膨胀，而计算图 AD 不会</a></li><li class="toc-h2"><a href="#前向模式-vs-反向模式-ad雅可比矩阵与复杂度定理">前向模式 vs 反向模式 AD：雅可比矩阵与复杂度定理</a></li><li class="toc-h3"><a href="#示例对比数据流与伴随流的双视角追踪">示例对比：数据流与伴随流的双视角追踪</a></li><li class="toc-h2"><a href="#多分支-dag-的伴随累加反向拓扑序与交互实验">多分支 DAG 的伴随累加、反向拓扑序与交互实验</a></li><li class="toc-h3"><a href="#局部伴随量partial-adjoint分解">局部伴随量（Partial Adjoint）分解</a></li><li class="toc-h3"><a href="#严格证明为什么必须按反向拓扑序遍历">严格证明：为什么必须按“反向拓扑序”遍历？</a></li><li class="toc-h2"><a href="#扩展计算图extended-computational-graph与高阶导数">扩展计算图（Extended Computational Graph）与高阶导数</a></li><li class="toc-h3"><a href="#扩展计算图构造的精确代数验证slides-1520">扩展计算图构造的精确代数验证（Slides 15–20）</a></li><li class="toc-h3"><a href="#传统-backprop-vs-扩展计算图-ad深度工程权衡slides-21-amp-23">传统 Backprop vs 扩展计算图 AD：深度工程权衡（Slides 21 &amp;amp; 23）</a></li><li class="toc-h3"><a href="#高阶导数梯度的梯度机制剖析slide-24">高阶导数（梯度的梯度）机制剖析（Slide 24）</a></li><li class="toc-h2"><a href="#张量级-vjp-推导与数据结构推广hw1-实战衔接">张量级 VJP 推导与数据结构推广（HW1 实战衔接）</a></li><li class="toc-h3"><a href="#矩阵乘法-z-xw-的完整下标推导与维度校验slide-22">矩阵乘法 $Z = XW$ 的完整下标推导与维度校验（Slide 22）</a></li><li class="toc-h3"><a href="#通用数据结构上的-ad-与余切空间抽象slide-25">通用数据结构上的 AD 与余切空间抽象（Slide 25）</a></li><li class="toc-h2"><a href="#深度推导与自测思考题">深度推导与自测思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

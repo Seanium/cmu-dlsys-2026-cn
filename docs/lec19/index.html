@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 19：大模型训练系统——显存优化与分布式并行 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="Activation Checkpointing、混合精度、数据并行、流水并行与张量并行" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec19/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link active" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 19 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 19：大模型训练系统——显存优化与分布式并行</h1>
+        <p class="chapter-subtitle">Activation Checkpointing、混合精度、数据并行、流水并行与张量并行</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec19/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲（CMU 10-414/714 Fall 2026，主讲：Tianqi Chen，日期：11/5）系统讲授<strong>大模型训练系统（Training Large Models）</strong>的两大核心支柱：其一是<strong>单设备显存节省技术（Techniques for Memory Saving）</strong>，特别是基于自动微分计算图的<strong>激活重计算 / 梯度检查点（Checkpointing）</strong>以实现亚线性 $O(\sqrt{N})$ 显存开销；其二是<strong>多设备并行与分布式训练（Parallel and Distributed Training）</strong>，涵盖数据并行（AllReduce 与 Parameter Server）、通信与计算重叠、流水线/图切分式模型并行以及两阶段矩阵乘的张量并行（Tensor Parallelism）。</p>
+<h2 id="1-机器学习系统的三要素与单卡显存瓶颈">1. 机器学习系统的三要素与单卡显存瓶颈</h2>
+<p>现代机器学习系统的演进由三大核心要素共同驱动：<strong>数据（Data）</strong>、<strong>模型（Model）</strong>与<strong>算力（Compute）</strong>。更大规模的数据集需要具备更强表达能力的大容量模型来充分拟合，而更大的模型容量反过来对底层计算设备的算力与显存提出了极为严苛的要求。机器学习近年来的诸多突破，本质上都是将这三大要素同时推向物理与工程极限的结果。</p>
+<figure class="book-figure"><img src="../assets/images/lec19_s04.png" alt="Lecture 19 Slide 4：机器学习系统的三要素（Data、Model、Compute）协同演进关系，以及本讲聚焦的两大主题：单设备显存压缩与分布式训练扩展" loading="lazy" /><figcaption>Lecture 19 Slide 4：机器学习系统的三要素（Data、Model、Compute）协同演进关系，以及本讲聚焦的两大主题：单设备显存压缩与分布式训练扩展</figcaption></figure>
+<p>围绕这一挑战，本讲重点讨论两个系统级课题：</p>
+<ol>
+<li><strong>如何降低训练期的显存消耗</strong>，从而在单张 GPU 设备中容纳更大规模的模型；</li>
+<li><strong>如何将训练过程扩展到多设备与多节点集群</strong>，实现高吞吐并行训练。</li>
+</ol>
+<h3 id="11-回顾gpu-存储层次与显存容量限制">1.1 回顾：GPU 存储层次与显存容量限制</h3>
+<p>在硬件层面，GPU 具有多级存储层次结构（以单颗 GPU 为例）：</p>
+<ul>
+<li><strong>寄存器（Registers）</strong>：归属单个线程（<code>thread0</code>, <code>thread1</code>, ..., <code>thread8</code> 等），延迟最低但容量极小；</li>
+<li><strong>共享内存（Shared Memory）</strong>：归属线程块（<code>block0</code> ... <code>block3</code> 等）所在的流多处理器（SM / Core），典型容量约为 <strong>64 KB / core</strong>；</li>
+<li><strong>全局内存（Global Memory / 显存）</strong>：所有线程块共享，负责存放模型参数、优化器状态和中间激活张量。</li>
+</ul>
+<p>主流单卡 GPU 的全局显存容量依然是训练大模型的首要物理约束：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">GPU 型号</th>
+<th style="text-align:center">全局显存容量（Global Memory）</th>
+<th style="text-align:left">典型定位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">NVIDIA RTX 3080</td>
+<td style="text-align:center">10 GB</td>
+<td style="text-align:left">消费级单卡</td>
+</tr>
+<tr>
+<td style="text-align:left">NVIDIA RTX 3090</td>
+<td style="text-align:center">24 GB</td>
+<td style="text-align:left">消费级大显存单卡</td>
+</tr>
+<tr>
+<td style="text-align:left">NVIDIA A100</td>
+<td style="text-align:center">40 GB / 80 GB</td>
+<td style="text-align:left">数据中心训练卡</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="12-训练期显存消耗的三大来源">1.2 训练期显存消耗的三大来源</h3>
+<p>考虑一个典型的神经网络训练计算图（为简化视图，权重节点被隐含在梯度算子步骤中）：</p>
+<ul>
+<li><strong>前向路径</strong>：<code>input -&gt; linear -&gt; relu -&gt; linear -&gt; loss</code>（与 <code>label</code> 共同计算损失）；</li>
+<li><strong>反向路径</strong>：<code>loss-grad -&gt; linear-grad -&gt; relu-grad -&gt; linear-grad</code>。</li>
+</ul>
+<p>在执行完整的训练迭代时，显存占用主要来源于以下三个部分：</p>
+<ol>
+<li><strong>模型权重（Model Weights）</strong>：例如线性层的参数张量 $w_1, w_2$；</li>
+<li><strong>优化器状态（Optimizer States）</strong>：例如动量法（Momentum）或 Adam 所需维护的一阶/二阶历史统计状态 $u_1, u_2$；</li>
+<li><strong>中间激活值（Intermediate Activation Values）</strong>：前向传播中各层输出的特征张量，必须在反向传播计算局部梯度时保持驻留。</li>
+</ol>
+<hr>
+<h2 id="2-单设备显存节省技术从推理复用到亚线性激活检查点">2. 单设备显存节省技术：从推理复用到亚线性激活检查点</h2>
+<h3 id="21-纯推理场景的-o1-内存复用">2.1 纯推理场景的 $O(1)$ 内存复用</h3>
+<p>在<strong>仅执行前向推理（Inference Only）</strong>的场景下，计算图只包含前向算子链：</p>
+<pre><code class="hljs language-text">input ──▶ linear ──▶ relu ──▶ linear ──▶ loss
+</code></pre>
+<p>由于无需执行反向传播，任何一层的前向输出一旦被紧随其后的下一层消费完毕，其对应的显存缓冲区即可立即回收并覆写。因此，对于一个 $N$ 层的深度神经网络，仅需循环交替使用<strong>两个缓冲区（Ping-Pong Buffers）</strong>即可算出最终输出，激活显存复杂度为 <strong>$O(1)$</strong>。</p>
+<h3 id="22-训练场景的-on-激活显存开销">2.2 训练场景的 $O(N)$ 激活显存开销</h3>
+<p>然而在<strong>模型训练（Training）</strong>场景下，反向传播算子（如 <code>linear-grad</code>、<code>relu-grad</code>）需要读取对应前向节点产生的中间激活值来计算权重梯度与输入梯度。为了在反向阶段能够访问这些前向输出，自动微分引擎默认会将每一层的中间结果都保留（Checkpoint）在显存中。因此，常规反向模式自动微分训练一个 $N$ 层网络所需的激活显存为 <strong>$O(N)$</strong>。</p>
+<p>为了便于分析，幻灯片将前向与反向计算合并为简化视图：前向链路自左向右逐层推进并产生节点状态，反向链路自右向左逐层依赖对应的前向中间节点。</p>
+<h3 id="23-自动微分中的检查点checkpointing技术">2.3 自动微分中的检查点（Checkpointing）技术</h3>
+<p><strong>激活检查点（Activation Checkpointing，又称梯度检查点 / 重计算）</strong>的核心思想是用少量额外计算换取大幅显存节省，其执行流程可分为以下阶段：</p>
+<ul>
+<li><strong>步骤 0（前向阶段，稀疏保存）</strong>：前向传播执行完整网络，但<strong>仅保留被标记（着色）的少数检查点节点</strong>的激活值，其余未标记层的中间激活值在消费后立即释放；</li>
+<li><strong>步骤 1、步骤 2（反向阶段，分段重计算）</strong>：反向传播按段推进。当需要某一段内未保存的中间激活值时，从该段起点已保存的检查点出发，<strong>在局部小段内重新执行前向计算</strong>，恢复缺失的中间节点，随即完成该段的反向梯度计算，并在该段结束后立刻释放临时重算的中间张量。</li>
+</ul>
+<h3 id="24-亚线性显存复杂度推导osqrtn">2.4 亚线性显存复杂度推导：$O(\sqrt{N})$</h3>
+<p>对于一个包含 $N$ 层的串行神经网络，假设我们每隔 $K$ 层设置一个检查点（即全网络划分为 $N / K$ 个长度为 $K$ 的区段）：</p>
+<ol>
+<li><strong>检查点保存开销（Checkpoint Cost）</strong>：全网络前向过程需要常驻显存的检查点数量为 $N / K$，显存开销为 $O\left(\frac{N}{K}\right)$；</li>
+<li><strong>段内重计算开销（Re-computation Cost）</strong>：反向传播每次只需针对当前正在处理的一个区段（长度为 $K$）重算并临时保存该段内部的中间激活，显存开销为 $O(K)$。</li>
+</ol>
+<p>由此得到总激活显存占用：</p>
+<p>\[
+\text{Memory Cost} = O\!\left(\frac{N}{K}\right) + O(K)
+\]</p>
+<p>通过均值不等式最小化上述两项之和，令两项同阶，选取分段步长：</p>
+<p>\[
+K = \sqrt{N}
+\]</p>
+<p>此时总激活显存从 $O(N)$ 降至亚线性级别的 <strong>$O(\sqrt{N})$</strong>，同时整个反向过程仅对每个非检查点节点额外重算一次前向传播，计算量仅增加约一次前向传播的开销。</p>
+<hr>
+<h2 id="3-并行与分布式训练编程抽象与数据并行">3. 并行与分布式训练：编程抽象与数据并行</h2>
+<p>当单卡显存优化仍不足以支撑模型规模或训练吞吐需求时，需要借助<strong>并行与分布式训练（Parallel and Distributed Training）</strong>：利用多张 GPU 设备（可能分布于多台跨网络的 Worker 节点之上）协同完成同一个模型的训练任务。</p>
+<h3 id="31-数据并行data-parallel-training">3.1 数据并行（Data Parallel Training）</h3>
+<p>标准小批量随机梯度下降（Mini-batch SGD）的更新公式为：</p>
+<p>\[
+\theta \coloneqq \theta - \frac{\alpha}{B} \sum_{i=1}^{B} \nabla_\theta \ell\!\left(h_\theta(x^{(i)}),\, y^{(i)}\right)
+\]</p>
+<p>其中 $\theta$ 为模型参数，$\alpha$ 为学习率，$B$ 为全局批大小（Minibatch Size），$\ell$ 为单样本损失函数。</p>
+<p>在<strong>数据并行（Data Parallelism）</strong>模式下，假设集群共有 $K$ 个工作节点（Workers）：</p>
+<ul>
+<li><strong>每个 Worker 持有完整的一份模型副本（Replica）</strong>；</li>
+<li>将全局大小为 $B$ 的小批量样本均匀切分，每个 Worker 仅读取其中的 $\frac{B}{K}$ 份子批量数据并独立完成前向与反向梯度计算；</li>
+<li>随后通过集合通信将所有 Worker 上计算出的局部梯度求和聚合，完成一致的参数更新。</li>
+</ul>
+<h3 id="32-allreduce-编程抽象与基于-allreduce-的数据并行">3.2 AllReduce 编程抽象与基于 AllReduce 的数据并行</h3>
+<p><strong>AllReduce</strong> 是分布式同步数据并行中最核心的集合通信原语，其接口定义为：</p>
+<pre><code class="hljs language-c">result = allreduce(<span class="hljs-type">float</span> buffer[size])
+</code></pre>
+<p><strong>运行示例（两个 Worker 执行求和规约 <code>op=sum</code>）</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Worker 0</span>
+comm = communicator.create()
+a = [<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>]
+b = comm.allreduce(a, op=<span class="hljs-built_in">sum</span>)
+<span class="hljs-keyword">assert</span> b == [<span class="hljs-number">2</span>, <span class="hljs-number">2</span>, <span class="hljs-number">4</span>]
+
+<span class="hljs-comment"># Worker 1</span>
+comm = communicator.create()
+a = [<span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>]
+b = comm.allreduce(a, op=<span class="hljs-built_in">sum</span>)
+<span class="hljs-keyword">assert</span> b == [<span class="hljs-number">2</span>, <span class="hljs-number">2</span>, <span class="hljs-number">4</span>]
+</code></pre>
+<p>调用 <code>allreduce</code> 后，所有参与通信的 Worker 都会在本地获得完全相同的全局规约结果 <code>[2, 2, 4]</code>。</p>
+<p><strong>基于 AllReduce 的数据并行训练流程</strong>：
+多个相同的计算图副本并行执行（每份副本包含 <code>data</code>, <code>label</code> 输入，前向 <code>linear(w1) -&gt; linear(w2) -&gt; loss</code>，以及反向 <code>loss-grad -&gt; linear-grad(g2) -&gt; linear-grad(g1)</code>）。以权重 $w_1$ 为例，跨网络同步与更新步骤如下：</p>
+<p>\[
+G_1 \leftarrow \operatorname{sum}\!\left(g_1 \text{ over replicas}\right), \qquad w_1 \leftarrow w_1 - \alpha G_1
+\]</p>
+<p>每个 Worker 在本地执行相同的权重更新，从而保证下一迭代开始时各副本的模型权重严格一致。</p>
+<h3 id="33-参数服务器parameter-server抽象与数据并行">3.3 参数服务器（Parameter Server）抽象与数据并行</h3>
+<p>另一种经典的分布式数据并行编程抽象是<strong>参数服务器（Parameter Server，PS）</strong>，它将模型参数维护在远程的键值存储（Key-Value Store）服务端，并提供两个核心接口：</p>
+<pre><code class="hljs language-python">ps.push(index, gradient)  <span class="hljs-comment"># Worker 将指定参数索引的梯度推送至参数服务器</span>
+ps.pull(index)            <span class="hljs-comment"># Worker 从参数服务器拉取最新更新后的参数权重</span>
+</code></pre>
+<p><strong>基于 Parameter Server 的数据并行训练流程</strong>：</p>
+<ul>
+<li>各个 Worker 上同样并行运行完整的计算图副本，分别算出局部梯度 $g_1, g_2$；</li>
+<li>Worker 通过 <code>push</code> 将局部梯度发送到远程 Parameter Server；</li>
+<li>Parameter Server 在服务端聚合所有副本的梯度并直接执行权重更新：</li>
+</ul>
+<p>\[
+w_1 \leftarrow w_1 - \alpha \cdot \operatorname{sum}\!\left(g_1 \text{ over replicas}\right)
+\]</p>
+<ul>
+<li>更新完成后，服务端再将最新的权重 $w_1$ 发送（或由 Worker <code>pull</code>）回各工作节点，供下一轮前向传播使用。</li>
+</ul>
+<h3 id="34-通信与计算重叠communication-computation-overlap">3.4 通信与计算重叠（Communication-Computation Overlap）</h3>
+<p>在同步数据并行训练中，若严格等待整个反向传播全部结束后再统一同步所有参数梯度，网络通信延迟会直接暴露在关键路径上。然而观察跨迭代（Epoch $T$ 到 Epoch $T+1$）的计算图依赖关系可以发现：<strong>存在大量机会在通过网络发送数据的同时继续执行本地计算</strong>。</p>
+<figure class="book-figure"><img src="../assets/images/lec19_s18.png" alt="Lecture 19 Slide 18：通信与计算重叠示意图。Epoch T 反向传播先产生浅层梯度 g2 即可启动 w2 的网络同步与更新，与计算 g1 并行；w1 更新完成后即可立即启动 Epoch T+1 的第一层前向计算，与 w2 的同步重叠" loading="lazy" /><figcaption>Lecture 19 Slide 18：通信与计算重叠示意图。Epoch T 反向传播先产生浅层梯度 g2 即可启动 w2 的网络同步与更新，与计算 g1 并行；w1 更新完成后即可立即启动 Epoch T+1 的第一层前向计算，与 w2 的同步重叠</figcaption></figure>
+<p>具体而言，如 Slide 18 所示：</p>
+<ol>
+<li>在 Epoch $T$ 的反向传播中，靠近损失函数的深层梯度 $g_2$ 最先计算完毕。此时无需等待前层梯度 $g_1$ 算完，即可立刻发起 $w_2$ 的同步与更新操作（<code>Sync and update w2</code>），使其与计算 $g_1$ 的反向算子（<code>linear-grad</code>）并行重叠；</li>
+<li>同样地，在进入 Epoch $T+1$ 时，一旦第一层权重 $w_1$ 完成同步与更新，即可立即启动 Epoch $T+1$ 的前向第一层计算（<code>linear(w1)</code>），而无需等待较后层权重 $w_2$ 的同步彻底结束。</li>
+</ol>
+<hr>
+<h2 id="4-模型并行model-parallelism">4. 模型并行（Model Parallelism）</h2>
+<p>当单个模型本身的体积超出单张 GPU 的显存容量时，仅靠数据并行已无法在单卡上放下完整副本，必须引入<strong>模型并行（Model Parallel Training）</strong>，将单个计算图的不同部分映射到不同的 Worker（例如 Worker 0、Worker 1、Worker 2）上协同执行。</p>
+<h3 id="41-计算图切分与边界通信原语">4.1 计算图切分与边界通信原语</h3>
+<p>考虑一个需要跨两张设备（Worker 0 与 Worker 1）运行的模型计算图：</p>
+<ol>
+<li><strong>图划分（Graph Partitioning）</strong>：将前向网络与对应的反向梯度子图按层（或按子模块）划分为两个区域，分别部署在 Worker 0（靠近 <code>Data</code> 输入侧）和 Worker 1（靠近 <code>Label</code> 损失侧）；</li>
+<li><strong>插入点对点通信（<code>send</code> / <code>recv</code> Pairs）</strong>：在跨设备的计算图切分边界处显式插入成对的通信节点：
+<ul>
+<li><strong>前向边界</strong>：Worker 0 完成前段计算后执行 <code>send</code> 将中间激活发送给 Worker 1，Worker 1 通过 <code>recv</code> 接收后继续后段前向与损失计算；</li>
+<li><strong>反向边界</strong>：Worker 1 完成局部反向传播后执行 <code>send</code> 将切分边界处的激活梯度回传给 Worker 0，Worker 0 通过 <code>recv</code> 接收后继续执行前段反向传播。</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2 id="5-张量并行tensor-parallelism-tp">5. 张量并行（Tensor Parallelism, TP）</h2>
+<p>除了按层切分计算图之外，对于单个体量极大的矩阵乘法算子（例如大模型中的宽线性层），可以直接将<strong>单个张量及其矩阵乘法切分到多张 GPU 上并行执行</strong>，即<strong>张量并行（Tensor Parallelism，TP）</strong>。</p>
+<h3 id="51-单个线性层的张量切分与-allgather-抽象">5.1 单个线性层的张量切分与 AllGather 抽象</h3>
+<p>考虑单个线性层计算：$Y = X \mathbin{@} W$（注：幻灯片示意图采用列向量/输出行分块视角展示权重矩阵 $W$ 的水平切分，输入 $X$ 在 GPU0 与 GPU1 上处于<strong>复制（replicated）</strong>状态，权重 $W$ 沿输出维度均分到 GPU0 与 GPU1）。</p>
+<p>经过各自设备上的局部矩阵乘法后，输出激活向量处于<strong>分片（sharded）</strong>状态（GPU0 持有上半部分输出特征，GPU1 持有下半部分输出特征）。此时自然引出一个问题：<strong>如何将该分片结果送入下一层？</strong></p>
+<p>最直接的方式是使用集合通信原语 <strong>AllGather</strong> 将各卡的分片拼接还原为完整张量。AllGather 的接口与运行示例如下：</p>
+<pre><code class="hljs language-c">result = allgather(<span class="hljs-type">float</span> buffer[size])
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Worker 0</span>
+comm = communicator.create()
+a = [<span class="hljs-number">1</span>, <span class="hljs-number">2</span>]
+b = comm.allgather(a)
+<span class="hljs-keyword">assert</span> b == [<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>]
+
+<span class="hljs-comment"># Worker 1</span>
+comm = communicator.create()
+a = [<span class="hljs-number">3</span>, <span class="hljs-number">4</span>]
+b = comm.allgather(a)
+<span class="hljs-keyword">assert</span> b == [<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>]
+</code></pre>
+<p>如图所示，执行 <code>allgather</code> 可以将分片视图（sharded）转换为每张卡都持有的完整复制视图（replicated），从而无缝喂给下一层：</p>
+<figure class="book-figure"><img src="../assets/images/lec19_s24.png" alt="Lecture 19 Slide 24：张量并行中的单层切分与 AllGather 同步。输入 X 在 GPU0/GPU1 上复制，权重 W 按输出维度分片，产出分片输出后经 allgather 汇聚为复制视图，引出“如何避免这次 allgather”的核心优化问题" loading="lazy" /><figcaption>Lecture 19 Slide 24：张量并行中的单层切分与 AllGather 同步。输入 X 在 GPU0/GPU1 上复制，权重 W 按输出维度分片，产出分片输出后经 allgather 汇聚为复制视图，引出“如何避免这次 allgather”的核心优化问题</figcaption></figure>
+<h3 id="52-消除中间-allgather分片输入与-allreduce-规约">5.2 消除中间 AllGather：分片输入与 AllReduce 规约</h3>
+<p>为了避免在连续两层之间引入冗余的 <code>allgather</code> 通信，幻灯片提出了<strong>互补切分方式</strong>：假设输入张量 $X$ 已经是分片状态（GPU0 持有前半部分特征，GPU1 持有后半部分特征），此时只需将权重矩阵 $W$ 沿<strong>归约维（输入特征维度）</strong>做对应的切分：</p>
+<ul>
+<li>GPU0 计算局部部分和：$Y_1 = X_{\text{shard}, 0} \mathbin{@} W_{\text{shard}, 0}$；</li>
+<li>GPU1 计算局部部分和：$Y_2 = X_{\text{shard}, 1} \mathbin{@} W_{\text{shard}, 1}$；</li>
+<li>最后通过一次 <strong><code>allreduce</code>（求和）</strong> 将两张卡上的部分结果相加，直接得到完整的复制输出：</li>
+</ul>
+<p>\[
+Y = Y_1 + Y_2
+\]</p>
+<h3 id="53-经典两阶段矩阵乘张量并行流水线">5.3 经典两阶段矩阵乘张量并行流水线</h3>
+<p>将上述两种互补的切分策略串联起来，就构成了大模型（如 Transformer 的 MLP 与 Multi-Head Attention 块）中最标准的<strong>两阶段矩阵乘张量并行流水线（Two-Matmul TP Pipeline）</strong>：</p>
+<ol>
+<li><strong>第一层矩阵乘（$W_1$）</strong>：输入为复制态（replicated），权重 $W_1$ 沿输出维度切分在 GPU0 与 GPU1 上，产出<strong>分片态（sharded）</strong>的中间激活（若中间存在逐元素非线性激活如 ReLU/GeLU，可直接在各卡分片上零通信完成）；</li>
+<li><strong>第二层矩阵乘（$W_2$）</strong>：直接消费第一层的分片态输出，权重 $W_2$ 沿输入维度切分在 GPU0（左半块）与 GPU1（右半块）上，各自计算出相同形状的<strong>部分结果（partial results）</strong>；</li>
+<li><strong>跨卡规约（<code>allreduce</code>）</strong>：在第二层之后仅执行<strong>一次 <code>allreduce</code></strong>，将两张卡的部分结果相加，输出完整的复制态激活进入下一个模块。</li>
+</ol>
+<figure class="book-figure"><img src="../assets/images/lec19_s26.png" alt="Lecture 19 Slide 26：典型的两阶段矩阵乘张量并行流水线。复制输入经输出维切分的 W1 得到分片中间结果，直接送入输入维切分的 W2 生成部分和，最终仅需一次 allreduce 即可得到完整输出" loading="lazy" /><figcaption>Lecture 19 Slide 26：典型的两阶段矩阵乘张量并行流水线。复制输入经输出维切分的 W1 得到分片中间结果，直接送入输入维切分的 W2 生成部分和，最终仅需一次 allreduce 即可得到完整输出</figcaption></figure>
+<p>通过这种配对设计，连续两层矩阵乘法之间完全省去了中间的 <code>allgather</code> 通信，将通信频率减半。</p>
+<hr>
+<h2 id="6-并行策略总结与进阶参考文献">6. 并行策略总结与进阶参考文献</h2>
+<h3 id="61-核心并行范式总结">6.1 核心并行范式总结</h3>
+<ul>
+<li><strong>模型并行（Model Parallel Training）</strong>：按照计算图的<strong>子结构 / 算子 / 张量维度</strong>对模型本身进行切分；</li>
+<li><strong>数据并行（Data Parallel Training）</strong>：按照<strong>训练数据（Batch 维度）</strong>对计算负载进行切分；</li>
+<li><strong>统一系统优化原则</strong>：无论采用何种并行范式，都必须充分挖掘<strong>计算与通信重叠（Compute-Communication Overlap）</strong>的机会，将网络延迟隐藏在 GPU 算力执行之中。</li>
+</ul>
+<h3 id="62-进阶并行与显存优化参考文献">6.2 进阶并行与显存优化参考文献</h3>
+<p>除了本讲介绍的基础并行范式外，计算图还可以以更细粒度、自动化的方式进行混合并行与状态分片。幻灯片列出了以下四篇经典扩展读物：</p>
+<ol>
+<li><strong>ZeRO</strong>：<em>ZeRO: Memory Optimizations Toward Training Trillion Parameter Models</em>（将优化器状态、梯度与模型参数沿数据并行组逐级分片，消除数据并行的显存冗余）；</li>
+<li><strong>FlexFlow</strong>：<em>Beyond Data and Model Parallelism for Deep Neural Networks</em>（在样本、算子、属性、参数等多个维度自动搜索最优并行策略）；</li>
+<li><strong>GSPMD</strong>：<em>GSPMD: General and Scalable Parallelization for ML Computation Graphs</em>（基于张量分片注解在编译器层面自动推导并生成通用分布式 SPMD 计算图）；</li>
+<li><strong>FSDP</strong>：<em>FSDP: Fully Sharded Data Parallel</em>（PyTorch 生态中对 ZeRO-3 思想的工业级实现，按需聚合参数并即时释放）。</li>
+</ol>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec18/"><span class="pager-dir">← 上一节 (Lec 18)</span><span class="pager-title">L18 Transformer 现场实现</span></a>
+        <a class="pager-card next" href="../lec20/"><span class="pager-dir">下一节 (Lec 20) →</span><span class="pager-title">L20 生成模型（GAN/Diff）</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#1-机器学习系统的三要素与单卡显存瓶颈">1. 机器学习系统的三要素与单卡显存瓶颈</a></li><li class="toc-h3"><a href="#11-回顾gpu-存储层次与显存容量限制">1.1 回顾：GPU 存储层次与显存容量限制</a></li><li class="toc-h3"><a href="#12-训练期显存消耗的三大来源">1.2 训练期显存消耗的三大来源</a></li><li class="toc-h2"><a href="#2-单设备显存节省技术从推理复用到亚线性激活检查点">2. 单设备显存节省技术：从推理复用到亚线性激活检查点</a></li><li class="toc-h3"><a href="#21-纯推理场景的-o1-内存复用">2.1 纯推理场景的 $O(1)$ 内存复用</a></li><li class="toc-h3"><a href="#22-训练场景的-on-激活显存开销">2.2 训练场景的 $O(N)$ 激活显存开销</a></li><li class="toc-h3"><a href="#23-自动微分中的检查点checkpointing技术">2.3 自动微分中的检查点（Checkpointing）技术</a></li><li class="toc-h3"><a href="#24-亚线性显存复杂度推导osqrtn">2.4 亚线性显存复杂度推导：$O(\sqrt{N})$</a></li><li class="toc-h2"><a href="#3-并行与分布式训练编程抽象与数据并行">3. 并行与分布式训练：编程抽象与数据并行</a></li><li class="toc-h3"><a href="#31-数据并行data-parallel-training">3.1 数据并行（Data Parallel Training）</a></li><li class="toc-h3"><a href="#32-allreduce-编程抽象与基于-allreduce-的数据并行">3.2 AllReduce 编程抽象与基于 AllReduce 的数据并行</a></li><li class="toc-h3"><a href="#33-参数服务器parameter-server抽象与数据并行">3.3 参数服务器（Parameter Server）抽象与数据并行</a></li><li class="toc-h3"><a href="#34-通信与计算重叠communication-computation-overlap">3.4 通信与计算重叠（Communication-Computation Overlap）</a></li><li class="toc-h2"><a href="#4-模型并行model-parallelism">4. 模型并行（Model Parallelism）</a></li><li class="toc-h3"><a href="#41-计算图切分与边界通信原语">4.1 计算图切分与边界通信原语</a></li><li class="toc-h2"><a href="#5-张量并行tensor-parallelism-tp">5. 张量并行（Tensor Parallelism, TP）</a></li><li class="toc-h3"><a href="#51-单个线性层的张量切分与-allgather-抽象">5.1 单个线性层的张量切分与 AllGather 抽象</a></li><li class="toc-h3"><a href="#52-消除中间-allgather分片输入与-allreduce-规约">5.2 消除中间 AllGather：分片输入与 AllReduce 规约</a></li><li class="toc-h3"><a href="#53-经典两阶段矩阵乘张量并行流水线">5.3 经典两阶段矩阵乘张量并行流水线</a></li><li class="toc-h2"><a href="#6-并行策略总结与进阶参考文献">6. 并行策略总结与进阶参考文献</a></li><li class="toc-h3"><a href="#61-核心并行范式总结">6.1 核心并行范式总结</a></li><li class="toc-h3"><a href="#62-进阶并行与显存优化参考文献">6.2 进阶并行与显存优化参考文献</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

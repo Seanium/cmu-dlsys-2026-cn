@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 21：生成模型现场代码实现（Notebook） · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="在 Needle 框架内完整实现生成网络训练循环与梯度分离控制" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec21/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link active" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 21 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 21：生成模型现场代码实现（Notebook）</h1>
+        <p class="chapter-subtitle">在 Needle 框架内完整实现生成网络训练循环与梯度分离控制</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec21/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲为 <strong>Lecture 21：生成对抗网络现场代码实现（Generative Models Implementation）</strong>（授课日期：Fall 2026 · 11/12，授课教师：Tianqi Chen，对应官方实验 Notebook：<code>L21_ipynb.ipynb</code>）。本讲演示如何在自研的 <strong>Needle</strong> 深度学习框架中，从零完整实现一个生成对抗网络（Generative Adversarial Network, GAN）的训练流程，涵盖二维高斯真实数据构造、生成器 $G$ 与判别器 $D$ 定义、非饱和生成器目标、基于 <code>detach()</code> 的梯度截断更新，以及将整个对抗训练步骤进一步封装为可复用的模块化 <code>GANLoss</code> 接口。</p>
+<blockquote>
+<p><strong>原始 Colab 实验链接</strong>：<a href="https://colab.research.google.com/github/dlsyscourse/public_notebooks/blob/main/21_generative_adversarial_networks_implementation.ipynb">Open in Colab — <code>21_generative_adversarial_networks_implementation.ipynb</code></a></p>
+</blockquote>
+<hr>
+<h2 id="准备代码库环境prepare-the-codebase">准备代码库环境（Prepare the codebase）</h2>
+<p>在开始实现之前，需要从 GitHub 克隆一份 Needle 代码仓库。完成 <strong>HW2</strong> 之后的 Needle 仓库（包含自动微分引擎、<code>nn</code> 模块、<code>SoftmaxLoss</code> 与 <code>Adam</code> 优化器）即可直接用于运行本讲代码。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p 10714f24
+%cd /content/drive/MyDrive/10714f24
+<span class="hljs-comment"># comment out the following line if you run it for the second time</span>
+<span class="hljs-comment"># as you already have a local copy of code</span>
+<span class="hljs-comment"># !git clone https://github.com/myrepo/needle lecture21</span>
+!ln -s /content/drive/MyDrive/10714f24/lecture21 /content/needle
+</code></pre>
+<p>随后运行以下命令，将 Needle 的 Python 源码路径加入 Colab 的环境变量与 <code>PYTHONPATH</code> 中：</p>
+<pre><code class="hljs language-python">%set_env PYTHONPATH /content/needle/python:/env/python
+<span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&quot;/content/needle/python&quot;</span>)
+</code></pre>
+<hr>
+<h2 id="生成对抗网络的核心组件components-of-a-generative-adversarial-network">生成对抗网络的核心组件（Components of a generative adversarial network）</h2>
+<p>一个生成对抗网络（GAN）包含两个核心组件：</p>
+<ul>
+<li><strong>生成器（Generator）$G$</strong>：接收一个随机噪声向量 $z$，将其映射为生成（伪造）数据 $G(z)$。</li>
+<li><strong>判别器（Discriminator）$D$</strong>：尝试区分输入样本来自真实数据集还是生成器伪造的数据分布。</li>
+</ul>
+<pre><code class="hljs language-text">                       [GAN 整体前向架构示意图]
+
+Random vector                     fake data                     Probability that input
+                                                                comes from the real dataset
+    ( z ) -----&gt; [ Generator G ] -----&gt; ( G(z) ) -----&gt; [ Discriminator D ] -----&gt; ( D(G(z)) )   Real or fake
+  z ~ N(0, 1)
+
+                                  real data
+                                        ( x )    -----&gt; [ Discriminator D ] -----&gt; ( D(x) )      Real or fake
+                                                          D(x) = 1 / (1 + e^{-h(x)})
+</code></pre>
+<p>首先导入 Needle、NumPy 以及绘图所需的 Matplotlib 库：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> nn
+<span class="hljs-keyword">from</span> matplotlib <span class="hljs-keyword">import</span> pyplot <span class="hljs-keyword">as</span> plt
+</code></pre>
+<h3 id="准备训练数据集prepare-the-training-dataset">准备训练数据集（Prepare the training dataset）</h3>
+<p>为了直观演示分布拟合过程，我们构造一个二维高斯分布作为“真实”数据集：</p>
+<p>\[
+X \sim \mathcal{N}(\mu, \Sigma), \qquad \Sigma = A^T A
+\]</p>
+<pre><code class="hljs language-python">A = np.array([[<span class="hljs-number">1</span>, <span class="hljs-number">2</span>], [-<span class="hljs-number">0.2</span>, <span class="hljs-number">0.5</span>]])
+mu = np.array([<span class="hljs-number">2</span>, <span class="hljs-number">1</span>])
+<span class="hljs-comment"># total number of sample data to generated</span>
+num_sample = <span class="hljs-number">3200</span>
+data = np.random.normal(<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, (num_sample, <span class="hljs-number">2</span>)) @ A + mu
+</code></pre>
+<p>绘制真实数据点云（蓝色散点，呈现以 $(2, 1)$ 为中心、沿主轴倾斜的二维椭圆高斯分布）：</p>
+<pre><code class="hljs language-python">plt.scatter(data[:,<span class="hljs-number">0</span>], data[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;blue&quot;</span>, label=<span class="hljs-string">&quot;real data&quot;</span>)
+plt.legend()
+</code></pre>
+<p>我们的目标是训练一个生成器 $G$，使其生成的样本分布能够与上述真实高斯分布高度吻合。</p>
+<h3 id="生成器网络-ggenerator-network-g">生成器网络 $G$（Generator network $G$）</h3>
+<p>现在构建生成器网络 $G$。为了保持模型结构简洁且便于后续直接检验学习到的仿射变换参数，我们使用单层线性神经网络作为生成器：</p>
+<pre><code class="hljs language-python">model_G = nn.Sequential(nn.Linear(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>))
+</code></pre>
+<p>定义采样辅助函数 <code>sample_G</code>，从标准正态分布 $\mathcal{N}(0, I_2)$ 采样 <code>num_samples</code> 个二维随机噪声向量，经过 <code>model_G</code> 变换后导出为 NumPy 数组：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">sample_G</span>(<span class="hljs-params">model_G, num_samples</span>):
+    Z = ndl.Tensor(np.random.normal(<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, (num_samples, <span class="hljs-number">2</span>)).astype(<span class="hljs-string">&quot;float32&quot;</span>))
+    fake_X = model_G(Z)
+    <span class="hljs-keyword">return</span> fake_X.numpy()
+</code></pre>
+<p>在训练开始前，先采样 3200 个初始生成样本并与真实数据对比可视化：</p>
+<pre><code class="hljs language-python">fake_data_init = sample_G(model_G, <span class="hljs-number">3200</span>)
+</code></pre>
+<pre><code class="hljs language-python">plt.scatter(data[:,<span class="hljs-number">0</span>], data[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;blue&quot;</span>, label=<span class="hljs-string">&quot;real data&quot;</span>)
+plt.scatter(fake_data_init[:,<span class="hljs-number">0</span>], fake_data_init[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;red&quot;</span>, label=<span class="hljs-string">&quot;G(z) at init&quot;</span>)
+plt.legend()
+</code></pre>
+<p>在初始化阶段，生成器 $G$ 的权重是随机初始化的，因此生成的红色点云（聚集在原点附近）显然与蓝色真实训练数据完全不匹配。我们的目标就是通过生成对抗训练，驱使 $G(z)$ 的分布逐步逼近真实数据分布。</p>
+<h3 id="判别器-ddiscriminator-d">判别器 $D$（Discriminator $D$）</h3>
+<p>接下来构建用于区分真实样本与伪造样本的判别器网络 $D$。这里我们采用一个三层全连接神经网络（<code>2 -&gt; 20 -&gt; 10 -&gt; 2</code>），并使用 <code>SoftmaxLoss</code> 来衡量分类似然。由于这里只区分两个类别（真 / 假），二分类场景下的 Softmax 函数在数学上等价于 Sigmoid 预测函数：</p>
+<p>\[
+\frac{\exp(x)}{\exp(x) + \exp(y)} = \frac{1}{1 + \exp(y - x)}
+\]</p>
+<p>我们直接复用 <code>SoftmaxLoss</code>，因为它在前序作业（HW2）中已经实现并可直接调用；而在大多数生产级实现中，通常会改用专门的二分类交叉熵损失（<code>BCELoss</code>）。</p>
+<pre><code class="hljs language-python">model_D = nn.Sequential(
+    nn.Linear(<span class="hljs-number">2</span>, <span class="hljs-number">20</span>),
+    nn.ReLU(),
+    nn.Linear(<span class="hljs-number">20</span>, <span class="hljs-number">10</span>),
+    nn.ReLU(),
+    nn.Linear(<span class="hljs-number">10</span>, <span class="hljs-number">2</span>)
+)
+loss_D = nn.SoftmaxLoss()
+</code></pre>
+<hr>
+<h2 id="生成对抗训练generative-adversarial-training">生成对抗训练（Generative adversarial training）</h2>
+<p>生成对抗训练过程交替迭代更新生成器 $G$ 与判别器 $D$，从而求解如下“极小极大（minimax）”博弈问题：</p>
+<p>\[
+\min_D \max_G \left\{ -\mathbb{E}_{x \sim \text{Data}} \log D(x) - \mathbb{E}_{z \sim \text{Noise}} \log\big(1 - D(G(z))\big) \right\}
+\]</p>
+<p>需要注意的是，在实际工程中，生成器 $G$ 的更新步骤通常会采用一个等价方向但梯度性质更好的替代目标函数（非饱和损失）：</p>
+<p>\[
+\min_G \left\{ -\mathbb{E}_{z \sim \text{Noise}} \log\big(D(G(z))\big) \right\}
+\]</p>
+<h3 id="生成器更新generator-update">生成器更新（Generator update）</h3>
+<p>现在配置生成器 $G$ 的更新步骤。在这一步中，需要优化的目标函数为：</p>
+<p>\[
+\min_G \left\{ -\mathbb{E}_{z \sim \text{Noise}} \log\big(D(G(z))\big) \right\}
+\]</p>
+<p>首先为生成器 $G$ 的参数创建 <code>Adam</code> 优化器：</p>
+<pre><code class="hljs language-python">opt_G = ndl.optim.Adam(model_G.parameters(), lr=<span class="hljs-number">0.01</span>)
+</code></pre>
+<pre><code class="hljs language-text">                       [生成器 G 更新阶段数据流示意图]
+
+Random vector                     fake data                                              label
+    ( z ) -----&gt; [ Generator G ] -----&gt; ( G(z) ) -----&gt; [ Oracle Discriminator ] -----&gt; ( D(G(z)) )   y = 1
+  z ~ N(0, 1)
+</code></pre>
+<p>为了优化上述损失函数，只需用生成器产生一批伪造数据 $G(z)$，送入判别器 $D$，并计算该批伪造数据被判定为“真实类别”的负对数似然。换言之，此处我们为生成样本传入标签 $y = 1$：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">update_G</span>(<span class="hljs-params">Z, model_G, model_D, loss_D, opt_G</span>):
+    fake_X = model_G(Z)
+    fake_Y = model_D(fake_X)
+    batch_size = Z.shape[<span class="hljs-number">0</span>]
+    ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    loss = loss_D(fake_Y, ones)
+    loss.backward()
+    opt_G.step()
+</code></pre>
+<h3 id="判别器更新discriminator-update">判别器更新（Discriminator update）</h3>
+<p>接下来配置判别器 $D$ 的更新步骤。判别器所要优化的目标函数为：</p>
+<p>\[
+\min_D \left\{ -\mathbb{E}_{x \sim \text{Data}} \log D(x) - \mathbb{E}_{z \sim \text{Noise}} \log\big(1 - D(G(z))\big) \right\}
+\]</p>
+<p>首先为判别器 $D$ 的参数创建 <code>Adam</code> 优化器：</p>
+<pre><code class="hljs language-python">opt_D = ndl.optim.Adam(model_D.parameters(), lr=<span class="hljs-number">0.01</span>)
+</code></pre>
+<pre><code class="hljs language-text">                       [判别器 D 更新阶段数据流示意图]
+
+Random vector                     fake data (detached)                                   label
+    ( z ) -----&gt; [ Generator G ] --X--&gt; ( G(z) ) -----&gt; [ Discriminator D ] -----&gt; ( D(G(z)) )   y = 0
+  z ~ N(0, 1)                    detach()
+
+                                  real data
+                                        ( x )    -----&gt; [ Discriminator D ] -----&gt; ( D(x) )      y = 1
+                                                          D(x) = 1 / (1 + e^{-h(x)})
+</code></pre>
+<p>判别器的损失本质上是一个标准的二分类交叉熵损失：将生成数据标记为 $y = 0$（伪造），将真实数据标记为 $y = 1$（真实）。<strong>尤为关键的是，在更新判别器时我们不需要将梯度反向传播回生成器，因此必须调用 <code>detach()</code> 来截断梯度传播。</strong></p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">update_D</span>(<span class="hljs-params">X, Z, model_G, model_D, loss_D, opt_D</span>):
+    fake_X = model_G(Z).detach()
+    fake_Y = model_D(fake_X)
+    real_Y = model_D(X)
+    <span class="hljs-keyword">assert</span> X.shape[<span class="hljs-number">0</span>] == Z.shape[<span class="hljs-number">0</span>]
+    batch_size = X.shape[<span class="hljs-number">0</span>]
+    ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    zeros = ndl.zeros(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+    loss = loss_D(real_Y, ones) + loss_D(fake_Y, zeros)
+    loss.backward()
+    opt_D.step()
+</code></pre>
+<hr>
+<h2 id="完整训练循环与结果验证putting-it-together">完整训练循环与结果验证（Putting it together）</h2>
+<p>将上述组件组装在一起。总而言之，生成对抗训练循环每一步交替执行以下两个操作：</p>
+<ul>
+<li><strong>判别器更新步（<code>update_D</code>）</strong>；</li>
+<li><strong>生成器更新步（<code>update_G</code>）</strong>。</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">train_gan</span>(<span class="hljs-params">data, batch_size, num_epochs</span>):
+    <span class="hljs-keyword">assert</span> data.shape[<span class="hljs-number">0</span>] % batch_size == <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> epoch <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_epochs):
+        begin = (batch_size * epoch) % data.shape[<span class="hljs-number">0</span>]
+        X = data[begin: begin+batch_size, :]
+        Z = np.random.normal(<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, (batch_size, <span class="hljs-number">2</span>))
+        X = ndl.Tensor(X, dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        Z = ndl.Tensor(Z, dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        update_D(X, Z, model_G, model_D, loss_D, opt_D)
+        update_G(Z, model_G, model_D, loss_D, opt_G)
+
+train_gan(data, <span class="hljs-number">32</span>, <span class="hljs-number">2000</span>)
+</code></pre>
+<p>经过 2000 轮迭代后，对训练完成的生成器采样并绘制散点图。可以看到，训练后的生成分布 $G(z)$（粉色点云）已高度覆盖并贴合蓝色真实数据分布，而初始分布（红色点云）则远离目标区域：</p>
+<pre><code class="hljs language-python">fake_data_trained = sample_G(model_G, <span class="hljs-number">3200</span>)
+
+plt.scatter(data[:,<span class="hljs-number">0</span>], data[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;blue&quot;</span>, label=<span class="hljs-string">&quot;real data&quot;</span>)
+plt.scatter(fake_data_init[:,<span class="hljs-number">0</span>], fake_data_init[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;red&quot;</span>, label=<span class="hljs-string">&quot;G(z) at init&quot;</span>)
+plt.scatter(fake_data_trained[:,<span class="hljs-number">0</span>], fake_data_trained[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;pink&quot;</span>, label=<span class="hljs-string">&quot;G(z) trained&quot;</span>)
+
+plt.legend()
+</code></pre>
+<h3 id="检验训练后的生成器参数inspect-the-trained-generator">检验训练后的生成器参数（Inspect the trained generator）</h3>
+<p>我们可以将训练得到的生成器 $G$ 的权重与偏置同构造真实数据集时使用的参数进行对比。<strong>这里有一个极其重要的要点：必须对比协方差矩阵 $\Sigma = A^T A$，而不是直接逐元素对比变换矩阵 $A$。</strong></p>
+<pre><code class="hljs language-python">gA, gmu = model_G.parameters()
+</code></pre>
+<p>计算真实数据的协方差矩阵 $A^T A$：</p>
+<pre><code class="hljs language-python">A.T @A
+</code></pre>
+<blockquote>
+<p><strong>Notebook 实测输出</strong>：</p>
+<pre><code class="hljs language-text">array([[1.04, 1.9 ],
+       [1.9 , 4.25]])
+</code></pre>
+</blockquote>
+<p>计算生成器学到的协方差矩阵 $g_A^T g_A$：</p>
+<pre><code class="hljs language-python">gA = gA.numpy()
+gA.T @ gA
+</code></pre>
+<blockquote>
+<p><strong>Notebook 实测输出</strong>：</p>
+<pre><code class="hljs language-text">array([[1.1205902, 1.9722831],
+       [1.9722831, 4.2658772]], dtype=float32)
+</code></pre>
+</blockquote>
+<p>对比变换矩阵本身（<code>A</code> 与 <code>gA</code>），可以发现二者的矩阵元素截然不同，但它们的格拉姆矩阵（协方差）$A^T A$ 与 $g_A^T g_A$ 几乎一致：</p>
+<pre><code class="hljs language-python">A
+</code></pre>
+<blockquote>
+<p><strong>Notebook 实测输出</strong>：</p>
+<pre><code class="hljs language-text">array([[ 1. ,  2. ],
+       [-0.2,  0.5]])
+</code></pre>
+</blockquote>
+<pre><code class="hljs language-python">gA
+</code></pre>
+<blockquote>
+<p><strong>Notebook 实测输出</strong>：</p>
+<pre><code class="hljs language-text">array([[ 0.42501464, -0.06834932],
+       [-0.9695116 , -2.0642688 ]], dtype=float32)
+</code></pre>
+</blockquote>
+<p>同时对比学到的均值偏置 <code>gmu</code> 与真实均值 <code>mu</code>：</p>
+<pre><code class="hljs language-python">gmu, mu
+</code></pre>
+<blockquote>
+<p><strong>Notebook 实测输出</strong>：</p>
+<pre><code class="hljs language-text">(needle.Tensor([[2.0423617 1.024206 ]]), array([2, 1]))
+</code></pre>
+</blockquote>
+<p>均值向量 <code>[2.042, 1.024]</code> 与真实均值 <code>[2, 1]</code>、以及协方差矩阵均高度吻合，验证了 Needle 中的对抗训练实现正确收敛。</p>
+<hr>
+<h2 id="将-gan-训练封装为模块化损失函数modularizing-gan-quotlossquot">将 GAN 训练封装为模块化“损失函数”（Modularizing GAN &quot;Loss&quot;）</h2>
+<p>我们可以采用与标准损失函数（Loss Function）类似的抽象方式，将判别器的内部对抗更新与生成器的对抗损失封装为一个独立的 <code>GANLoss</code> 模块。下面的代码块展示了这种模块化封装的一种实现方式：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">GANLoss</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, model_D, opt_D</span>):
+        <span class="hljs-variable language_">self</span>.model_D = model_D
+        <span class="hljs-variable language_">self</span>.opt_D = opt_D
+        <span class="hljs-variable language_">self</span>.loss_D = nn.SoftmaxLoss()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_update_D</span>(<span class="hljs-params">self, real_X, fake_X</span>):
+        real_Y = <span class="hljs-variable language_">self</span>.model_D(real_X)
+        fake_Y = <span class="hljs-variable language_">self</span>.model_D(fake_X.detach())
+        batch_size = real_X.shape[<span class="hljs-number">0</span>]
+        ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+        zeros = ndl.zeros(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+        loss = <span class="hljs-variable language_">self</span>.loss_D(real_Y, ones) + <span class="hljs-variable language_">self</span>.loss_D(fake_Y, zeros)
+        loss.backward()
+        <span class="hljs-variable language_">self</span>.opt_D.step()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, fake_X, real_X</span>):
+        <span class="hljs-variable language_">self</span>._update_D(real_X, fake_X)
+        fake_Y = <span class="hljs-variable language_">self</span>.model_D(fake_X)
+        batch_size = real_X.shape[<span class="hljs-number">0</span>]
+        ones = ndl.ones(batch_size, dtype=<span class="hljs-string">&quot;int32&quot;</span>)
+        loss = <span class="hljs-variable language_">self</span>.loss_D(fake_Y, ones)
+        <span class="hljs-keyword">return</span> loss
+
+</code></pre>
+<p>借助 <code>GANLoss</code> 封装后，主训练循环被大幅简化，结构上与普通监督学习训练循环（<code>fake_X = model_G(Z)</code> $\to$ <code>loss = gan_loss.forward(fake_X, X)</code> $\to$ <code>loss.backward()</code> $\to$ <code>opt_G.step()</code>）几乎完全一致：</p>
+<pre><code class="hljs language-python">model_G = nn.Sequential(nn.Linear(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>))
+opt_G = ndl.optim.Adam(model_G.parameters(), lr = <span class="hljs-number">0.01</span>)
+
+model_D = nn.Sequential(
+    nn.Linear(<span class="hljs-number">2</span>, <span class="hljs-number">20</span>),
+    nn.ReLU(),
+    nn.Linear(<span class="hljs-number">20</span>, <span class="hljs-number">10</span>),
+    nn.ReLU(),
+    nn.Linear(<span class="hljs-number">10</span>, <span class="hljs-number">2</span>)
+)
+opt_D = ndl.optim.Adam(model_D.parameters(), lr=<span class="hljs-number">0.01</span>)
+gan_loss = GANLoss(model_D, opt_D)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_gan</span>(<span class="hljs-params">data, batch_size, num_epochs</span>):
+    <span class="hljs-keyword">assert</span> data.shape[<span class="hljs-number">0</span>] % batch_size == <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> epoch <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_epochs):
+        begin = (batch_size * epoch) % data.shape[<span class="hljs-number">0</span>]
+        X = data[begin: begin+batch_size, :]
+        Z = np.random.normal(<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, (batch_size, <span class="hljs-number">2</span>))
+        X = ndl.Tensor(X, dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        Z = ndl.Tensor(Z, dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        fake_X = model_G(Z)
+        loss = gan_loss.forward(fake_X, X)
+        loss.backward()
+        opt_G.step()
+
+train_gan(data, <span class="hljs-number">32</span>, <span class="hljs-number">2000</span>)
+</code></pre>
+<p>训练完成后再次采样并绘制散点对比图，验证模块化 <code>GANLoss</code> 封装能够取得与显式双步更新完全一致的拟合效果：</p>
+<pre><code class="hljs language-python">fake_data_trained = sample_G(model_G, <span class="hljs-number">3200</span>)
+
+plt.scatter(data[:,<span class="hljs-number">0</span>], data[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;blue&quot;</span>, label=<span class="hljs-string">&quot;real data&quot;</span>)
+plt.scatter(fake_data_init[:,<span class="hljs-number">0</span>], fake_data_init[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;red&quot;</span>, label=<span class="hljs-string">&quot;G(z) at init&quot;</span>)
+plt.scatter(fake_data_trained[:,<span class="hljs-number">0</span>], fake_data_trained[:,<span class="hljs-number">1</span>], color=<span class="hljs-string">&quot;pink&quot;</span>, label=<span class="hljs-string">&quot;G(z) trained&quot;</span>)
+
+plt.legend()
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec20/"><span class="pager-dir">← 上一节 (Lec 20)</span><span class="pager-title">L20 生成模型（GAN/Diff）</span></a>
+        <a class="pager-card next" href="../lec22/"><span class="pager-dir">下一节 (Lec 22) →</span><span class="pager-title">L22 预训练模型定制微调</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#准备代码库环境prepare-the-codebase">准备代码库环境（Prepare the codebase）</a></li><li class="toc-h2"><a href="#生成对抗网络的核心组件components-of-a-generative-adversarial-network">生成对抗网络的核心组件（Components of a generative adversarial network）</a></li><li class="toc-h3"><a href="#准备训练数据集prepare-the-training-dataset">准备训练数据集（Prepare the training dataset）</a></li><li class="toc-h3"><a href="#生成器网络-ggenerator-network-g">生成器网络 $G$（Generator network $G$）</a></li><li class="toc-h3"><a href="#判别器-ddiscriminator-d">判别器 $D$（Discriminator $D$）</a></li><li class="toc-h2"><a href="#生成对抗训练generative-adversarial-training">生成对抗训练（Generative adversarial training）</a></li><li class="toc-h3"><a href="#生成器更新generator-update">生成器更新（Generator update）</a></li><li class="toc-h3"><a href="#判别器更新discriminator-update">判别器更新（Discriminator update）</a></li><li class="toc-h2"><a href="#完整训练循环与结果验证putting-it-together">完整训练循环与结果验证（Putting it together）</a></li><li class="toc-h3"><a href="#检验训练后的生成器参数inspect-the-trained-generator">检验训练后的生成器参数（Inspect the trained generator）</a></li><li class="toc-h2"><a href="#将-gan-训练封装为模块化损失函数modularizing-gan-quotlossquot">将 GAN 训练封装为模块化“损失函数”（Modularizing GAN &amp;quot;Loss&amp;quot;）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CMU 10-414 / 10-714：Deep Learning Systems（Fall 2026 中文双版本） · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="Tim Dettmers &amp; Tianqi Chen 2026 秋季最新讲义：24 讲逐讲精研 + HW0–HW4 Needle 框架全源码剖析" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="./index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./index.html" class="active">交互精学版</a>
+        <a href="../index.html" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link active" href="./index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="./lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="./lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="./lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="./lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="./lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="./lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="./lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="./lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="./lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="./lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="./lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="./lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="./lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="./lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="./lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="./lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="./lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="./lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="./lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="./lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="./lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="./lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="./lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="./lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="./hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="./hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="./hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="./hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="./hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Overview · 交互精学版</div>
+        <h1 class="chapter-title">CMU 10-414 / 10-714：Deep Learning Systems（Fall 2026 中文双版本）</h1>
+        <p class="chapter-subtitle">Tim Dettmers &amp; Tianqi Chen 2026 秋季最新讲义：24 讲逐讲精研 + HW0–HW4 Needle 框架全源码剖析</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../index.html">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本页面为 <strong>CMU 10-414 / 10-714：Deep Learning Systems（Fall 2026，主讲：Tim Dettmers &amp; Tianqi Chen）</strong> 的<strong>交互精学版</strong>总览。相比逐页对照原版幻灯片的<a href="../index.html">讲义精译版</a>，精学版面向希望真正打通 <strong>数学梯度流 × 框架计算图 × 底层内存与硬件并行</strong> 的学习者，在零遗漏覆盖全部 24 讲与 5 套源码作业的基础上，着重展开关键推导、硬件微架构图解、工程陷阱分析与可交互式实验。</p>
+<div class="guide-hero-grid">
+  <div class="guide-card accent-blue">
+    <div class="guide-card-title">支柱 I · 反向模式自动微分</div>
+    <p>从手写两层 MLP 矩阵链式法则出发，抽象出 DAG 计算图、VJP 伴随量累加与支持高阶导的 Needle Autograd 引擎（L01–L05 / HW0–HW1）。</p>
+  </div>
+  <div class="guide-card accent-green">
+    <div class="guide-card-title">支柱 II · 神经网络模块化抽象</div>
+    <p>拆解参数初始化方差守恒、BatchNorm/LayerNorm 统计量分离、Adam 优化器与 <code>Module</code> 递归参数管理体系（L06–L09 / HW2）。</p>
+  </div>
+  <div class="guide-card accent-amber">
+    <div class="guide-card-title">支柱 III · CPU/CUDA 硬件加速</div>
+    <p>直面访存墙：掌握 Stride 零拷贝视图、Cache/Register Tiling GEMM、CUDA Shared Memory 协作分块与 Im2col 卷积降维（L10–L14 / HW3–HW4）。</p>
+  </div>
+  <div class="guide-card accent-red">
+    <div class="guide-card-title">支柱 IV · 序列、大模型与部署</div>
+    <p>贯通 RNN/LSTM、Transformer 与 KV Cache、激活检查点与 3D 并行、生成模型、LoRA/QLoRA 微调及图编译推理引擎（L15–L25）。</p>
+  </div>
+</div>
+<h2 id="为什么必须从零手写-needle系统视角的核心矛盾">为什么必须从零手写 Needle？系统视角的核心矛盾</h2>
+<p>只停留在调用 <code>torch.nn</code> API 的层面，往往难以诊断训练中的显存爆炸、算子访存瓶颈或自定义层数值不稳定。现代深度学习系统本质上是在同时求解四个相互制约的底层工程矛盾：</p>
+<div class="intuition-box"><div class="box-label">核心系统瓶颈全景</div>
+<ol>
+<li><strong>表达灵活性 vs. 自动求导复杂度</strong>：模型由任意嵌套的张量算子构成，参数量 $N$ 可达 $10^7\text{–}10^{11}$，但损失函数 $L \in \mathbb{R}$ 是标量。必须依赖<strong>反向模式自动微分（Reverse-Mode AD）</strong>，以单次反向遍历（开销仅为前向的常数倍）同时求得全部参数的梯度 $\nabla_\theta L$。</li>
+<li><strong>零拷贝视图语义 vs. 连续物理访存</strong>：<code>transpose</code>、<code>broadcast_to</code>、<code>reshape</code> 与切片操作应当仅修改元数据 <code>(shape, strides, offset)</code> 以实现 $O(1)$ 零拷贝；但底层 SIMD 向量化与 CUDA 合并访存（Coalesced Memory Access）要求数据连续排布，因此系统必须在逻辑视图与物理 <code>compact()</code> 之间精准划界。</li>
+<li><strong>峰值算力 vs. 内存带宽墙（Memory Wall）</strong>：现代 CPU/GPU 的浮点吞吐远超 DRAM 带宽。朴素三重循环矩阵乘的算术强度仅为 $O(1)\;\text{FLOP/Byte}$，执行时间完全受限于访存；必须借助 <strong>Cache / Register / Shared Memory 分块（Tiling）</strong> 提升数据复用率，将算术强度推升至 $O(b)$ 以触达算力屋顶。</li>
+<li><strong>模型规模扩展 vs. 显存与推理延迟约束</strong>：训练超大规模 Transformer 时，中间激活与优化器状态迅速撑爆单卡显存，催生了 Activation Checkpointing、混合精度、DP/PP/TP 并行与 LoRA/QLoRA；部署阶段则依赖图编译（TVM/Relax）、算子融合与低比特量化压榨端到端延迟。</li>
+</ol>
+</div>
+<h2 id="needle-框架全栈架构与双向数据流">Needle 框架全栈架构与双向数据流</h2>
+<p>在整个 Fall 2026 学期的 5 套递进式作业（<a href="hw0/">HW0</a>–<a href="hw4/">HW4</a>）中，你将亲手把一个仅依赖 NumPy 的教学原型，逐步演进为拥有自研 <strong>C++ / CUDA <code>NDArray</code> 后端</strong>的完整深度学习框架 <code>needle</code>。下图标注了各层抽象边界以及前向计算（Forward）与反向伴随传播（Backward）在框架内的流向：</p>
+<pre><code class="hljs language-text">   前向构图与执行 (Forward Pass)                         反向伴随传播 (Backward Pass)
+   ==============================                        ==============================
+                |                                                      ^
+                v                                                      |  更新 Parameter.data
++--------------------------------------------------------------------------------------+
+|  needle.nn / optim / init / data                           [L06–L09, L15–L18 | HW2,4]|
+|    Module.parameters() 递归收集 Parameter ---&gt; Optimizer.step() (SGD/Momentum/Adam)   |
+|    Linear / Conv / BatchNorm1d / LayerNorm1d / Residual / Dropout / RNN / LSTM       |
++--------------------------------------------------------------------------------------+
+                | 组装 TensorOp 计算图                                  ^ 写入 Tensor.grad
+                v                                                      |
++--------------------------------------------------------------------------------------+
+|  needle.autograd &amp; ops (计算图与自动微分引擎)               [L04–L05 | HW1, HW4]       |
+|    Tensor(Value) &lt;--- op: TensorOp, inputs: List[Tensor], cached_data: NDArray       |
+|    - 前向：op.compute(*input_arrays) -&gt; 产生新 NDArray                                |
+|    - 反向：DFS 拓扑序逆向遍历 -&gt; op.gradient_as_tuple(out_grad, node) -&gt; 多分支求和    |
++--------------------------------------------------------------------------------------+
+                | 调用底层数组原语（屏蔽 CPU/GPU 差异）                  ^ 返回梯度 NDArray
+                v                                                      |
++--------------------------------------------------------------------------------------+
+|  needle.backend_ndarray.NDArray (多维视图抽象层)            [L13–L14 | HW3]            |
+|    数据结构: (_device, _handle, _shape, _strides, _offset)                            |
+|    寻址不变量: addr(i_0, ..., i_{d-1}) = offset + sum_{k=0}^{d-1} i_k * stride_k      |
+|    - O(1) 零拷贝: permute / reshape / broadcast_to / slice / as_strided (Im2col)     |
+|    - 物理重排:    compact() -&gt; 将非连续 Stride 视图线性化为连续紧凑内存块               |
++--------------------------------------------------------------------------------------+
+                | pybind11 C++/CUDA FFI 调用                           ^ 异步/同步返回句柄
+                v                                                      |
++-----------------------------------------+   +----------------------------------------+
+|  CPU Backend (ndarray_backend_cpu.cc)   |   |  GPU Backend (ndarray_backend_cuda.cu) |
+|  [L10 | HW3]                            |   |  [L12 | HW3]                           |
+|  - AlignedArray (256-byte 对齐)         |   |  - CudaArray (cudaMalloc/cudaMemcpy)   |
+|  - MatmulTiled: L1/寄存器微核分块 + SIMD |   |  - Grid/Block/Thread + Warp 并行归约    |
+|  - Compact / EwiseSetitem / ScalarOp    |   |  - Shared Memory 协作分块 + 线程粗化    |
++-----------------------------------------+   +----------------------------------------+
+</code></pre>
+<h3 id="底层内存寻址公式与框架对比">底层内存寻址公式与框架对比</h3>
+<p><code>NDArray</code> 之所以能让 <code>transpose</code>、<code>broadcast_to</code> 和卷积的 <code>as_strided</code> 窗口提取在不复制任何字节的前提下完成，全靠一条统一的线性地址映射公式：</p>
+<p>\[\text{addr}(i_0, i_1, \dots, i_{d-1}) = \text{offset} + \sum_{k=0}^{d-1} i_k \cdot \text{stride}_k\]</p>
+<p>当张量处于标准行主序紧凑布局（<code>is_compact() == True</code>）时，满足 $\text{offset} = 0$ 且 $\text{stride}_k = \prod_{j=k+1}^{d-1} \text{shape}_j$（最内维 $\text{stride}_{d-1} = 1$）。若将某一维的 $\text{stride}_k$ 置为 $0$，即可实现零额外内存开销的 <code>broadcast_to</code> 广播语义。</p>
+<div class="compare-grid">
+  <div class="compare-card">
+    <h4>Needle（教学框架）的设计聚焦</h4>
+    <p>代码总量精简到约 2000–3000 行核心实现，强制暴露每个抽象层的「第一性原理」：手写 DFS 拓扑排序、显式 <code>compact()</code> 边界、手写 C++ 寄存器微核与 CUDA Shared Memory Tiling，确保每一行梯度与每一次访存都完全透明。</p>
+  </div>
+  <div class="compare-card">
+    <h4>与 PyTorch / JAX / TVM 的同源映射</h4>
+    <p><code>Tensor</code> + <code>Op</code> 对应 PyTorch ATen/Autograd 的 <code>Node</code> 与 <code>Function</code>；<code>NDArray</code> 元数据模型直接对标 PyTorch <code>TensorImpl</code> 与 NumPy <code>PyArrayObject</code>；L19–L23 进一步衔接 Megatron 3D 并行与 TVM/Relax 编译栈。</p>
+  </div>
+</div>
+<h2 id="交互实验室反向模式自动微分reverse-mode-ad初体验">交互实验室：反向模式自动微分（Reverse-Mode AD）初体验</h2>
+<p>在深入 <a href="lec04/">L04 自动微分</a>、<a href="lec05/">L05 现场实现</a> 与 <a href="hw1/">HW1 Autograd 引擎</a> 之前，请先操作下方交互实验室，直观验证<strong>计算图出现多分支汇聚（Fan-out）时，反向伴随量（Adjoint）如何沿各条路径求和累加</strong>：</p>
+<div data-widget="dlsys-autograd-sim"></div>
+<div class="formula-card"><div class="box-label">实验对应的前向计算图与反向伴随量推导</div>
+<p>设输入节点 $v_1 = x_1,\; v_2 = x_2$，中间与输出节点定义为：</p>
+<p>\[v_3 = v_1 \cdot v_2, \qquad v_4 = \ln(v_1 + 4), \qquad y = v_3 + v_4\]</p>
+<p>按照反向拓扑序 $y \to (v_4, v_3) \to (v_2, v_1)$ 计算各节点的伴随量 $\bar{v}_i = \frac{\partial y}{\partial v_i}$：</p>
+<ol>
+<li><strong>输出节点初始化</strong>：$\bar{y} = 1$。</li>
+<li><strong>向 $v_3, v_4$ 传播</strong>：$\bar{v}_3 = \bar{y}\cdot\frac{\partial y}{\partial v_3} = 1$，$\bar{v}_4 = \bar{y}\cdot\frac{\partial y}{\partial v_4} = 1$。</li>
+<li><strong>向 $v_2$ 传播</strong>：仅有一条出边 $v_2 \to v_3$，故 $\bar{v}_2 = \bar{v}_3 \cdot \frac{\partial v_3}{\partial v_2} = v_1 = x_1$。</li>
+<li><strong>向 $v_1$ 传播（双分支汇聚）</strong>：节点 $v_1$ 同时流入 $v_3$ 与 $v_4$，必须累加两条路径的偏伴随量（Partial Adjoint）：
+\[\bar{v}_1 = \bar{v}_{1 \to 3} + \bar{v}_{1 \to 4} = \bar{v}_3 \frac{\partial v_3}{\partial v_1} + \bar{v}_4 \frac{\partial v_4}{\partial v_1} = x_2 + \frac{1}{x_1 + 4}\]</li>
+</ol>
+</div>
+<div class="takeaway"><p><strong>HW1 高频 Bug 预警</strong>：在实现 <code>compute_gradient_of_variables</code> 时，两个最常见的工程错误是：① 未按<strong>逆拓扑序</strong>遍历，导致某个节点在尚未收齐所有下游父节点的偏伴随量前就提前向其上游反向传播；② 在字典 <code>node_to_output_grads_list[node]</code> 中直接覆盖梯度而非追加列表并调用 <code>sum_node_list</code>，导致像上方 $v_1$ 一样的多分支节点丢失其余分支的梯度贡献。</p>
+</div>
+<h2 id="fall-2026-全课程知识地图与学习路线24-讲-5-套-hw">Fall 2026 全课程知识地图与学习路线（24 讲 + 5 套 HW）</h2>
+<p>下表完整索引全部 <strong>29 个独立学习章节</strong>（24 讲课程 <code>lec01/</code>–<code>lec23/</code>、<code>lec25/</code> + 5 套源码作业 <code>hw0/</code>–<code>hw4/</code>，官方课表由 L23 跳至 L25）。每个章节的精学版均包含原版讲义图示、完整公式推导展开、硬件/内存可视化与自测题。</p>
+<h3 id="模块-i-自动微分与神经网络库l01l09">模块 I · 自动微分与神经网络库（L01–L09）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">讲次</th>
+<th style="text-align:center">日期</th>
+<th style="text-align:left">章节入口（交互精学版）</th>
+<th style="text-align:center">主讲</th>
+<th style="text-align:left">核心数学与工程攻克点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">L01</td>
+<td style="text-align:center">8/25</td>
+<td style="text-align:left"><a href="lec01/">L01 深度学习系统导论与课程架构</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">DL 系统的三层价值、Fall 2026 AI 辅助深度自测工作流、Needle 全局路线图</td>
+</tr>
+<tr>
+<td style="text-align:center">L02</td>
+<td style="text-align:center">8/27</td>
+<td style="text-align:left"><a href="lec02/">L02 机器学习基础复习与 Softmax 回归</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">Log-Sum-Exp 数值防溢出、矩阵化 Softmax 梯度 $\frac{1}{m}X^\top(Z - I_y)$ 严格推导</td>
+</tr>
+<tr>
+<td style="text-align:center">L03</td>
+<td style="text-align:center">9/1</td>
+<td style="text-align:left"><a href="lec03/">L03 手动构建多层神经网络与反向传播</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">两层 ReLU MLP 反向传播、任意深度网络伴随矩阵 $G_{i+1}$ 递推与维度对齐验证法</td>
+</tr>
+<tr>
+<td style="text-align:center">L04</td>
+<td style="text-align:center">9/3</td>
+<td style="text-align:left"><a href="lec04/">L04 自动微分——前向模式与反向模式 AD</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">前向 vs. 反向 AD 复杂度边界、逆拓扑序算法、通过扩展计算图计算二阶海森-向量积</td>
+</tr>
+<tr>
+<td style="text-align:center">L05</td>
+<td style="text-align:center">9/8</td>
+<td style="text-align:left"><a href="lec05/">L05 自动微分现场实现（Notebook）</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left"><code>Value</code>/<code>Tensor</code>/<code>Op</code> 类层次、Lazy Evaluation 与 <code>compute_gradient_of_variables</code> 源码走查</td>
+</tr>
+<tr>
+<td style="text-align:center">L06</td>
+<td style="text-align:center">9/10</td>
+<td style="text-align:left"><a href="lec06/">L06 全连接网络、初始化与现代优化器</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">前向/反向方差守恒推导 Kaiming 初始化、Momentum 指数滑动平均与 Adam 偏差修正</td>
+</tr>
+<tr>
+<td style="text-align:center">L07</td>
+<td style="text-align:center">9/15</td>
+<td style="text-align:left"><a href="lec07/">L07 深度学习框架与神经网络库模块化抽象</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">声明式 vs. 命令式计算图、<code>Module</code>/<code>Parameter</code>/<code>Optimizer</code>/<code>DataLoader</code> 解耦设计</td>
+</tr>
+<tr>
+<td style="text-align:center">L08</td>
+<td style="text-align:center">9/17</td>
+<td style="text-align:left"><a href="lec08/">L08 归一化、残差连接与正则化</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">BatchNorm vs. LayerNorm 归一化轴向与推理解耦、残差恒等通路梯度保护、Inverted Dropout</td>
+</tr>
+<tr>
+<td style="text-align:center">L09</td>
+<td style="text-align:center">9/22</td>
+<td style="text-align:left"><a href="lec09/">L09 神经网络库现场实现（Notebook）</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">递归遍历 <code>_unpack_params</code> 收集参数、在计算图中隔离权重更新（<code>.detach()</code>）防显存泄漏</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="模块-ii-硬件加速与-gpu-后端l10l14">模块 II · 硬件加速与 GPU 后端（L10–L14）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">讲次</th>
+<th style="text-align:center">日期</th>
+<th style="text-align:left">章节入口（交互精学版）</th>
+<th style="text-align:center">主讲</th>
+<th style="text-align:left">核心数学与工程攻克点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">L10</td>
+<td style="text-align:center">9/24</td>
+<td style="text-align:left"><a href="lec10/">L10 线性代数硬件加速——缓存、向量化与分块</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">Roofline 与算术强度定量分析、SIMD 对齐、L1 Cache 与寄存器两级分块 GEMM 推导</td>
+</tr>
+<tr>
+<td style="text-align:center">L11</td>
+<td style="text-align:center">9/29</td>
+<td style="text-align:left"><a href="lec11/">L11 卷积神经网络系统——Im2col、Padding 与 Stride</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">NHWC 张量布局、卷积与矩阵乘等价映射、翻转核与空洞插入（Dilate）推导卷积反向传播</td>
+</tr>
+<tr>
+<td style="text-align:center">L12</td>
+<td style="text-align:center">10/1</td>
+<td style="text-align:left"><a href="lec12/">L12 GPU 硬件加速——SIMT、Shared Memory 与 CUDA</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">SM/Warp 32 线程锁步执行、合并访存、Shared Memory 协作加载与线程粗化（Thread Coarsening）</td>
+</tr>
+<tr>
+<td style="text-align:center">L13</td>
+<td style="text-align:center">10/6</td>
+<td style="text-align:left"><a href="lec13/">L13 硬件加速与 NDArray 后端现场实现（Notebook）</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left"><code>(shape, strides, offset)</code> 视图不变量、多维索引展平与 pybind11 C++/CUDA 绑定机制</td>
+</tr>
+<tr>
+<td style="text-align:center">L14</td>
+<td style="text-align:center">10/8</td>
+<td style="text-align:left"><a href="lec14/">L14 卷积算子与 Im2col Strided 现场实现（Notebook）</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">用 <code>as_strided</code> 构造 6D 滑窗视图将 7 重循环卷积零拷贝归约为单次高效 GEMM</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="模块-iii-序列模型transformer-与大模型系统l15l25">模块 III · 序列模型、Transformer 与大模型系统（L15–L25）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">讲次</th>
+<th style="text-align:center">日期</th>
+<th style="text-align:left">章节入口（交互精学版）</th>
+<th style="text-align:center">主讲</th>
+<th style="text-align:left">核心数学与工程攻克点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">L15</td>
+<td style="text-align:center">10/20</td>
+<td style="text-align:left"><a href="lec15/">L15 序列建模、RNN 与 LSTM 系统实现</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">BPTT 雅可比连乘导致梯度消失/爆炸、LSTM 细胞状态加法高速公路与门控算子融合</td>
+</tr>
+<tr>
+<td style="text-align:center">L16</td>
+<td style="text-align:center">10/22</td>
+<td style="text-align:left"><a href="lec16/">L16 RNN / LSTM 现场代码实现（Notebook）</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left"><code>RNNCell</code>/<code>LSTMCell</code> 矩阵拼接一次乘、多层序列堆叠与截断反向传播隐藏态解绑</td>
+</tr>
+<tr>
+<td style="text-align:center">L17</td>
+<td style="text-align:center">10/27</td>
+<td style="text-align:left"><a href="lec17/">L17 Transformer 架构与自回归语言模型</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">$1/\sqrt{d_k}$ 方差缩放推导、$O(T^2 d)$ 复杂度瓶颈、因果掩码与自回归解码 KV Cache 显存账本</td>
+</tr>
+<tr>
+<td style="text-align:center">L18</td>
+<td style="text-align:center">10/29</td>
+<td style="text-align:left"><a href="lec18/">L18 Transformer 现场代码实现（Slides + Notebook）</a></td>
+<td style="text-align:center">Dettmers</td>
+<td style="text-align:left">多头注意力 <code>(B, H, T, d_h)</code> 张量维度变换、Pre-Norm Residual Block 与完整自回归实现</td>
+</tr>
+<tr>
+<td style="text-align:center">L19</td>
+<td style="text-align:center">11/5</td>
+<td style="text-align:left"><a href="lec19/">L19 大模型训练系统——显存优化与分布式并行</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">显存四项精准预算、Activation Checkpointing $\sqrt{n}$ 显存权衡、DP/PP（1F1B）/TP 通信量分析</td>
+</tr>
+<tr>
+<td style="text-align:center">L20</td>
+<td style="text-align:center">11/10</td>
+<td style="text-align:left"><a href="lec20/">L20 深度生成模型系统——GAN、VAE 与扩散模型</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">GAN 博弈目标、VAE ELBO 与重参数化路径梯度、DDPM 前向加噪闭式解与反向去噪采样</td>
+</tr>
+<tr>
+<td style="text-align:center">L21</td>
+<td style="text-align:center">11/12</td>
+<td style="text-align:left"><a href="lec21/">L21 生成模型现场代码实现（Notebook）</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">在 Needle 内手写 GAN 交替更新循环，精确控制 <code>detach()</code> 避免判别器梯度污染生成器</td>
+</tr>
+<tr>
+<td style="text-align:center">L22</td>
+<td style="text-align:center">11/17</td>
+<td style="text-align:left"><a href="lec22/">L22 预训练模型定制——PEFT / LoRA 与模型适配</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">LoRA 低秩更新 $\Delta W = BA$ 参数/优化器显存缩减计算、QLoRA NF4 量化与多适配器批处理</td>
+</tr>
+<tr>
+<td style="text-align:center">L23</td>
+<td style="text-align:center">11/19</td>
+<td style="text-align:left"><a href="lec23/">L23 模型部署、机器学习编译与推理优化</a></td>
+<td style="text-align:center">Chen</td>
+<td style="text-align:left">计算图编译（TVM/Relax）、算子融合消除中间 DRAM 读写、静态内存复用规划与 INT4 权重量化</td>
+</tr>
+<tr>
+<td style="text-align:center">L25</td>
+<td style="text-align:center">11/24</td>
+<td style="text-align:left"><a href="lec25/">L25 深度学习系统前沿方向与全课程回顾</a></td>
+<td style="text-align:center">Both</td>
+<td style="text-align:left">从 Needle 到生产级 AI Infra 生态地图：低精度、编译栈、端云推理引擎与开放研究问题</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="模块-iv-needle-官方源码作业hw0hw4">模块 IV · Needle 官方源码作业（HW0–HW4）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">作业</th>
+<th style="text-align:center">先修讲次</th>
+<th style="text-align:left">源码精解入口（交互精学版）</th>
+<th style="text-align:left">工程里程碑与核心验收集</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">HW 0</td>
+<td style="text-align:center">L01–L03</td>
+<td style="text-align:left"><a href="hw0/">HW0 源码精解：NumPy / C++ Softmax 与两层 MLP</a></td>
+<td style="text-align:left">打通 IDX 二进制解析、手写两层 ReLU MLP 与 <code>pybind11</code> C++ 矩阵梯度扩展</td>
+</tr>
+<tr>
+<td style="text-align:center">HW 1</td>
+<td style="text-align:center">L04–L05</td>
+<td style="text-align:left"><a href="hw1/">HW1 源码精解：Needle 自动微分引擎</a></td>
+<td style="text-align:left">实现全套 <code>TensorOp</code> 反向 VJP 规则（含广播归约逆运算）与 DFS 反向拓扑求导引擎</td>
+</tr>
+<tr>
+<td style="text-align:center">HW 2</td>
+<td style="text-align:center">L06–L09</td>
+<td style="text-align:left"><a href="hw2/">HW2 源码精解：Needle <code>nn</code>、<code>optim</code>、<code>init</code> 与 <code>data</code></a></td>
+<td style="text-align:left">构建完整神经网络库，解决 <code>LogSumExp</code>/<code>BatchNorm1d</code> 数值稳定与 Adam 权重衰减细节</td>
+</tr>
+<tr>
+<td style="text-align:center">HW 3</td>
+<td style="text-align:center">L10, L12–L13</td>
+<td style="text-align:left"><a href="hw3/">HW3 源码精解：C++ &amp; CUDA <code>NDArray</code> 高性能后端</a></td>
+<td style="text-align:left">彻底摆脱 NumPy，完成零拷贝 Stride 视图、C++ 寄存器分块 GEMM 与 CUDA Shared Memory Kernel</td>
+</tr>
+<tr>
+<td style="text-align:center">HW 4</td>
+<td style="text-align:center">L11, L14–L18</td>
+<td style="text-align:left"><a href="hw4/">HW4 源码精解：基于自研 CUDA 后端实现 ResNet9 与 LSTM</a></td>
+<td style="text-align:left">在自研 CUDA 后端落地 <code>dilate</code>/<code>conv</code>、ResNet9（CIFAR-10）与 LSTM 语言模型（PTB）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="按工程目标定制的三条进阶路径">按工程目标定制的三条进阶路径</h3>
+<ul>
+<li><strong>路径 A · 全栈深度学习系统通读（推荐）</strong>：严格按 <code>L01 → HW0 → L04–L05 → HW1 → L06–L09 → HW2 → L10,L12–L13 → HW3 → L11,L14–L18 → HW4 → L19–L25</code> 推进，完整复现 CMU 16 周训练强度。</li>
+<li><strong>路径 B · AI Infra / 算子与编译专项</strong>：聚焦 <a href="lec04/">L04</a>（AD 图变换）→ <a href="lec10/">L10</a>（CPU Cache/Tiling）→ <a href="lec12/">L12</a>（CUDA 并行架构）→ <a href="lec13/">L13</a>–<a href="lec14/">L14</a>（Stride 视图与 Im2col）→ <a href="hw3/">HW3</a> → <a href="lec23/">L23</a>（图编译与推理部署）。</li>
+<li><strong>路径 C · 大模型训练与高效微调专项</strong>：聚焦 <a href="lec06/">L06</a>–<a href="lec08/">L08</a>（初始化/Adam/Norm）→ <a href="lec17/">L17</a>–<a href="lec18/">L18</a>（Transformer 与 KV Cache）→ <a href="lec19/">L19</a>（显存优化与 3D 分布式并行）→ <a href="lec22/">L22</a>（LoRA/QLoRA）→ <a href="lec23/">L23</a>（量化推理）。</li>
+</ul>
+<h2 id="课前系统直觉自测">课前系统直觉自测</h2>
+<p>在正式进入 <a href="lec01/">Lecture 01</a> 之前，可以先用下面三道覆盖全课核心机制的思考题检验当前的系统直觉，点击展开查看完整推导：</p>
+<details class="problem-details"><summary>自测题 1：为什么深度学习框架几乎一律采用反向模式 AD，而非前向模式 AD？</summary><div class="details-body"><p>设函数 $f: \mathbb{R}^n \to \mathbb{R}^m$ 表示神经网络从所有可训练参数 $\theta \in \mathbb{R}^n$ 到输出 $y \in \mathbb{R}^m$ 的映射，单次前向计算代价为 $C$。</p>
+<ul>
+<li><strong>前向模式 AD（Forward-Mode AD）</strong>：每次前向传播固定一个输入基向量 $e_i$，计算雅可比-向量积（JVP）$J e_i$，得到雅可比矩阵 $J \in \mathbb{R}^{m \times n}$ 的<strong>一列</strong>。求完整梯度需要 $n$ 次前向传播，总复杂度 $O(n \cdot C)$。</li>
+<li><strong>反向模式 AD（Reverse-Mode AD）</strong>：每次反向传播固定一个输出伴随向量 $u_j$，计算向量-雅可比积（VJP）$u_j^\top J$，得到雅可比矩阵 $J$ 的<strong>一行</strong>。求完整梯度仅需 $m$ 次反向传播，总复杂度 $O(m \cdot C)$。</li>
+</ul>
+<p>在深度学习训练中，参数规模 $n \in [10^6, 10^{11}]$，而标量损失函数输出维度 $m = 1$（$n \gg m$）。因此反向模式 AD 仅需 $O(C)$ 即可一次求出全部参数梯度，比前向模式快 $n$ 个数量级；代价是必须在显存中暂存前向中间激活值（这也直接引出了 <a href="lec19/">L19</a> 的 Activation Checkpointing 技术）。</p>
+</div></details>
+<details class="problem-details"><summary>自测题 2：对形状为 $(4, 6)$ 的行主序紧凑张量执行 <code>transpose(1, 0)</code> 后，为何它是零拷贝的，且 <code>is_compact()</code> 为何变为 <code>False</code>？</summary><div class="details-body"><p>原始行主序紧凑张量 <code>A</code> 满足：</p>
+<p>\[\text{shape} = (4, 6), \qquad \text{strides} = (6, 1), \qquad \text{offset} = 0\]</p>
+<p>执行 <code>B = A.permute((1, 0))</code> 时，底层物理内存缓冲区 <code>_handle</code> 没有任何字节移动，仅交换元组元数据：</p>
+<p>\[\text{shape}_B = (6, 4), \qquad \text{strides}_B = (1, 6), \qquad \text{offset}_B = 0\]</p>
+<p>元素 <code>B[i, j]</code> 映射到物理地址 $0 + 1 \cdot i + 6 \cdot j = \text{addr}_A(j, i)$，语义完全等价于转置。但标准行主序紧凑布局对形状 $(6, 4)$ 要求的步长应为 $(4, 1)$，而当前 $\text{strides}_B = (1, 6) \neq (4, 1)$：在逻辑上相邻的两个元素 <code>B[i, j]</code> 与 <code>B[i, j+1]</code> 在物理内存中相隔 6 个元素。因此 <code>is_compact()</code> 返回 <code>False</code>，在送入要求行连续的底层 SIMD/GEMM 内核前，必须经由 <code>compact()</code> 按新逻辑顺序重新写回连续内存（详见 <a href="lec13/">L13</a> 与 <a href="hw3/">HW3</a>）。</p>
+</div></details>
+<details class="problem-details"><summary>自测题 3：将 $N \times N$ 矩阵乘法按边长 $b \times b$ 进行片上缓存/Shared Memory 分块后，算术强度提升多少倍？</summary><div class="details-body"><p>计算 $C = A B$（$A, B, C \in \mathbb{R}^{N \times N}$，FP32 每元素 4 字节），总浮点运算量固定为 $2N^3\;\text{FLOPs}$。</p>
+<ul>
+<li><strong>朴素实现（无分块，缓存不足以容纳整行/整列）</strong>：计算每个 $C_{ij}$ 需读取 $A$ 的一行（$N$ 个元素）和 $B$ 的一列（$N$ 个元素），总访存约 $2N^3 \times 4 = 8N^3\;\text{Bytes}$，算术强度：
+\[\text{AI}_{\text{naive}} = \frac{2N^3}{8N^3} = 0.25\;\text{FLOP/Byte}\]</li>
+<li><strong>分块实现（块大小 $b \times b$ 驻留于 L1 Cache 或 GPU Shared Memory）</strong>：共有 $(N/b)^2$ 个输出子块，每个输出子块沿 $K$ 维迭代 $N/b$ 步，每步加载 $A, B$ 各一个 $b \times b$ 子块（$2b^2$ 个元素）并在片上完成 $2b^3$ 次浮点运算。总主存读入量降为：
+\[\left(\frac{N}{b}\right)^2 \cdot \frac{N}{b} \cdot 2b^2 \cdot 4 = \frac{8N^3}{b}\;\text{Bytes}\]
+算术强度直接提升 $b$ 倍：
+\[\text{AI}_{\text{tiled}} = \frac{2N^3}{8N^3 / b} = 0.25\,b\;\text{FLOP/Byte}\]</li>
+</ul>
+<p>当 $b = 64$ 时，算术强度从 $0.25$ 跃升至 $16\;\text{FLOP/Byte}$，使计算引擎得以摆脱主存带宽束缚，真正释放多核 CPU 与 GPU 的峰值算力（详见 <a href="lec10/">L10</a> 与 <a href="lec12/">L12</a>）。</p>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <div></div>
+        <a class="pager-card next" href="./lec01/"><span class="pager-dir">下一节 (Lec 01) →</span><span class="pager-title">L01 导论与课程全景</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#为什么必须从零手写-needle系统视角的核心矛盾">为什么必须从零手写 Needle？系统视角的核心矛盾</a></li><li class="toc-h2"><a href="#needle-框架全栈架构与双向数据流">Needle 框架全栈架构与双向数据流</a></li><li class="toc-h3"><a href="#底层内存寻址公式与框架对比">底层内存寻址公式与框架对比</a></li><li class="toc-h2"><a href="#交互实验室反向模式自动微分reverse-mode-ad初体验">交互实验室：反向模式自动微分（Reverse-Mode AD）初体验</a></li><li class="toc-h2"><a href="#fall-2026-全课程知识地图与学习路线24-讲-5-套-hw">Fall 2026 全课程知识地图与学习路线（24 讲 + 5 套 HW）</a></li><li class="toc-h3"><a href="#模块-i-自动微分与神经网络库l01l09">模块 I · 自动微分与神经网络库（L01–L09）</a></li><li class="toc-h3"><a href="#模块-ii-硬件加速与-gpu-后端l10l14">模块 II · 硬件加速与 GPU 后端（L10–L14）</a></li><li class="toc-h3"><a href="#模块-iii-序列模型transformer-与大模型系统l15l25">模块 III · 序列模型、Transformer 与大模型系统（L15–L25）</a></li><li class="toc-h3"><a href="#模块-iv-needle-官方源码作业hw0hw4">模块 IV · Needle 官方源码作业（HW0–HW4）</a></li><li class="toc-h3"><a href="#按工程目标定制的三条进阶路径">按工程目标定制的三条进阶路径</a></li><li class="toc-h2"><a href="#课前系统直觉自测">课前系统直觉自测</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  <script src="../assets/widgets.js"></script>
+</body>
+</html>

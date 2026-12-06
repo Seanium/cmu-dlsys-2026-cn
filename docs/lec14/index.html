@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 14：卷积算子与 Im2col Strided 现场实现（Notebook） · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="基于 `as_strided` 零复制构建 6D 滑窗张量并映射至高效矩阵乘法" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec14/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link active" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 14 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 14：卷积算子与 Im2col Strided 现场实现（Notebook）</h1>
+        <p class="chapter-subtitle">基于 `as_strided` 零复制构建 6D 滑窗张量并映射至高效矩阵乘法</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec14/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲为 <strong>CMU 10-414/714（2026 年秋季）第 14 讲：卷积网络实现（Convolutions Network Implementation）</strong>（授课日期：10/8，讲师：Tim Dettmers）。本讲完全围绕工程实操展开，包含两份核心课堂代码：<strong>交互式实现笔记（<code>L14_ipynb.ipynb</code>）</strong>与<strong>课堂现场编码脚本（<code>L14_py.py</code>）</strong>，系统演示如何将卷积运算从朴素的七重循环逐步演进为基于矩阵乘法、<code>as_strided</code> 步长视图与 <code>im2col</code> / <code>sliding_window_view</code> / <code>einsum</code> 的高性能实现。</p>
+<hr>
+<h2 id="1-实现笔记实现高效卷积l14ipynbipynb">1. 实现笔记：实现高效卷积（<code>L14_ipynb.ipynb</code>）</h2>
+<p>本笔记将带你一步步构建一个相当高效的卷积算子。为了便于直观演示，课堂上我们使用原生 NumPy 实现；但在课程作业中，你需要完全使用自己编写的纯 C（以及 GPU）后端代码来实现这些操作。</p>
+<h3 id="11-卷积算法演进路线">1.1 卷积算法演进路线</h3>
+<p>这里我们将逐步构建几种基本的卷积实现方法——从最简单的全 <code>for</code> 循环算法，一路演进到仅需<strong>单次矩阵乘法加维度重排（resize）操作</strong>的算法。</p>
+<h3 id="12-内存存储顺序storage-order">1.2 内存存储顺序（Storage Order）</h3>
+<p>在我们此前开发的全连接网络中，隐层单元通常只需表示为向量 $z \in \mathbb{R}^n$，或者在表示整个小批量（minibatch）时表示为矩阵 $Z \in \mathbb{R}^{B \times n}$。但当我们转向卷积网络时，必须在隐层单元中引入额外的空间结构。通常的做法是将每个样本的隐层表示为一个三维数组，维度为 <code>height x width x channels</code>；在小批量情形下再增加一个批次维度。也就是说，我们可以把隐层激活值表示为如下四维数组：</p>
+<pre><code class="hljs language-c++"><span class="hljs-type">float</span> Z[BATCHES][HEIGHT][WIDTH][CHANNELS];
+</code></pre>
+<p>上述内存布局被称为 <strong>NHWC 格式</strong>（Number/Batch - Height - Width - Channel）。当然，隐层单元也可以采用其他布局。例如，PyTorch 默认采用 <strong>NCHW 格式</strong>（第二维索引通道，随后是高度和宽度），不过它在较新版本中也支持 NHWC。不同布局在性能上存在微妙却显著的差异：</p>
+<ul>
+<li><strong>NHWC 格式</strong>通常在<strong>卷积运算</strong>中更快，因为它能更充分地利用硬件张量核心（Tensor Cores）；</li>
+<li><strong>NCHW 格式</strong>通常在 <strong>BatchNorm 运算</strong>中更快，因为卷积网络中的 BatchNorm 需要对单个通道内的所有空间像素进行归约统计。</li>
+</ul>
+<p>尽管较少被提及，卷积权重（滤波器 / filter）的存储顺序同样存在类似的权衡。卷积滤波器由核尺寸（kernel size，理论上高度和宽度方向的核尺寸可以不同，但实际中非常少见）、输入通道数和输出通道数决定。我们将按如下布局存储权重：</p>
+<pre><code class="hljs language-c++"><span class="hljs-type">float</span> weights[KERNEL_SIZE][KERNEL_SIZE][IN_CHANNELS][OUT_CHANNELS];
+</code></pre>
+<p>同样地，PyTorch 在这里也采用了不同的做法（据讲者判断并没有什么特别充分的理由，纯粹是历史遗留习惯），其权重存储顺序为 <code>OUT_CHANNELS x IN_CHANNELS x KERNEL_SIZE x KERNEL_SIZE</code>（即 OIKK）。</p>
+<hr>
+<h3 id="13-使用简单循环实现卷积convolutions-with-simple-loops">1.3 使用简单循环实现卷积（Convolutions with Simple Loops）</h3>
+<p>我们先从最简单的卷积算子实现入手。这里实现一个支持任意核尺寸但<strong>不内建填充（padding）</strong>的简化版本：如果需要 padding，只需显式构造一个已经填好边界的新 <code>ndarray</code> 即可。这意味着，对于一张 $H \times W$ 的输入图像和核尺寸为 $K$ 的卷积，我们将得到尺寸为 $(H - K + 1) \times (W - K + 1)$ 的输出特征图。</p>
+<p>虽然某种意义上有点“作弊”，但我们会借助 PyTorch 作为参考实现来校验结果正确性。由于如前所述 PyTorch 使用 NCHW 格式（且权重布局也为 OIKK），而我们使用 NHWC 格式与 KKIO 权重布局，因此在参考实现中需要先对维度进行置换（permute），运算后再置换回来：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> torch
+<span class="hljs-keyword">import</span> torch.nn <span class="hljs-keyword">as</span> nn
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">conv_reference</span>(<span class="hljs-params">Z, weight</span>):
+    <span class="hljs-comment"># NHWC -&gt; NCHW</span>
+    Z_torch = torch.tensor(Z).permute(<span class="hljs-number">0</span>,<span class="hljs-number">3</span>,<span class="hljs-number">1</span>,<span class="hljs-number">2</span>)
+    
+    <span class="hljs-comment"># KKIO -&gt; OIKK</span>
+    W_torch = torch.tensor(weight).permute(<span class="hljs-number">3</span>,<span class="hljs-number">2</span>,<span class="hljs-number">0</span>,<span class="hljs-number">1</span>)
+    
+    <span class="hljs-comment"># run convolution</span>
+    out = nn.functional.conv2d(Z_torch, W_torch)
+    
+    <span class="hljs-comment"># NCHW -&gt; NHWC</span>
+    <span class="hljs-keyword">return</span> out.permute(<span class="hljs-number">0</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>,<span class="hljs-number">1</span>).contiguous().numpy()
+</code></pre>
+<p>下面构造测试张量并测试参考实现的输出形状与耗时：</p>
+<pre><code class="hljs language-python">Z = np.random.randn(<span class="hljs-number">10</span>,<span class="hljs-number">32</span>,<span class="hljs-number">32</span>,<span class="hljs-number">8</span>)
+W = np.random.randn(<span class="hljs-number">3</span>,<span class="hljs-number">3</span>,<span class="hljs-number">8</span>,<span class="hljs-number">16</span>)
+out = conv_reference(Z,W)
+<span class="hljs-built_in">print</span>(out.shape)
+</code></pre>
+<pre><code class="hljs language-python">%%time
+out = conv_reference(Z,W)
+</code></pre>
+<p>现在来看最朴素的卷积实现——完全使用七重 <code>for</code> 循环逐元素完成计算：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">conv_naive</span>(<span class="hljs-params">Z, weight</span>):
+    N,H,W,C_in = Z.shape
+    K,_,_,C_out = weight.shape
+    
+    out = np.zeros((N,H-K+<span class="hljs-number">1</span>,W-K+<span class="hljs-number">1</span>,C_out));
+    <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(N):
+        <span class="hljs-keyword">for</span> c_in <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(C_in):
+            <span class="hljs-keyword">for</span> c_out <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(C_out):
+                <span class="hljs-keyword">for</span> y <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(H-K+<span class="hljs-number">1</span>):
+                    <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(W-K+<span class="hljs-number">1</span>):
+                        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(K):
+                            <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(K):
+                                out[n,y,x,c_out] += Z[n,y+i,x+j,c_in] * weight[i,j,c_in,c_out]
+    <span class="hljs-keyword">return</span> out
+</code></pre>
+<p>我们可以通过与 PyTorch 参考实现做差并求范数来检验其正确性：</p>
+<pre><code class="hljs language-python">out2 = conv_naive(Z,W)
+<span class="hljs-built_in">print</span>(np.linalg.norm(out - out2))
+</code></pre>
+<p>结果完全正确，但毫不意外（毕竟没人会在解释型语言中实际运行七重循环），PyTorch 版本要<strong>快得多</strong>。不同机器结果略有差异，但在讲者的笔记本电脑上，朴素实现比 PyTorch 慢了 <strong>2000 倍以上</strong>：</p>
+<pre><code class="hljs language-python">%%time
+out2 = conv_naive(Z,W)
+</code></pre>
+<pre><code class="hljs language-python">%%time
+out = conv_reference(Z,W)
+</code></pre>
+<hr>
+<h3 id="14-将卷积转化为矩阵乘法convolutions-as-matrix-multiplications">1.4 将卷积转化为矩阵乘法（Convolutions as Matrix Multiplications）</h3>
+<p>显然，没有人会真正在 Python 中逐元素写卷积。下面看看如何显著提速。最简单也相当实用的一种加速思路，是将卷积写成<strong>一系列矩阵乘法</strong>。回想一下，核尺寸为 $K = 1$ 的卷积本质上等价于沿通道维度执行一次矩阵乘法。假设我们有如下 $1 \times 1$ 卷积：</p>
+<pre><code class="hljs language-python">W1 = np.random.randn(<span class="hljs-number">1</span>,<span class="hljs-number">1</span>,<span class="hljs-number">8</span>,<span class="hljs-number">16</span>)
+out = conv_reference(Z,W1)
+<span class="hljs-built_in">print</span>(out.shape)
+</code></pre>
+<p>那么我们可以仅用<strong>单次</strong>矩阵乘法实现该卷积：</p>
+<pre><code class="hljs language-python">out2 = Z @ W1[<span class="hljs-number">0</span>,<span class="hljs-number">0</span>]
+<span class="hljs-built_in">print</span>(np.linalg.norm(out - out2))
+</code></pre>
+<pre><code class="hljs language-python">W1[<span class="hljs-number">0</span>,<span class="hljs-number">0</span>].shape
+</code></pre>
+<p>这里我们利用了 NumPy 的一个便捷特性：当对多维数组与二维矩阵执行矩阵乘法（<code>@</code>）时，NumPy 会将前导维度全部视为矩阵的行。也就是说，上述运算严格等价于：</p>
+<pre><code class="hljs language-python">out2 = (Z.reshape(-<span class="hljs-number">1</span>,<span class="hljs-number">8</span>) @ W1[<span class="hljs-number">0</span>,<span class="hljs-number">0</span>]).reshape(Z.shape[<span class="hljs-number">0</span>], Z.shape[<span class="hljs-number">1</span>], Z.shape[<span class="hljs-number">2</span>], W1.shape[<span class="hljs-number">3</span>])
+</code></pre>
+<p>这一观察立刻启发了一种极其自然的通用卷积写法：我们只需在卷积核的两个空间维度 $i$ 和 $j$ 上循环，每次迭代用矩阵乘法完成对应偏移位置的通道投影并累加：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">conv_matrix_mult</span>(<span class="hljs-params">Z, weight</span>):
+    N,H,W,C_in = Z.shape
+    K,_,_,C_out = weight.shape
+    out = np.zeros((N,H-K+<span class="hljs-number">1</span>,W-K+<span class="hljs-number">1</span>,C_out))
+    
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(K):
+        <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(K):
+            out += Z[:,i:i+H-K+<span class="hljs-number">1</span>,j:j+W-K+<span class="hljs-number">1</span>,:] @ weight[i,j]
+    <span class="hljs-keyword">return</span> out
+    
+</code></pre>
+<p>我们来验证其正确性并测试性能（将 batch 大小提高到 100，让计算耗时更易于观测）：</p>
+<pre><code class="hljs language-python">Z = np.random.randn(<span class="hljs-number">100</span>,<span class="hljs-number">32</span>,<span class="hljs-number">32</span>,<span class="hljs-number">8</span>)
+W = np.random.randn(<span class="hljs-number">3</span>,<span class="hljs-number">3</span>,<span class="hljs-number">8</span>,<span class="hljs-number">16</span>)
+
+out = conv_reference(Z,W)
+out2 = conv_matrix_mult(Z,W)
+<span class="hljs-built_in">print</span>(np.linalg.norm(out - out2))
+</code></pre>
+<p>该实现同样精确无误，而且不出所料地<strong>快了非常多</strong>，性能已经开始具备与 PyTorch 一较高下的水准（在讲者的机器上仅慢约 2–3 倍）：</p>
+<pre><code class="hljs language-python">%%time
+out = conv_reference(Z,W)
+</code></pre>
+<pre><code class="hljs language-python">%%time
+out = conv_matrix_mult(Z,W)
+</code></pre>
+<hr>
+<h3 id="15-通过步长strides操控矩阵布局">1.5 通过步长（Strides）操控矩阵布局</h3>
+<p>在用 <code>im2col</code> 实现卷积之前，我们先看一个与卷积无关的例子，它来自前几讲关于高效矩阵乘法的讨论。通常我们把矩阵存成二维数组：</p>
+<pre><code class="hljs language-c++"><span class="hljs-type">float</span> A[M][N];
+</code></pre>
+<p>在标准行主序（row-major）布局下，内存中依次连续存放矩阵的每一行（每行含 $N$ 个元素）。然而，回想为了更好利用现代 CPU 的缓存与向量指令，将矩阵按小型“分块（tile）”组织内存会极具优势，使 CPU 向量单元可以高效加载操作数：</p>
+<pre><code class="hljs language-c++"><span class="hljs-type">float</span> A[M/TILE][N/TILE][TILE][TILE];
+</code></pre>
+<p>其中 <code>TILE</code> 是一个小常数（如 4），使 CPU 向量处理器能够对 <code>TILE x TILE</code> 小块执行极高吞吐的运算。关键在于：按多维数组的标准行主序规则，这种四维布局会把每个 <code>TILE x TILE</code> 块内的元素<strong>物理连续</strong>地排布在内存中，从而可以极快地加载到缓存与寄存器中。</p>
+<p>那么，究竟如何将普通二维矩阵转换为这种分块布局呢？你当然可以手写循环逐元素拷贝，但每尝试一种新的分块尺寸都要重写代码非常繁琐（而且为了速度还得用 C/C++ 实现）。这里我们展示如何利用 NumPy 的利器 <code>np.lib.stride_tricks.as_strided()</code>：它允许我们仅手动修改步长而不改动底层数据，从而构造新视图；随后再调用 <code>np.ascontiguousarray()</code> 将内存按新顺序物理连续排布。借助这一组合技巧，只需一两行 NumPy 代码即可相当高效地重排矩阵。</p>
+<h4>示例：一个 $6 \times 6$ 的二维数组</h4>
+<p>为了看清具体机制，先构造一个 $6 \times 6$ 的 NumPy 数组：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+n = <span class="hljs-number">6</span>
+A = np.arange(n**<span class="hljs-number">2</span>, dtype=np.float32).reshape(n,n)
+<span class="hljs-built_in">print</span>(A)
+</code></pre>
+<p>该数组在内存中按行存储。在 Python 中直接查看 NumPy 数组的底层原始内存其实颇费周折（NumPy 刻意阻止用户直接触碰裸内存），但我们可以借助 <code>ctypes</code> 查看其真实物理排布：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> ctypes
+<span class="hljs-built_in">print</span>(np.frombuffer(ctypes.string_at(A.ctypes.data, A.nbytes), dtype=A.dtype, count=A.size))
+</code></pre>
+<p>前几讲中我们讨论过用 <code>strides</code>（步长）结构描述 $n$ 维数组在内存中的排布。例如，要访问二维数组的元素 <code>A[i][j]</code>，我们实际访问的内存偏移为：</p>
+<pre><code class="hljs language-c++">A.bytes[i * strides[<span class="hljs-number">0</span>] + j * strides[<span class="hljs-number">1</span>]];
+</code></pre>
+<p>同理，对于三维张量，访问 <code>A[i][j][k]</code> 对应的内存位置为：</p>
+<pre><code class="hljs language-c++">A.bytes[i * strides[<span class="hljs-number">0</span>] + j * strides[<span class="hljs-number">1</span>] + k * strides[<span class="hljs-number">2</span>]];
+</code></pre>
+<p>对于行主序二维数组，其元素级步长为：</p>
+<pre><code class="hljs language-c++">strides[<span class="hljs-number">0</span>] = num_cols;
+strides[<span class="hljs-number">1</span>] = <span class="hljs-number">1</span>;
+</code></pre>
+<p>我们可以通过 <code>.strides</code> 属性查看刚才创建的数组步长：</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(A.strides)
+</code></pre>
+<p>需要注意一个 NumPy 略显反直觉的约定：NumPy 的 <code>.strides</code> 以<strong>字节数（bytes）</strong>为单位，因此输出的数值都在上述元素步长的基础上乘了 4（因为 <code>float32</code> 占 4 字节）。</p>
+<h4>使用步长对矩阵进行分块（Tiling）</h4>
+<p>现在考虑如何<strong>仅通过修改步长</strong>，构造 <code>A</code> 的分块视图。为简单起见，假设我们要按 $2 \times 2$ 分块，即将 <code>A</code> 变为形状为 <code>3 x 3 x 2 x 2</code> 的四维数组。此时的步长应当是多少？换句话说，访问 <code>A[i][j][k][l]</code> 时应如何索引原始内存？</p>
+<ul>
+<li>递增第 0 维索引 <code>i</code>：在原矩阵中向下移动 2 行，故元素步长 <code>strides[0] = 12</code>；</li>
+<li>递增第 1 维索引 <code>j</code>：在原矩阵中向右移动 2 列，故元素步长 <code>strides[1] = 2</code>；</li>
+<li>递增第 2 维索引 <code>k</code>（块内行号）：向下移动 1 行，故元素步长 <code>strides[2] = 6</code>；</li>
+<li>递增第 3 维索引 <code>l</code>（块内列号）：向右移动 1 列，故元素步长 <code>strides[3] = 1</code>。</li>
+</ul>
+<p>下面调用 <code>np.lib.stride_tricks.as_strided()</code> 创建这一视图。该函数基于原数组同一块内存，按指定的 <code>shape</code> 和 <code>strides</code> 生成新视图——<strong>不发生任何内存拷贝</strong>，因而极其高效。但也必须格外小心：它直接构造裸内存视图，一旦形状或步长计算有误，极易越界读取非法内存。</p>
+<pre><code class="hljs language-python">B = np.lib.stride_tricks.as_strided(A, shape=(<span class="hljs-number">3</span>,<span class="hljs-number">3</span>,<span class="hljs-number">2</span>,<span class="hljs-number">2</span>), strides=np.array((<span class="hljs-number">12</span>,<span class="hljs-number">2</span>,<span class="hljs-number">6</span>,<span class="hljs-number">1</span>))*<span class="hljs-number">4</span>)
+<span class="hljs-built_in">print</span>(B)
+</code></pre>
+<p>阅读多维 NumPy 数组的打印输出并不直观，但仔细观察可以看到，<code>B</code> 确实把矩阵拆成了一个个 $2 \times 2$ 的子块。不过，如果我们再次检查其原始物理内存，就能证实该调用并未改变底层数据排布：</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(np.frombuffer(ctypes.string_at(B.ctypes.data, size=B.nbytes), B.dtype, B.size))
+</code></pre>
+<pre><code class="hljs language-python">B.strides
+</code></pre>
+<p>为了真正重排物理内存，使底层矩阵变为连续/紧致（contiguous/compact）布局（这正是高效矩阵乘法所需要的），我们可以调用 <code>np.ascontiguousarray()</code>：</p>
+<pre><code class="hljs language-python">C = np.ascontiguousarray(B)
+<span class="hljs-built_in">print</span>(np.frombuffer(ctypes.string_at(C.ctypes.data, size=C.nbytes), C.dtype, C.size))
+</code></pre>
+<p>可以看到，<code>C</code> 的底层内存已经按分块紧致顺序重新排布好了，查看其 <code>.strides</code> 属性也能印证这一点：</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(C.strides)
+</code></pre>
+<hr>
+<h3 id="16-基于-im2col-的卷积实现convolutions-via-im2col">1.6 基于 <code>im2col</code> 的卷积实现（Convolutions via <code>im2col</code>）</h3>
+<p>现在我们来看真正工业级的卷积实现思路——它的速度最终将逼近 PyTorch 的原生实现。核心目标是将整个卷积所需的全部计算打包为<strong>单次矩阵乘法</strong>，从而直接复用我们在普通矩阵乘法上所做的全部底层优化。</p>
+<p>实现这一目标的关键算子称为 <strong><code>im2col</code></strong>，它把四维特征图张量“展开（unfold）”为正好适合通过矩阵乘法完成卷积的二维形态。在进入四维多通道情形前，先用前面相同的 $6 \times 6$ 二维数组热身：</p>
+<pre><code class="hljs language-python">A = np.arange(<span class="hljs-number">36</span>, dtype=np.float32).reshape(<span class="hljs-number">6</span>,<span class="hljs-number">6</span>)
+<span class="hljs-built_in">print</span>(A)
+</code></pre>
+<p>考虑用一个 $3 \times 3$ 卷积核对它做卷积：</p>
+<pre><code class="hljs language-python">W = np.arange(<span class="hljs-number">9</span>, dtype=np.float32).reshape(<span class="hljs-number">3</span>,<span class="hljs-number">3</span>)
+<span class="hljs-built_in">print</span>(W)
+</code></pre>
+<p>回想卷积会将该滤波器与图像中的每一个 $3 \times 3$ 窗口做内积。如何提取所有这些 $3 \times 3$ 窗口？关键在于构造一个形状为 $(H - K + 1) \times (W - K + 1) \times K \times K$ 的四维数组，包含所有局部窗口，再将其展平为二维矩阵与滤波器相乘（这正是上一讲一维卷积数学推导的真实二维工程落地）。在不手动拷贝的前提下如何构造这个窗口数组？答案正是刚才介绍的 <code>as_strided()</code>！</p>
+<p>具体而言，若要创建形状为 <code>(4, 4, 3, 3)</code> 的视图，步长该如何设定？</p>
+<ul>
+<li>前两维的步长与原数组一致，为 <code>6</code> 和 <code>1</code>：第 0 维加 1 下移一行，第 1 维加 1 右移一列；</li>
+<li>有趣的是（这正是核心技巧所在），第 2 维与第 3 维的步长<strong>同样</strong>为 <code>6</code> 和 <code>1</code>！因为在 $3 \times 3$ 窗口内部，第 2 维加 1 同样是在原图中下移一行，第 3 维加 1 同样是右移一列。</li>
+</ul>
+<p>来看看实际效果：</p>
+<pre><code class="hljs language-python">B = np.lib.stride_tricks.as_strided(A, shape=(<span class="hljs-number">4</span>,<span class="hljs-number">4</span>,<span class="hljs-number">3</span>,<span class="hljs-number">3</span>), strides=<span class="hljs-number">4</span>*(np.array((<span class="hljs-number">6</span>,<span class="hljs-number">1</span>,<span class="hljs-number">6</span>,<span class="hljs-number">1</span>))))
+<span class="hljs-built_in">print</span>(B)
+</code></pre>
+<p>这正是我们所需的全部 $3 \times 3$ 窗口组成的四维数组！现在，为了把卷积做成<strong>单次</strong>矩阵乘法，只需把 <code>B</code> 展平为 $(4 \cdot 4) \times (3 \cdot 3)$ 的二维矩阵，把权重展平为 9 维向量（在多通道卷积中权重仍将是二维矩阵），做一次矩阵乘法，再将结果向量还原为 $4 \times 4$ 数组即可：</p>
+<pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(np.frombuffer(ctypes.string_at(B.ctypes.data, size=A.nbytes), B.dtype, A.size))
+</code></pre>
+<pre><code class="hljs language-python">B.strides
+</code></pre>
+<pre><code class="hljs language-python">C = B.reshape(<span class="hljs-number">16</span>,<span class="hljs-number">9</span>)
+</code></pre>
+<pre><code class="hljs language-python">C.strides
+</code></pre>
+<pre><code class="hljs language-python">(B.reshape(<span class="hljs-number">16</span>,<span class="hljs-number">9</span>) @ W.reshape(<span class="hljs-number">9</span>)).reshape(<span class="hljs-number">4</span>,<span class="hljs-number">4</span>)
+</code></pre>
+<h4>关于内存效率的关键警示</h4>
+<p>关于上述操作，有一点<strong>极其关键</strong>的内存效率问题必须点明：虽然把权重 <code>W</code> 展平为向量或矩阵是完全“免费”的（零拷贝），但把上面的跨步视图 <code>B</code> 通过 <code>.reshape(16, 9)</code> 展平为二维矩阵<strong>绝非免费操作</strong>。</p>
+<p>原因在于：尽管四维跨步视图 <code>B</code> 与原图 <code>A</code> 共享同一块物理内存，但一旦试图把 <code>B</code> 变成二维矩阵，就不再存在任何一组二维步长能够表达这种重叠窗口的数据排布，因此 NumPy 必须<strong>真正分配并拷贝出整个展开后的矩阵</strong>。这意味着显式构造完整的 <code>im2col</code> 矩阵会带来相对于原始图像 $O(K^2)$ 倍的额外内存开销——对于大卷积核而言代价非常高昂。</p>
+<p>正因如此，工程实践中许多最顶尖的卷积库并不会真正把完整的 <code>im2col</code> 矩阵物化（materialize）到显存中，而是采用一种“惰性（lazy）”构造策略，或者直接为处于原生跨步形态的 <code>im2col</code> 逻辑矩阵编写专用 GEMM 核函数（即 Implicit GEMM）。这些属于较进阶的底层优化话题，本课程暂不深入展开；在课程作业范围内，先分配该临时矩阵、算完卷积后迅速释放已完全够用（请记住我们并不需要对 <code>im2col</code> 缓冲区本身长期留存，反向传播也可按需计算）。</p>
+<hr>
+<h3 id="17-多通道批处理卷积的-im2col-实现">1.7 多通道批处理卷积的 <code>im2col</code> 实现</h3>
+<p>那么，如何为真实的多通道、小批量（minibatched）卷积实现 <code>im2col</code>？其实并不复杂多少。我们不再构造四维 $(H - K + 1) \times (W - K + 1) \times K \times K$ 数组，而是构造六维数组：</p>
+<p>\[N \times (H - K + 1) \times (W - K + 1) \times K \times K \times C_{\text{in}}\]</p>
+<p>即保持批次维 $N$ 和通道维 $C_{\text{in}}$ 不变。稍加思考就会发现，我们只需复用原张量 <code>Z</code> 的步长：将第 1、2 维（高度与宽度）的步长重复用于第 3、4 维（$K \times K$ 窗口），同时保持批次维与通道维的步长原封不动。甚至根本不需要手动计算字节步长——直接读取 <code>Z.strides</code> 并重复即可！</p>
+<p>随后，将六维 <code>im2col</code> 视图展平为 $\big(N \cdot (H - K + 1) \cdot (W - K + 1)\big) \times (K \cdot K \cdot C_{\text{in}})$ 的二维矩阵（切记：这一步会触发拷贝，内存开销为 $O(K^2)$），将权重展平为 $(K \cdot K \cdot C_{\text{in}}) \times C_{\text{out}}$ 的二维矩阵，执行单次矩阵乘法，再将输出还原为四维张量 $(N, H - K + 1, W - K + 1, C_{\text{out}})$。完整实现如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">conv_im2col</span>(<span class="hljs-params">Z, weight</span>):
+    N,H,W,C_in = Z.shape
+    K,_,_,C_out = weight.shape
+    Ns, Hs, Ws, Cs = Z.strides
+    
+    inner_dim = K * K * C_in
+    A = np.lib.stride_tricks.as_strided(Z, shape = (N, H-K+<span class="hljs-number">1</span>, W-K+<span class="hljs-number">1</span>, K, K, C_in),
+                                        strides = (Ns, Hs, Ws, Hs, Ws, Cs)).reshape(-<span class="hljs-number">1</span>,inner_dim)
+    out = A @ weight.reshape(-<span class="hljs-number">1</span>, C_out)
+    <span class="hljs-keyword">return</span> out.reshape(N,H-K+<span class="hljs-number">1</span>,W-K+<span class="hljs-number">1</span>,C_out)
+</code></pre>
+<p>再次用 PyTorch 参考实现检验其输出精度：</p>
+<pre><code class="hljs language-python">Z = np.random.randn(<span class="hljs-number">100</span>,<span class="hljs-number">32</span>,<span class="hljs-number">32</span>,<span class="hljs-number">8</span>)
+W = np.random.randn(<span class="hljs-number">3</span>,<span class="hljs-number">3</span>,<span class="hljs-number">8</span>,<span class="hljs-number">16</span>)
+out = conv_reference(Z,W)
+out2 = conv_im2col(Z,W)
+<span class="hljs-built_in">print</span>(np.linalg.norm(out - out2))
+</code></pre>
+<p>此时我们的纯 NumPy 实现终于达到了足以媲美 PyTorch 的速度——在讲者的机器上仅比 PyTorch 原生实现慢约 <strong>25%</strong>：</p>
+<pre><code class="hljs language-python">%%time
+out3 = conv_im2col(Z,W)
+</code></pre>
+<pre><code class="hljs language-python">%%time
+out3 = conv_reference(Z,W)
+</code></pre>
+<h3 id="18-小结">1.8 小结</h3>
+<p>希望这份快速入门能让你直观体会现代卷积算子“引擎盖之下”的真实运行原理，也让你领略到步长操控（stride manipulation）的强大威力——无需显式编写多层矩阵循环，就能完成极为复杂的张量重组（当然，正如后续作业中会看到的，一部分隐藏的工程复杂度实际上被“外包”给了 <code>.reshape</code> 及其隐式触发的 <code>np.ascontiguousarray()</code> 调用，它本身绝非微不足道，而这正是你在作业中需要亲手攻克的核心环节）。</p>
+<hr>
+<h2 id="2-课堂现场编码脚本l14pypy">2. 课堂现场编码脚本（<code>L14_py.py</code>）</h2>
+<p>除交互式笔记外，本讲还包含讲师 Tim Dettmers 在课堂上现场演示的纯 Python 脚本 <code>L14_py.py</code>。该脚本直接采用与 PyTorch 一致的 <strong>NCHW（脚本注释记作 BCWH）输入布局</strong>与 <strong>OIKK 权重布局</strong>，依次展示了三种实现思路的对比：</p>
+<ol>
+<li><strong>PyTorch 基线（<code>torch.nn.functional.conv2d</code>）</strong>：作为性能与数值正确性基准；</li>
+<li><strong><code>sliding_window_view</code> + <code>np.einsum</code> 实现</strong>：利用 NumPy 内置的零拷贝滑动窗口视图与爱因斯坦求和约定 <code>biwhxy, oixy -&gt; bowh</code> 自动优化缩并路径，同时草拟了利用 <code>einsum</code> 表达反向误差传播的直觉写法；</li>
+<li><strong>不依赖 <code>einsum</code> 的纯 NumPy 矩阵乘法实现</strong>：通过 <code>sliding_window_view</code> 生成六维视图，经 <code>np.transpose</code> 调整维度顺序以对齐权重展开后的内维 <code>(inc, k, k)</code>，再以 <code>reshape + matmul + reshape + transpose</code> 还原为 <code>bowh</code> 输出并与 PyTorch 结果校验。</li>
+</ol>
+<p>以下为 <code>L14_py.py</code> 的完整原始源码（逐字保留，未作删改；关于脚本中两处课堂现场手写笔误——包括第 420 行反向传播参数/翻转及第 439 行运算符优先级问题——请参见本讲<strong>精学指南</strong>第 6 节的逐行诊断与修正）：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> torch
+<span class="hljs-keyword">import</span> time
+
+<span class="hljs-comment"># different dimensions for different frameworks</span>
+<span class="hljs-comment"># the dimensions determine the memory layout, since we matrix multiply over the last dimension of the first tensor</span>
+<span class="hljs-comment"># and the first dimension of the second tensor, certain layouts can be very inefficient computationally</span>
+
+<span class="hljs-comment"># inputs / input_gradients/errors</span>
+<span class="hljs-comment">#BCWH</span>
+<span class="hljs-comment"># [batch, in_channel, width, height}</span>
+
+<span class="hljs-comment"># in general: filters project input dimensions to output dimension, the same as in MLPs/fully connected layers</span>
+<span class="hljs-comment"># [out_channels, in_channels, k, k]</span>
+
+batch = b = <span class="hljs-number">1</span>
+in_channels = inc = <span class="hljs-number">8</span>
+out_channels = outc = <span class="hljs-number">16</span>
+height = h = <span class="hljs-number">32</span>
+widht = w = <span class="hljs-number">32</span>
+k = <span class="hljs-number">3</span>
+
+inp = np.random.randn(b, inc, w, h)
+err = np.random.randn(b, outc, w, h)
+f = np.random.randn(outc, inc, k, k)
+
+<span class="hljs-comment"># ----- PYTORCH BASELINE -----</span>
+
+<span class="hljs-comment"># pytorch performance and correctness baseline</span>
+t0 = time.time()
+baseline = torch.nn.functional.conv2d(torch.tensor(inp), torch.tensor(f))
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;pytorch&quot;</span>, time.time() -t0)
+
+<span class="hljs-comment"># ----- EINSUM IMPLEMENTATION -----</span>
+
+<span class="hljs-comment"># einsum examples. einsum, or Einstein sum notation, can help us write convolutions</span>
+<span class="hljs-comment"># that are automatically rearranged into efficient forms that ensure correctness</span>
+<span class="hljs-comment"># (input1), (input2) -&gt; output</span>
+<span class="hljs-comment"># bh, oh -&gt; bo</span>
+t0 = time.time()
+<span class="hljs-comment"># sliding_window_view is an optimized function where the slide the filter over the inputs across dimensions (2 and 3 in this case)</span>
+<span class="hljs-comment"># to compute the kernels. The inputs are replicated such that we can do a matrix multiplication over kernels in input and weight space</span>
+inp_matmul = np.lib.stride_tricks.sliding_window_view(inp, (<span class="hljs-number">3</span>, <span class="hljs-number">3</span>), axis=(<span class="hljs-number">2</span>, <span class="hljs-number">3</span>))
+<span class="hljs-comment"># biwhxy, oixy -&gt; bowh</span>
+out_torch = np.einsum(<span class="hljs-string">&quot;biwhxy, oixy -&gt; bowh&quot;</span>, inp_matmul, f, optimize=<span class="hljs-literal">True</span>)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;einsum numpy&quot;</span>, time.time() -t0)
+<span class="hljs-comment"># Testing if our pytorch and einsum implementation yield the same outputs</span>
+np.testing.assert_allclose(baseline.numpy(), out_torch)
+
+<span class="hljs-comment"># example gradient calulation very easy with einsum: 1. calculate the loss/error, 2. pass the error backwards by transposing the filter</span>
+err_matmul = np.lib.stride_tricks.sliding_window_view(err, (<span class="hljs-number">3</span>, <span class="hljs-number">3</span>), axis=(<span class="hljs-number">2</span>, <span class="hljs-number">3</span>))
+grad = np.einsum(<span class="hljs-string">&quot;bowhxy, oixy -&gt; biwh&quot;</span>, inp_matmul, f, optimize=<span class="hljs-literal">True</span>)
+
+<span class="hljs-comment"># ----- FULL NUMPY IMPLEMENTATION -----</span>
+
+<span class="hljs-comment"># we need to transform the inputs into a matrix multiplication shape</span>
+<span class="hljs-comment"># it can be helpful to first think about how we need to arrange dimensions to support 2-dimensional matrix multiplication</span>
+
+<span class="hljs-comment"># dimensions needed for matmul</span>
+<span class="hljs-comment"># bwh(x*y*i)</span>
+<span class="hljs-comment"># (bwh)(x*y*i)</span>
+<span class="hljs-comment"># (ixy)o</span>
+<span class="hljs-comment">#numpy: bwho</span>
+<span class="hljs-comment">#torch: bowh</span>
+
+t0 = time.time()
+inp_matmul = np.lib.stride_tricks.sliding_window_view(inp, (<span class="hljs-number">3</span>, <span class="hljs-number">3</span>), axis=(<span class="hljs-number">2</span>, <span class="hljs-number">3</span>))
+<span class="hljs-comment"># we can use different transpose dimensions before the reshape, but they need to be consistent in input and output,</span>
+<span class="hljs-comment"># otherwise the shape is correct, but the output values are wrong</span>
+inp_matmul_T = np.transpose(inp_matmul, axes=(<span class="hljs-number">0</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, <span class="hljs-number">4</span>, <span class="hljs-number">5</span>))
+reshaped_inp = inp_matmul_T.reshape(b* w-<span class="hljs-number">2</span>* h-<span class="hljs-number">2</span>, <span class="hljs-number">3</span>*<span class="hljs-number">3</span>*inc)
+f = f.reshape(outc, k*k*inc)
+
+out_np = np.matmul(reshaped_inp, f.T)
+out_np = out_np.reshape(b, w-<span class="hljs-number">2</span>, h-<span class="hljs-number">2</span>, outc)
+out_np = np.transpose(out_np, axes=(<span class="hljs-number">0</span>, <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>))
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&#x27;numpy no einsum&#x27;</span>, time.time() - t0)
+
+<span class="hljs-comment"># Testing if our numpy and einsum implementation yield the same outputs</span>
+np.testing.assert_allclose(baseline.numpy(), out_np)
+
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec13/"><span class="pager-dir">← 上一节 (Lec 13)</span><span class="pager-title">L13 硬件加速现场实现</span></a>
+        <a class="pager-card next" href="../lec15/"><span class="pager-dir">下一节 (Lec 15) →</span><span class="pager-title">L15 序列建模与 RNN/LSTM</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#1-实现笔记实现高效卷积l14ipynbipynb">1. 实现笔记：实现高效卷积（L14_ipynb.ipynb）</a></li><li class="toc-h3"><a href="#11-卷积算法演进路线">1.1 卷积算法演进路线</a></li><li class="toc-h3"><a href="#12-内存存储顺序storage-order">1.2 内存存储顺序（Storage Order）</a></li><li class="toc-h3"><a href="#13-使用简单循环实现卷积convolutions-with-simple-loops">1.3 使用简单循环实现卷积（Convolutions with Simple Loops）</a></li><li class="toc-h3"><a href="#14-将卷积转化为矩阵乘法convolutions-as-matrix-multiplications">1.4 将卷积转化为矩阵乘法（Convolutions as Matrix Multiplications）</a></li><li class="toc-h3"><a href="#15-通过步长strides操控矩阵布局">1.5 通过步长（Strides）操控矩阵布局</a></li><li class="toc-h3"><a href="#16-基于-im2col-的卷积实现convolutions-via-im2col">1.6 基于 im2col 的卷积实现（Convolutions via im2col）</a></li><li class="toc-h3"><a href="#17-多通道批处理卷积的-im2col-实现">1.7 多通道批处理卷积的 im2col 实现</a></li><li class="toc-h3"><a href="#18-小结">1.8 小结</a></li><li class="toc-h2"><a href="#2-课堂现场编码脚本l14pypy">2. 课堂现场编码脚本（L14_py.py）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

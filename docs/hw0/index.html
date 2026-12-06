@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW0 源码精解：NumPy / C++ Softmax 回归与两层 MLP · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="pybind11 绑定、MNIST 二进制解析、数值稳定 Softmax 与 C++ 矩阵梯度实现" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/hw0/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link active" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 0 · 讲义精译版</div>
+        <h1 class="chapter-title">HW0 源码精解：NumPy / C++ Softmax 回归与两层 MLP</h1>
+        <p class="chapter-subtitle">pybind11 绑定、MNIST 二进制解析、数值稳定 Softmax 与 C++ 矩阵梯度实现</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/hw0/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本页完整保留并翻译 CMU 10-714 / 10-414 Deep Learning Systems 的官方 <strong>Homework 0（<code>hw0.ipynb</code>）</strong> 作业说明、数学定义、测试提交工作流以及全部原始初始代码（<code>src/simple_ml.py</code> 与 <code>src/simple_ml_ext.cpp</code>）。HW0 旨在帮助你快速复习本课程所需的前置基础，分别用原生 Python（基于 NumPy）和 C/C++（借助 <code>pybind11</code> 接口）实现 Softmax 回归以及简单的两层神经网络，并熟悉 <code>pytest</code> 本地测试与 <code>mugrade</code> 自动评分流程。</p>
+<hr>
+<h2 id="作业概述与开发环境配置">作业概述与开发环境配置</h2>
+<p>本次作业的目标是让你快速回顾在修读本课程<strong>之前</strong>就应熟悉的核心概念与思想。作业要求你实现一个基础的 Softmax 回归（Softmax Regression）算法，以及一个简单的两层神经网络（Two-Layer Neural Network）。你将同时使用原生 Python（配合 <code>numpy</code> 库）以及原生 C/C++（针对 Softmax 回归）完成上述实现。此外，本次作业还将带你走完向课程自动评分系统提交代码的完整流程。在此过程中，我们会给出实现各个函数的相关指导，但具体编码细节由你自主决定。需要特别强调的是：<strong>在 Python 版本中，你应当充分利用 NumPy 提供的线性代数向量化调用；试图编写显式循环通常会令代码比预期慢得多。</strong></p>
+<div class="callout"><p><strong>重要阅读提示：</strong> 我们深知本次作业的文字说明较多（尤其是开头部分），而实际需要编写的代码量相对较少。尽管如此，<strong>请务必仔细阅读本说明的全部内容</strong>。这些文字阐述了本课程所有作业的组织架构与设计哲学，将对你顺利完成后续更具挑战性的作业产生决定性影响。</p>
+</div>
+<p>CMU 10-714 课程的所有作业开发都可以在 Google Colab 环境中完成。不过，与常规在 Colab Notebook 单元格中直接撰写大段代码的使用方式不同，你在本课程中编写的绝大多数代码都将保存在（自动挂载同步的）Google Drive 内的 <code>.py</code> 与 <code>.cpp</code> 源文件中；Notebook 本身主要用于运行 Shell 脚本，以执行单元测试、编译 C++ 扩展以及将结果提交至自动评分系统（当然，你也可以在开发过程中用单元格临时测试代码片段，但这并非强制要求）。</p>
+<p>这种对 Colab Notebook 的“非常规”用法背后有着直接的工程考量：除了提供便捷的云端 Notebook 环境外，Colab 还能够快速分配“标准化的”云端 GPU 计算环境，使你在后续涉及 CUDA 编程的作业中，无需自行购置物理 GPU 或手动配置 CUDA 工具链即可开展开发。当然，<strong>我们也完全欢迎你在自己喜欢的任意本地或云端环境中进行开发与提交</strong>，只是课程团队无法为除 Colab 之外的其他环境提供官方技术支持。</p>
+<p>开始之前，请在 Colab 中通过菜单栏的 <strong>File → Save a copy in Drive</strong> 复制一份 Notebook 副本，然后运行下方代码单元格。该脚本会将你的 Google Drive 目录挂载到 Colab 环境中，创建 <code>/10714/hw0</code> 目录，并将 HW0 公开仓库克隆至该路径下：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p <span class="hljs-number">10714</span>
+%cd /content/drive/MyDrive/<span class="hljs-number">10714</span>
+!git clone https://github.com/dlsyscourse/hw0.git
+%cd /content/drive/MyDrive/<span class="hljs-number">10714</span>/hw0
+</code></pre>
+<p>接下来，运行下方单元格安装作业所需的依赖库：</p>
+<pre><code class="hljs language-python">!pip3 install --upgrade --no-deps git+https://github.com/dlsyscourse/mugrade.git
+!pip3 install pybind11
+!pip3 install numdifftools
+</code></pre>
+<hr>
+<h2 id="问题-1基础-add-函数与测试自动评分工作流">问题 1：基础 <code>add</code> 函数与测试/自动评分工作流</h2>
+<p>为了演示本课程作业的开发、测试与自动评分工作流，我们先从实现一个极其简单的 <code>add</code> 函数入手。运行完前述初始化命令后，你的 <code>10714/hw0</code> 目录结构如下所示：</p>
+<pre><code class="hljs language-text">data/
+    train-images-idx3-ubyte.gz
+    train-labels-idx1-ubyte.gz
+    t10k-images-idx3-ubyte.gz
+    t10k-labels-idx1-ubyte.gz
+src/
+    simple_ml.py
+    simple_ml_ext.cpp
+tests/
+    test_simple_ml.py
+Makefile
+</code></pre>
+<p>各目录与文件的职责如下：</p>
+<ul>
+<li><code>data/</code>：存放本次作业所需的数据集（MNIST 手写数字数据集的 gzip 压缩文件）；</li>
+<li><code>src/</code>：存放你需要编写核心实现代码的源文件；</li>
+<li><code>tests/</code>：存放用于本地评估实现正确性以及向自动评分系统提交结果的测试文件；</li>
+<li><code>Makefile</code>：用于编译作业中 C++ 扩展模块的构建文件。</li>
+</ul>
+<p>第 1 题要求你实现 <code>simple_ml.add()</code> 函数（这个平凡函数并不会在后续其他模块中被调用，仅用于帮助你熟悉作业结构）。打开 <code>src/simple_ml.py</code>，你会看到如下函数存根（stub）：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">x, y</span>):
+    <span class="hljs-string">&quot;&quot;&quot; A trivial &#x27;add&#x27; function you should implement to get used to the 
+    autograder and submission system.  The solution to this problem is in
+    the homework notebook.
+
+    Args:
+        x (Python number or numpy array)
+        y (Python number or numpy array)
+
+    Return:
+        Sum of x + y
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### YOUR CODE HERE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+</code></pre>
+<p>每个源文件中的文档字符串（docstring）都严格定义了函数预期的输入/输出映射关系（<strong>你必须养成逐字仔细阅读 docstring 的习惯——根据往届经验，提交出错的头号原因就是没有认真阅读接口规范</strong>）。对于 <code>add()</code> 函数，实现方式非常直观，只需将 <code>pass</code> 替换为 <code>return x + y</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">x, y</span>):
+    <span class="hljs-string">&quot;&quot;&quot; A trivial &#x27;add&#x27; function you should implement to get used to the 
+    autograder and submission system.  The solution to this problem is in
+    the homework notebook.
+
+    Args:
+        x (Python number or numpy array)
+        y (Python number or numpy array)
+
+    Return:
+        Sum of x + y
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### YOUR CODE HERE</span>
+    <span class="hljs-keyword">return</span> x + y
+    <span class="hljs-comment">### END YOUR CODE</span>
+</code></pre>
+<p>请先在你的 <code>src/simple_ml.py</code> 文件中完成上述修改。</p>
+<h3 id="运行本地单元测试">运行本地单元测试</h3>
+<p>写完代码后，我们需要验证函数是否正确工作，然后再提交给自动评分系统。整个学期中，本课程统一使用 Python 标准的单元测试框架 <code>pytest</code>。在修改并保存 <code>src/simple_ml.py</code> 后，运行如下命令：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -k <span class="hljs-string">&quot;add&quot;</span>
+</code></pre>
+<p>如果一切顺利，你会看到 1 个测试用例通过。为了解测试的具体执行逻辑，可以查看 <code>tests/test_simple_ml.py</code> 中的 <code>test_add()</code> 函数：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">test_add</span>():
+    <span class="hljs-keyword">assert</span> add(<span class="hljs-number">5</span>,<span class="hljs-number">6</span>) == <span class="hljs-number">11</span>
+    <span class="hljs-keyword">assert</span> add(<span class="hljs-number">3.2</span>,<span class="hljs-number">1.0</span>) == <span class="hljs-number">4.2</span>
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">type</span>(add(<span class="hljs-number">4.</span>, <span class="hljs-number">4</span>)) == <span class="hljs-built_in">float</span>
+    np.testing.assert_allclose(add(np.array([<span class="hljs-number">1</span>,<span class="hljs-number">2</span>]), np.array([<span class="hljs-number">3</span>,<span class="hljs-number">4</span>])),
+                               np.array([<span class="hljs-number">4</span>,<span class="hljs-number">6</span>]))
+</code></pre>
+<p>这段代码会对你实现的函数执行一组断言（assertion）。如果实现正确，所有断言都将无报错通过；反之，如果实现有误（例如将 <code>x + y</code> 误写为 <code>x - y</code>），断言便会失败，<code>pytest</code> 会明确指出失败对应的测试用例与行号：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># in this example cell, we replaced &quot;x + y&quot; with &quot;x - y&quot; in simple_ml.add()</span>
+!python3 -m pytest -k <span class="hljs-string">&quot;add&quot;</span>
+</code></pre>
+<p>借助报错信息所指向的失败行号，你可以迅速定位并调试代码中的缺陷。<strong>你应当熟练阅读并跟踪测试文件，这是理解函数行为规范的最佳途径之一。</strong></p>
+<p>学会编写与运用单元测试是现代软件工程的核心能力。虽然在本课程中你不一定要自己从零编写测试才能通过评分，但你<strong>必须</strong>熟悉如何阅读官方提供的测试代码以准确把握预期行为；同时，我们<strong>强烈鼓励</strong>你自行补充额外的测试用例——尤其是在代码通过了本地测试、却在自动评分提交时失败的场景下。</p>
+<p>最后补充一个实用技巧：如果你习惯用 <code>print</code> 语句进行调试，请注意 <strong><code>pytest</code> 默认会捕获并隐藏标准输出</strong>。只需向 <code>pytest</code> 传入 <code>-s</code> 标志（即 <code>pytest -s ...</code>），即可关闭输出捕获，完整打印所有调试信息。</p>
+<h3 id="向自动评分系统mugrade提交">向自动评分系统（mugrade）提交</h3>
+<p>通过本地单元测试后，即可向自动评分系统提交你的解答。本课程使用授课教师自研的自动评分平台 <code>mugrade</code>。首先访问课程注册链接 <code>https://mugrade.org/courses/1?enroll=664EqzbhsV5p99rbBYf0</code>，并<strong>使用你的 Andrew 邮箱通过 Google 账号登录</strong>。</p>
+<p>创建账号并进入 <strong>Deep Learning Systems</strong> 课程后，点击页面右上角的 <strong>Show API Key</strong> 并复制你的专属密钥。该密钥与你个人的作业提交直接绑定，任何人持有该密钥都可以以你的名义提交作业，因此<strong>切勿向他人泄露该密钥</strong>。拿到密钥后，运行以下命令提交 <code>add</code> 题目的结果：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit YOUR_GRADER_KEY_HERE hw0 -k <span class="hljs-string">&quot;add&quot;</span>
+</code></pre>
+<p>要理解该命令的内部工作机制，可以查看 <code>tests/test_simple_ml.py</code> 中紧接在 <code>test_add</code> 下方的 <code>submit_add()</code> 函数：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">submit_add</span>():
+    mugrade.submit(add(<span class="hljs-number">1</span>,<span class="hljs-number">2</span>))
+    mugrade.submit(add(<span class="hljs-number">4.5</span>, <span class="hljs-number">3.2</span>))
+    mugrade.submit(<span class="hljs-built_in">type</span>(add(<span class="hljs-number">3</span>,<span class="hljs-number">2</span>)))
+    mugrade.submit(add(np.array([<span class="hljs-number">1.</span>,<span class="hljs-number">2.</span>]), np.array[<span class="hljs-number">5</span>,<span class="hljs-number">6</span>]))
+</code></pre>
+<p>可以看到，这段代码的形式与单元测试非常相似，区别在于它用 <code>mugrade.submit()</code> 替代了本地 <code>assert</code>。每次调用都会在指定输入上计算你的 <code>add</code> 函数输出，并将计算结果发送至 <code>mugrade</code> 服务器；服务器将你的输出与仅存储在服务器端的标准答案进行比对，并即时更新该题的得分。登录 <code>mugrade</code> 网页进入 “Homework 0” 即可查看最新分数（如页面已打开，刷新即可）。</p>
+<div class="callout"><p><strong>关于 <code>mugrade</code> 架构的重要说明：</strong> 如果你接触过其他自动评分系统，可能会发现 <code>mugrade</code> 的工作方式与众不同。大多数自动评分平台要求你打包上传代码，再由评分服务器解包并在隐藏测试用例上运行；而 <code>mugrade</code> 则是在<strong>你的本地环境（如你的 Colab 实例）</strong>中直接运行 <code>submit_*</code> 函数，仅将<strong>运行结果</strong>上传至服务器进行校验。</p>
+<p>这种设计背后有着深刻的系统工程原因：本课程要求你构建相当复杂的深度学习系统，代码需要运行在 GPU 等专用硬件上，并执行耗时较长的真实神经网络训练测试。如果在远端黑盒服务器上执行，不仅极难调试自动评分用例上的异常，还会在截止日期前遭遇严重的服务器队列拥堵。将计算保留在本地后，你可以直接单步跟踪代码在评分用例上的执行细节（彻底缓解论坛上最常见的“本地测试全过但交上去就挂”的困境）；同时服务器端只需做轻量级结果比对，即便在截止时间最后一刻也能提供毫秒级即时反馈。</p>
+<p>这种架构的潜在缺点在于<strong>存在作弊的可能性</strong>（因为你完全控制了本地执行环境，理论上可以绕过要求——例如在后文要求用 C++ 实现 Softmax 回归时偷换为 Python 实现）。在此郑重声明：<strong>请切勿以任何形式试图绕过自动评分机制</strong>。除运行 <code>mugrade submit</code> 外，完成全部题目后你还必须将 <code>/src</code> 目录打包为 <code>.tar.gz</code> 文件上传至 <code>mugrade</code> 平台。助教团队不仅可随时复核你的源码能否复现提交结果，还会通过 MOSS 等标准代码查重工具进行检测。</p>
+</div>
+<hr>
+<h2 id="问题-2加载-mnist-数据集">问题 2：加载 MNIST 数据集</h2>
+<p>熟悉了测试与提交流程之后，现在请实现 <code>src/simple_ml.py</code> 中的下一个函数：<code>parse_mnist()</code>。以下是该函数的完整声明与规范：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_mnist</span>(<span class="hljs-params">image_filename, label_filename</span>):
+    <span class="hljs-string">&quot;&quot;&quot; Read an images and labels file in MNIST format.  See this page:
+    http://yann.lecun.com/exdb/mnist/ for a description of the file format.
+
+    Args:
+        image_filename (str): name of gzipped images file in MNIST format
+        label_filename (str): name of gzipped labels file in MNIST format
+
+    Returns:
+        Tuple (X,y):
+            X (numpy.ndarray[np.float32]): 2D numpy array containing the loaded 
+                data.  The dimensionality of the data should be 
+                (num_examples x input_dim) where &#x27;input_dim&#x27; is the full 
+                dimension of the data, e.g., since MNIST images are 28x28, it 
+                will be 784.  Values should be of type np.float32, and the data 
+                should be normalized to have a minimum value of 0.0 and a 
+                maximum value of 1.0 (i.e., scale original values of 0 to 0.0 
+                and 255 to 1.0).
+
+            y (numpy.ndarray[dtype=np.uint8]): 1D numpy array containing the
+                labels of the examples.  Values should be of type np.uint8 and
+                for MNIST will contain the values 0-9.
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR CODE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+</code></pre>
+<p>请先访问 Yann LeCun 的 <a href="http://yann.lecun.com/exdb/mnist/">MNIST 官方页面</a> 或其 <a href="https://web.archive.org/web/20220509025752/http://yann.lecun.com/exdb/mnist/">Wayback Machine 镜像页面</a>（页面底部）查阅 MNIST 二进制 IDX 文件格式说明，然后严格按照上述 docstring 的形状（shape）、数据类型（<code>np.float32</code> / <code>np.uint8</code>）和归一化要求（像素值从 <code>[0, 255]</code> 线性缩放至 <code>[0.0, 1.0]</code>）编写数据加载器。推荐使用 Python 标准库中的 <code>struct</code> 与 <code>gzip</code> 模块配合 <code>numpy</code> 完成解析。</p>
+<p>实现完成后，运行本地单元测试：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -k <span class="hljs-string">&quot;parse_mnist&quot;</span>
+</code></pre>
+<p>通过后提交至 <code>mugrade</code>：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit YOUR_GRADER_KEY_HERE hw0 -k <span class="hljs-string">&quot;parse_mnist&quot;</span>
+</code></pre>
+<hr>
+<h2 id="问题-3softmax-损失函数">问题 3：Softmax 损失函数</h2>
+<p>请在 <code>src/simple_ml.py</code> 中实现 <code>softmax_loss()</code> 函数，即 Softmax 损失（又称交叉熵损失，Cross-Entropy Loss）。回顾机器学习基础（课程也将在 9 月 1 日的讲座中系统讲解）：对于取值范围为 $y \in \{1, \ldots, k\}$ 的多分类任务，给定一个 logits 向量 $z \in \mathbb{R}^k$ 和真实类别标签 $y \in \{1, \ldots, k\}$，单样本的 Softmax 损失定义为：</p>
+<p>\[
+\ell_{\mathrm{softmax}}(z, y) = \log \sum_{i=1}^k \exp(z_i) - z_y
+\]</p>
+<p>请注意 docstring 中的要求：<code>softmax_loss()</code> 接收一个<strong>二维数组</strong> <code>Z</code>（形状为 <code>(batch_size, num_classes)</code>，即一整批样本各自的 $k$ 维 logits）以及对应的一维真实标签数组 <code>y</code>（形状为 <code>(batch_size,)</code>），并返回整个批次上的<strong>平均 Softmax 损失</strong>。</p>
+<p>实现时请<strong>不要使用任何显式 Python 循环</strong>，所有计算都应直接使用 NumPy 的原生向量化操作完成（作为参考预期：官方参考答案仅包含一行代码）。</p>
+<blockquote>
+<p><strong>关于数值稳定性的说明：</strong> 在“生产级”的 Softmax 损失实现中，通常需要对 logits 进行平移缩放（即减去最大值）以防止指数运算出现数值溢出；但就本次 HW0 而言，即使不处理数值缩放，作业其余部分也能正常运行。</p>
+</blockquote>
+<p>实现完成后运行单元测试：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -k <span class="hljs-string">&quot;softmax_loss&quot;</span>
+</code></pre>
+<p>通过后提交至 <code>mugrade</code>：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit YOUR_GRADER_KEY_HERE hw0 -k <span class="hljs-string">&quot;softmax_loss&quot;</span>
+</code></pre>
+<hr>
+<h2 id="问题-4softmax-回归的随机梯度下降sgd">问题 4：Softmax 回归的随机梯度下降（SGD）</h2>
+<p>本题要求你实现（线性）Softmax 回归的随机梯度下降（Stochastic Gradient Descent, SGD）。正如 9 月 1 日讲座中讨论的，我们考虑一个将 $n$ 维输入映射为 $k$ 维 logits 的线性假设函数（hypothesis function）：</p>
+<p>\[
+h(x) = \Theta^T x
+\]</p>
+<p>其中 $x \in \mathbb{R}^n$ 为输入特征向量，$\Theta \in \mathbb{R}^{n \times k}$ 为模型参数矩阵。给定数据集 $\{(x^{(i)} \in \mathbb{R}^n, y^{(i)} \in \{1, \ldots, k\})\}_{i=1}^m$，Softmax 回归对应的优化问题写作：</p>
+<p>\[
+\operatorname*{minimize}_{\Theta} \; \frac{1}{m} \sum_{i=1}^m \ell_{\mathrm{softmax}}\!\left(\Theta^T x^{(i)}, y^{(i)}\right)
+\]</p>
+<p>回顾课堂推导，单样本线性 Softmax 目标函数关于参数 $\Theta$ 的梯度为：</p>
+<p>\[
+\nabla_\Theta \ell_{\mathrm{softmax}}(\Theta^T x, y) = x (z - e_y)^T
+\]</p>
+<p>其中，归一化后的 Softmax 概率向量 $z$ 定义为：</p>
+<p>\[
+z = \frac{\exp(\Theta^T x)}{\mathbf{1}^T \exp(\Theta^T x)} \equiv \operatorname{normalize}\!\left(\exp(\Theta^T x)\right)
+\]</p>
+<p>$e_y$ 表示第 $y$ 个单位基向量（one-hot 向量，即仅在第 $y$ 个位置为 $1$，其余位置均为 $0$）。</p>
+<p>采用课堂上介绍的紧凑矩阵记号，令 $X \in \mathbb{R}^{m \times n}$ 表示包含 $m$ 个样本的设计矩阵（可以是整个数据集，也可以是一个小批量 minibatch），$y \in \{1, \ldots, k\}^m$ 为对应的标签向量，并重载 $\ell_{\mathrm{softmax}}$ 表示该批次上的平均 Softmax 损失，则参数梯度可简洁地写为：</p>
+<p>\[
+\nabla_\Theta \ell_{\mathrm{softmax}}(X \Theta, y) = \frac{1}{m} X^T (Z - I_y)
+\]</p>
+<p>其中：</p>
+<p>\[
+Z = \operatorname{normalize}(\exp(X \Theta)) \quad \text{（按行归一化）}
+\]</p>
+<p>表示每个样本经 Softmax 归一化后的概率矩阵（原讲义此处文字笔误称为 logits 矩阵，实际指按行归一化的概率矩阵），而 $I_y \in \mathbb{R}^{m \times k}$ 表示由各样本真实标签对应的 one-hot 基向量按行拼接而成的矩阵。</p>
+<p>利用上述梯度公式，请在 <code>src/simple_ml.py</code> 中实现 <code>softmax_regression_epoch()</code> 函数：使用给定的学习率/步长 <code>lr</code> 与小批量大小 <code>batch</code>，按原始数据顺序（<strong>不要打乱顺序</strong>）遍历整个数据集执行<strong>单轮（single epoch）SGD</strong>。如 docstring 所述，函数必须<strong>原地（in-place）修改</strong> <code>theta</code> 数组。</p>
+<p>完成后运行单元测试（排除 C++ 测试）：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -k <span class="hljs-string">&quot;softmax_regression_epoch and not cpp&quot;</span>
+</code></pre>
+<p>通过后提交至 <code>mugrade</code>：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit YOUR_GRADER_KEY_HERE hw0 -k <span class="hljs-string">&quot;softmax_regression_epoch and not cpp&quot;</span>
+</code></pre>
+<h3 id="使用-softmax-回归训练完整-mnist-分类器">使用 Softmax 回归训练完整 MNIST 分类器</h3>
+<p>尽管并非必测项，但你现在已经可以利用刚刚写好的代码，通过 SGD 在完整 MNIST 数据集上训练一个线性分类器了。<code>src/simple_ml.py</code> 中已经预先为你提供了辅助函数 <code>train_softmax()</code>（无需修改，但建议阅读其实现）。</p>
+<p>运行以下代码即可查看训练过程。作为性能与精度参考，官方实现在 Colab 上耗时约 <strong>3 秒</strong>，最终可达到 <strong>7.97% 的测试错误率</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&quot;src/&quot;</span>)
+<span class="hljs-keyword">from</span> simple_ml <span class="hljs-keyword">import</span> train_softmax, parse_mnist
+
+X_tr, y_tr = parse_mnist(<span class="hljs-string">&quot;data/train-images-idx3-ubyte.gz&quot;</span>, 
+                         <span class="hljs-string">&quot;data/train-labels-idx1-ubyte.gz&quot;</span>)
+X_te, y_te = parse_mnist(<span class="hljs-string">&quot;data/t10k-images-idx3-ubyte.gz&quot;</span>,
+                         <span class="hljs-string">&quot;data/t10k-labels-idx1-ubyte.gz&quot;</span>)
+
+train_softmax(X_tr, y_tr, X_te, y_te, epochs=<span class="hljs-number">10</span>, lr=<span class="hljs-number">0.2</span>, batch=<span class="hljs-number">100</span>)
+</code></pre>
+<hr>
+<h2 id="问题-5两层神经网络的-sgd">问题 5：两层神经网络的 SGD</h2>
+<p>完成了线性分类器的 SGD 之后，下面我们来看一个简单的两层神经网络（无偏置项）。对于输入向量 $x \in \mathbb{R}^n$，网络输出的 $k$ 维 logits $z \in \mathbb{R}^k$ 定义为：</p>
+<p>\[
+z = W_2^T \mathrm{ReLU}(W_1^T x)
+\]</p>
+<p>其中 $W_1 \in \mathbb{R}^{n \times d}$ 和 $W_2 \in \mathbb{R}^{d \times k}$ 分别是第一层和第二层的权重矩阵（隐藏层维度为 $d$）。同样采用 Softmax / 交叉熵损失，优化目标为：</p>
+<p>\[
+\operatorname*{minimize}_{W_1, W_2} \;\; \frac{1}{m} \sum_{i=1}^m \ell_{\mathrm{softmax}}\!\left(W_2^T \mathrm{ReLU}(W_1^T x^{(i)}), y^{(i)}\right)
+\]</p>
+<p>或者使用批矩阵形式（输入矩阵 $X \in \mathbb{R}^{m \times n}$），写作：</p>
+<p>\[
+\operatorname*{minimize}_{W_1, W_2} \;\; \ell_{\mathrm{softmax}}\!\left(\mathrm{ReLU}(X W_1) W_2, y\right)
+\]</p>
+<p>应用链式法则（课程将在 9 月 8 日的讲座中进一步讲解），我们可以推导出该网络的反向传播（Backpropagation）方程。为了便于直接编码实现，下面给出最终的矩阵形式。定义中间量：</p>
+<p>\[
+\begin{aligned}
+Z_1 \in \mathbb{R}^{m \times d} &= \mathrm{ReLU}(X W_1) \\
+G_2 \in \mathbb{R}^{m \times k} &= \operatorname{normalize}(\exp(Z_1 W_2)) - I_y \\
+G_1 \in \mathbb{R}^{m \times d} &= \mathbf{1}\{Z_1 > 0\} \circ (G_2 W_2^T)
+\end{aligned}
+\]</p>
+<p>其中 $\mathbf{1}\{Z_1 > 0\}$ 是一个二值指示矩阵（$Z_1$ 中严格大于 $0$ 的元素对应位置取 $1$，其余取 $0$），$\circ$ 表示逐元素乘法（Hadamard 积）。由此，目标函数关于两层权重的梯度分别为：</p>
+<p>\[
+\begin{aligned}
+\nabla_{W_1} \ell_{\mathrm{softmax}}(\mathrm{ReLU}(X W_1) W_2, y) &= \frac{1}{m} X^T G_1 \\
+\nabla_{W_2} \ell_{\mathrm{softmax}}(\mathrm{ReLU}(X W_1) W_2, y) &= \frac{1}{m} Z_1^T G_2
+\end{aligned}
+\]</p>
+<div class="callout"><p><strong>背景提示：</strong> 如果在 9 月 8 日讲座之前这些精确的矩阵方程看起来略显晦涩，无需过度担心。它们本质上就是两层 ReLU 神经网络的标准反向传播公式：$Z_1$ 对应前向传播（forward pass），$G_2$ 与 $G_1$ 对应反向传播（backward pass），具体形式会因个人习惯的符号体系、损失函数写法及矩阵排布方式略有差异。只要你此前接触过神经网络、对这些概念有似曾相识之感，且听完 9 月 8 日课程后能融会贯通，背景就已经完全足够（毕竟，深度学习系统的核心价值之一，正是为了让我们不必再手动推导这些梯度）。但如果上述全部概念对你而言都<strong>完全陌生</strong>，那么在选修本课程之前先修读一门机器学习与神经网络基础课可能更为合适，或者你需要做好投入大量时间补课的心理准备。</p>
+</div>
+<p>利用上述梯度公式，请在 <code>src/simple_ml.py</code> 中实现 <code>nn_epoch()</code> 函数。与上一题相同，请按数据原顺序遍历各 minibatch，并<strong>原地修改</strong> <code>W1</code> 和 <code>W2</code> 数组。务必直接采用上述矩阵表达式编写向量化代码——这不仅远比显式循环高效，所需代码量也少得多。</p>
+<p>完成后运行本地单元测试：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -k <span class="hljs-string">&quot;nn_epoch&quot;</span>
+</code></pre>
+<p>通过后提交至 <code>mugrade</code>：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit YOUR_GRADER_KEY_HERE hw0 -k <span class="hljs-string">&quot;nn_epoch&quot;</span>
+</code></pre>
+<h3 id="训练完整的两层神经网络">训练完整的两层神经网络</h3>
+<p>与前面类似，尽管并非自动评分强制要求，但使用刚刚写好的 <code>nn_epoch()</code> 在 MNIST 上完整训练一个两层神经网络会非常有成就感。<code>src/simple_ml.py</code> 中提供了 <code>train_nn()</code> 函数用于执行多轮 SGD 训练。以下代码将训练一个具有 400 个隐藏单元的两层网络：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> sys
+
+<span class="hljs-comment"># Reload the simple_ml module which has been cached from the earlier experiment</span>
+<span class="hljs-keyword">import</span> importlib
+<span class="hljs-keyword">import</span> simple_ml
+importlib.reload(simple_ml)
+
+sys.path.append(<span class="hljs-string">&quot;src/&quot;</span>)
+<span class="hljs-keyword">from</span> simple_ml <span class="hljs-keyword">import</span> train_nn, parse_mnist
+
+X_tr, y_tr = parse_mnist(<span class="hljs-string">&quot;data/train-images-idx3-ubyte.gz&quot;</span>, 
+                         <span class="hljs-string">&quot;data/train-labels-idx1-ubyte.gz&quot;</span>)
+X_te, y_te = parse_mnist(<span class="hljs-string">&quot;data/t10k-images-idx3-ubyte.gz&quot;</span>,
+                         <span class="hljs-string">&quot;data/t10k-labels-idx1-ubyte.gz&quot;</span>)
+train_nn(X_tr, y_tr, X_te, y_te, hidden_dim=<span class="hljs-number">400</span>, epochs=<span class="hljs-number">20</span>, lr=<span class="hljs-number">0.2</span>)
+</code></pre>
+<p>官方参考实现在 Colab 上大约运行 <strong>30 秒</strong>，在 MNIST 测试集上可取得 <strong>1.89% 的错误率</strong>——不到 20 行核心代码便能做到如此效果，相当可观！</p>
+<hr>
+<h2 id="问题-6基于-c-与-pybind11-的-softmax-回归">问题 6：基于 C++ 与 <code>pybind11</code> 的 Softmax 回归</h2>
+<p>本次作业的最后一题要求你用 <strong>C++</strong> 重新实现问题 4 中的线性 Softmax 回归单轮 SGD 函数。（严格来说，核心算法代码更接近原始 C 风格，但我们借助 C++ 特性以及 <a href="https://pybind11.readthedocs.io">pybind11</a> 库来构建与 Python 之间的接口；后续作业中你也会继续使用 <code>pybind11</code> 桥接 C++ 与 Python。尽管存在其他绑定方案，但 <code>pybind11</code> 作为一个纯头文件库 header-only library，允许你仅用单个 C++ 源文件便完成整个 Python/C++ 接口封装，非常简洁优雅。）</p>
+<p>本题需要编辑的文件是 <code>src/simple_ml_ext.cpp</code>。你要实现的具体函数签名如下：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">softmax_regression_epoch_cpp</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span> *X, <span class="hljs-type">const</span> <span class="hljs-type">unsigned</span> <span class="hljs-type">char</span> *y, 
+								  <span class="hljs-type">float</span> *theta, <span class="hljs-type">size_t</span> m, <span class="hljs-type">size_t</span> n, <span class="hljs-type">size_t</span> k, 
+								  <span class="hljs-type">float</span> lr, <span class="hljs-type">size_t</span> batch)</span>
+</span>{
+    <span class="hljs-comment">/**
+     * A C++ version of the softmax regression epoch code.  This should run a 
+     * single epoch over the data defined by X and y (and sizes m,n,k), and
+     * modify theta in place.  Your function will probably want to allocate
+     * (and then delete) some helper arrays to store the logits and gradients.
+     * 
+     * Args:
+     *     X (const float *): pointer to X data, of size m*n, stored in row 
+     *          major (C) format
+     *     y (const unsigned char *): pointer to y data, of size m
+     *     theta (float *): pointer to theta data, of size n*k, stored in row
+     *          major (C) format
+     *     m (size_t): number of examples
+     *     n (size_t): input dimension
+     *     k (size_t): number of classes
+     *     lr (float): learning rate / SGD step size
+     *     batch (int): SGD minibatch size
+     * 
+     * Returns:
+     *     (None)
+     */</span>
+
+    <span class="hljs-comment">/// YOUR CODE HERE</span>
+    
+    <span class="hljs-comment">/// END YOUR CODE</span>
+}
+</code></pre>
+<p>让我们仔细拆解该函数的参数含义。它与 Python 版本的接口基本一一对应，但由于我们直接操作底层原始指针（raw pointer）而非高层“矩阵”对象，因此需要额外传入维度尺寸参数：</p>
+<ul>
+<li><code>X</code>、<code>y</code>、<code>theta</code> 分别是指向此前 NumPy 数组底层数据缓冲区的原始指针；</li>
+<li>对于二维数组，数据采用 <strong>C 风格行优先（row-major）</strong> 布局存储：矩阵 $X$ 的第 0 行连续存放在最前面，紧接着是第 1 行，依此类推（这与 Fortran 的列优先 column-major 顺序相反，后者先连续存放第 0 列、再存放第 1 列）；</li>
+<li>此外，我们假设内存中<strong>没有填充字节（no padding）</strong>，即下一行紧接在上一行最后一个元素之后，不会为对齐特定内存边界而插入额外空隙（对齐问题将在后续课程专门讨论，本题暂不涉及）；</li>
+<li>由于传入的仅仅是裸指针，为了获知底层矩阵的形状，必须显式传入 <code>m</code>（样本数）、<code>n</code>（输入特征维度）与 <code>k</code>（类别数）。</li>
+</ul>
+<p>下面以元素索引为例说明如何访问行优先存储的二维数组。因为 <code>X</code> 表示一个 $m \times n$ 的行优先矩阵，要访问 $X$ 的第 $i$ 行第 $j$ 列元素 $(i, j)$，索引表达式为：</p>
+<pre><code class="hljs language-cpp">X[i*n + j]
+</code></pre>
+<p>原因在于 <code>X</code> 共有 $n$ 列且同行元素连续存放，因此 <code>X[i*n]</code> 指向第 $i$ 行的起始元素，再向后偏移 $j$ 个位置即为第 $j$ 列元素。同样的规则适用于 <code>theta</code> 矩阵，但请务必注意 <code>theta</code> 的维度是 $n \times k$，因此访问其 $(i, j)$ 元素的索引表达式为：</p>
+<pre><code class="hljs language-cpp">theta[i*k + j]
+</code></pre>
+<p>与 Python 不同，在 C++ 中直接读写裸内存必须格外谨慎，你需要熟练掌握这种一维线性索引计算（当然也可以自行封装辅助数据结构使访问更直观，但本题建议直接使用原始索引）。</p>
+<p>源文件中另一段关键代码是负责暴露 Python 接口的 <code>pybind11</code> 绑定逻辑：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-built_in">PYBIND11_MODULE</span>(simple_ml_ext, m) {
+    m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;softmax_regression_epoch_cpp&quot;</span>, 
+    	[](py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">float</span>, py::array::c_style&gt; X, 
+           py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">unsigned</span> <span class="hljs-type">char</span>, py::array::c_style&gt; y, 
+           py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">float</span>, py::array::c_style&gt; theta,
+           <span class="hljs-type">float</span> lr,
+           <span class="hljs-type">int</span> batch) {
+        <span class="hljs-built_in">softmax_regression_epoch_cpp</span>(
+        	<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">float</span>*&gt;(X.<span class="hljs-built_in">request</span>().ptr),
+            <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">unsigned</span> <span class="hljs-type">char</span>*&gt;(y.<span class="hljs-built_in">request</span>().ptr),
+            <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">float</span>*&gt;(theta.<span class="hljs-built_in">request</span>().ptr),
+            X.<span class="hljs-built_in">request</span>().shape[<span class="hljs-number">0</span>],
+            X.<span class="hljs-built_in">request</span>().shape[<span class="hljs-number">1</span>],
+            theta.<span class="hljs-built_in">request</span>().shape[<span class="hljs-number">1</span>],
+            lr,
+            batch
+           );
+    },
+    py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;X&quot;</span>), py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;y&quot;</span>), py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;theta&quot;</span>), 
+    py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;lr&quot;</span>), py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;batch&quot;</span>));
+}
+</code></pre>
+<p>这段绑定代码已经预先写好，<strong>你不需要做任何修改</strong>。供好奇的同学参考：它通过 <code>pybind11</code> 的 NumPy 缓冲协议接口提取输入数组的原始指针与形状信息（同时强制 C-contiguous 行优先格式），然后直接转发调用你实现的 <code>softmax_regression_epoch_cpp</code> 函数。</p>
+<p>基于上述说明，请实现 <code>softmax_regression_epoch_cpp</code>，使其完成与 Python 版本完全一致的参数更新。由于直接操作原始指针，你需要自行编写矩阵乘法运算，而不能调用 NumPy（<strong>注意：本次作业请勿引入 Eigen 等外部矩阵库，请自己手写矩阵乘法……其实逻辑相当简洁</strong>）。编写完成后，通过以下命令编译扩展并运行单元测试：</p>
+<pre><code class="hljs language-python">!make
+!python3 -m pytest -k <span class="hljs-string">&quot;softmax_regression_epoch_cpp&quot;</span>
+</code></pre>
+<p>注意与纯 Python 题目不同，每次修改 C++ 源码后都需要先运行 <code>make</code> 编译生成共享库模块，再运行测试。凡涉及 C++ 开发的作业，我们都会提供完整的 <code>Makefile</code> 来自动处理编译选项与头文件路径。通过本地测试后，提交至 <code>mugrade</code>：</p>
+<pre><code class="hljs language-python">!python3 -m mugrade submit YOUR_GRADER_KEY_HERE hw0 -k <span class="hljs-string">&quot;softmax_regression_epoch_cpp&quot;</span>
+</code></pre>
+<h3 id="用-c-版本训练完整的-softmax-回归分类器">用 C++ 版本训练完整的 Softmax 回归分类器</h3>
+<p>最后，让我们用这个“直接访问底层内存”的 C++ 版本在完整 MNIST 数据集上训练一次 Softmax 回归。既然此前的 Python 版本耗时约 3 秒，这个 C++ 版本理应快如闪电吧？运行下方代码一探究竟：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&quot;src/&quot;</span>)
+
+<span class="hljs-comment"># Reload the simple_ml module to include the newly-compiled C++ extension</span>
+<span class="hljs-keyword">import</span> importlib
+<span class="hljs-keyword">import</span> simple_ml
+importlib.reload(simple_ml)
+
+<span class="hljs-keyword">from</span> simple_ml <span class="hljs-keyword">import</span> train_softmax, parse_mnist
+
+X_tr, y_tr = parse_mnist(<span class="hljs-string">&quot;data/train-images-idx3-ubyte.gz&quot;</span>, 
+                         <span class="hljs-string">&quot;data/train-labels-idx1-ubyte.gz&quot;</span>)
+X_te, y_te = parse_mnist(<span class="hljs-string">&quot;data/t10k-images-idx3-ubyte.gz&quot;</span>,
+                         <span class="hljs-string">&quot;data/t10k-labels-idx1-ubyte.gz&quot;</span>)
+
+train_softmax(X_tr, y_tr, X_te, y_te, epochs=<span class="hljs-number">10</span>, lr = <span class="hljs-number">0.2</span>, batch=<span class="hljs-number">100</span>, cpp=<span class="hljs-literal">True</span>)
+</code></pre>
+<p>意料之中的是，训练损失与错误率数值与 Python 版本完全吻合；但出人意料的是——<strong>这段 C++ 代码竟然比 Python 版本慢了大约 5 倍！</strong> 这究竟是怎么回事？</p>
+<p>真相在于：你在 C++ 中“手写”的朴素三重循环矩阵乘法实际上非常低效。虽然 Python 语言本身是慢速解释型语言，但 NumPy 的底层矩阵乘法调用的是高度优化的 C（甚至更常见的是 Fortran！）线性代数库（BLAS），它们深度利用了处理器的 SIMD 向量化指令、多级缓存层次结构（cache hierarchy）以及其他决定数值计算性能的底层硬件特性。本课程后续讲座将深入剖析这些硬件加速原理，届时你甚至会亲手打造一个真正高效的矩阵运算库（至少在特定场景下能做到极高性能——老实说，要在通用场景全面击败 NumPy 绝非易事）。</p>
+<p>至此，只要你的 C++ 代码准确复现了 Python 版本的行为并通过全部测试，你就圆满完成了 HW0，可以准备好开启下一阶段——<strong>自动微分（Automatic Differentiation）</strong>的深度探索了！</p>
+<hr>
+<h2 id="官方初始代码starter-code">官方初始代码（Starter Code）</h2>
+<p>下方完整保留 HW0 仓库中的两个核心源文件，供对照接口规范与复核实现细节。</p>
+<h3 id="文件srcsimplemlpy">文件：<code>src/simple_ml.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> struct
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> gzip
+<span class="hljs-keyword">try</span>:
+    <span class="hljs-keyword">from</span> simple_ml_ext <span class="hljs-keyword">import</span> *
+<span class="hljs-keyword">except</span>:
+    <span class="hljs-keyword">pass</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">add</span>(<span class="hljs-params">x, y</span>):
+    <span class="hljs-string">&quot;&quot;&quot; A trivial &#x27;add&#x27; function you should implement to get used to the
+    autograder and submission system.  The solution to this problem is in the
+    the homework notebook.
+
+    Args:
+        x (Python number or numpy array)
+        y (Python number or numpy array)
+
+    Return:
+        Sum of x + y
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR CODE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_mnist</span>(<span class="hljs-params">image_filename, label_filename</span>):
+    <span class="hljs-string">&quot;&quot;&quot; Read an images and labels file in MNIST format.  See this page:
+    http://yann.lecun.com/exdb/mnist/ for a description of the file format.
+
+    Args:
+        image_filename (str): name of gzipped images file in MNIST format
+        label_filename (str): name of gzipped labels file in MNIST format
+
+    Returns:
+        Tuple (X,y):
+            X (numpy.ndarray[np.float32]): 2D numpy array containing the loaded 
+                data.  The dimensionality of the data should be 
+                (num_examples x input_dim) where &#x27;input_dim&#x27; is the full 
+                dimension of the data, e.g., since MNIST images are 28x28, it 
+                will be 784.  Values should be of type np.float32, and the data 
+                should be normalized to have a minimum value of 0.0 and a 
+                maximum value of 1.0 (i.e., scale original values of 0 to 0.0 
+                and 255 to 1.0).
+
+            y (numpy.ndarray[dtype=np.uint8]): 1D numpy array containing the
+                labels of the examples.  Values should be of type np.uint8 and
+                for MNIST will contain the values 0-9.
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR CODE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">softmax_loss</span>(<span class="hljs-params">Z, y</span>):
+    <span class="hljs-string">&quot;&quot;&quot; Return softmax loss.  Note that for the purposes of this assignment,
+    you don&#x27;t need to worry about &quot;nicely&quot; scaling the numerical properties
+    of the log-sum-exp computation, but can just compute this directly.
+
+    Args:
+        Z (np.ndarray[np.float32]): 2D numpy array of shape
+            (batch_size, num_classes), containing the logit predictions for
+            each class.
+        y (np.ndarray[np.uint8]): 1D numpy array of shape (batch_size, )
+            containing the true label of each example.
+
+    Returns:
+        Average softmax loss over the sample.
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR CODE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">softmax_regression_epoch</span>(<span class="hljs-params">X, y, theta, lr = <span class="hljs-number">0.1</span>, batch=<span class="hljs-number">100</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot; Run a single epoch of SGD for softmax regression on the data, using
+    the step size lr and specified batch size.  This function should modify the
+    theta matrix in place, and you should iterate through batches in X _without_
+    randomizing the order.
+
+    Args:
+        X (np.ndarray[np.float32]): 2D input array of size
+            (num_examples x input_dim).
+        y (np.ndarray[np.uint8]): 1D class label array of size (num_examples,)
+        theta (np.ndarrray[np.float32]): 2D array of softmax regression
+            parameters, of shape (input_dim, num_classes)
+        lr (float): step size (learning rate) for SGD
+        batch (int): size of SGD minibatch
+
+    Returns:
+        None
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR CODE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">nn_epoch</span>(<span class="hljs-params">X, y, W1, W2, lr = <span class="hljs-number">0.1</span>, batch=<span class="hljs-number">100</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot; Run a single epoch of SGD for a two-layer neural network defined by the
+    weights W1 and W2 (with no bias terms):
+        logits = ReLU(X * W1) * W2
+    The function should use the step size lr, and the specified batch size (and
+    again, without randomizing the order of X).  It should modify the
+    W1 and W2 matrices in place.
+
+    Args:
+        X (np.ndarray[np.float32]): 2D input array of size
+            (num_examples x input_dim).
+        y (np.ndarray[np.uint8]): 1D class label array of size (num_examples,)
+        W1 (np.ndarray[np.float32]): 2D array of first layer weights, of shape
+            (input_dim, hidden_dim)
+        W2 (np.ndarray[np.float32]): 2D array of second layer weights, of shape
+            (hidden_dim, num_classes)
+        lr (float): step size (learning rate) for SGD
+        batch (int): size of SGD minibatch
+
+    Returns:
+        None
+    &quot;&quot;&quot;</span>
+    <span class="hljs-comment">### BEGIN YOUR CODE</span>
+    <span class="hljs-keyword">pass</span>
+    <span class="hljs-comment">### END YOUR CODE</span>
+
+
+
+<span class="hljs-comment">### CODE BELOW IS FOR ILLUSTRATION, YOU DO NOT NEED TO EDIT</span>
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">loss_err</span>(<span class="hljs-params">h,y</span>):
+    <span class="hljs-string">&quot;&quot;&quot; Helper funciton to compute both loss and error&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">return</span> softmax_loss(h,y), np.mean(h.argmax(axis=<span class="hljs-number">1</span>) != y)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_softmax</span>(<span class="hljs-params">X_tr, y_tr, X_te, y_te, epochs=<span class="hljs-number">10</span>, lr=<span class="hljs-number">0.5</span>, batch=<span class="hljs-number">100</span>,
+                  cpp=<span class="hljs-literal">False</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot; Example function to fully train a softmax regression classifier &quot;&quot;&quot;</span>
+    theta = np.zeros((X_tr.shape[<span class="hljs-number">1</span>], y_tr.<span class="hljs-built_in">max</span>()+<span class="hljs-number">1</span>), dtype=np.float32)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;| Epoch | Train Loss | Train Err | Test Loss | Test Err |&quot;</span>)
+    <span class="hljs-keyword">for</span> epoch <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(epochs):
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> cpp:
+            softmax_regression_epoch(X_tr, y_tr, theta, lr=lr, batch=batch)
+        <span class="hljs-keyword">else</span>:
+            softmax_regression_epoch_cpp(X_tr, y_tr, theta, lr=lr, batch=batch)
+        train_loss, train_err = loss_err(X_tr @ theta, y_tr)
+        test_loss, test_err = loss_err(X_te @ theta, y_te)
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;|  {:&gt;4} |    {:.5f} |   {:.5f} |   {:.5f} |  {:.5f} |&quot;</span>\
+              .<span class="hljs-built_in">format</span>(epoch, train_loss, train_err, test_loss, test_err))
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_nn</span>(<span class="hljs-params">X_tr, y_tr, X_te, y_te, hidden_dim = <span class="hljs-number">500</span>,
+             epochs=<span class="hljs-number">10</span>, lr=<span class="hljs-number">0.5</span>, batch=<span class="hljs-number">100</span></span>):
+    <span class="hljs-string">&quot;&quot;&quot; Example function to train two layer neural network &quot;&quot;&quot;</span>
+    n, k = X_tr.shape[<span class="hljs-number">1</span>], y_tr.<span class="hljs-built_in">max</span>() + <span class="hljs-number">1</span>
+    np.random.seed(<span class="hljs-number">0</span>)
+    W1 = np.random.randn(n, hidden_dim).astype(np.float32) / np.sqrt(hidden_dim)
+    W2 = np.random.randn(hidden_dim, k).astype(np.float32) / np.sqrt(k)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;| Epoch | Train Loss | Train Err | Test Loss | Test Err |&quot;</span>)
+    <span class="hljs-keyword">for</span> epoch <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(epochs):
+        nn_epoch(X_tr, y_tr, W1, W2, lr=lr, batch=batch)
+        train_loss, train_err = loss_err(np.maximum(X_tr@W1,<span class="hljs-number">0</span>)@W2, y_tr)
+        test_loss, test_err = loss_err(np.maximum(X_te@W1,<span class="hljs-number">0</span>)@W2, y_te)
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;|  {:&gt;4} |    {:.5f} |   {:.5f} |   {:.5f} |  {:.5f} |&quot;</span>\
+              .<span class="hljs-built_in">format</span>(epoch, train_loss, train_err, test_loss, test_err))
+
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    X_tr, y_tr = parse_mnist(<span class="hljs-string">&quot;data/train-images-idx3-ubyte.gz&quot;</span>,
+                             <span class="hljs-string">&quot;data/train-labels-idx1-ubyte.gz&quot;</span>)
+    X_te, y_te = parse_mnist(<span class="hljs-string">&quot;data/t10k-images-idx3-ubyte.gz&quot;</span>,
+                             <span class="hljs-string">&quot;data/t10k-labels-idx1-ubyte.gz&quot;</span>)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Training softmax regression&quot;</span>)
+    train_softmax(X_tr, y_tr, X_te, y_te, epochs=<span class="hljs-number">10</span>, lr = <span class="hljs-number">0.1</span>)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\nTraining two layer neural network w/ 100 hidden units&quot;</span>)
+    train_nn(X_tr, y_tr, X_te, y_te, hidden_dim=<span class="hljs-number">100</span>, epochs=<span class="hljs-number">20</span>, lr = <span class="hljs-number">0.2</span>)
+</code></pre>
+<h3 id="文件srcsimplemlextcpp">文件：<code>src/simple_ml_ext.cpp</code></h3>
+<pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/pybind11.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/numpy.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cmath&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> py = pybind11;
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">softmax_regression_epoch_cpp</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span> *X, <span class="hljs-type">const</span> <span class="hljs-type">unsigned</span> <span class="hljs-type">char</span> *y,
+								  <span class="hljs-type">float</span> *theta, <span class="hljs-type">size_t</span> m, <span class="hljs-type">size_t</span> n, <span class="hljs-type">size_t</span> k,
+								  <span class="hljs-type">float</span> lr, <span class="hljs-type">size_t</span> batch)</span>
+</span>{
+    <span class="hljs-comment">/**
+     * A C++ version of the softmax regression epoch code.  This should run a 
+     * single epoch over the data defined by X and y (and sizes m,n,k), and
+     * modify theta in place.  Your function will probably want to allocate
+     * (and then delete) some helper arrays to store the logits and gradients.
+     * 
+     * Args:
+     *     X (const float *): pointer to X data, of size m*n, stored in row 
+     *          major (C) format
+     *     y (const unsigned char *): pointer to y data, of size m
+     *     theta (float *): pointer to theta data, of size n*k, stored in row
+     *          major (C) format
+     *     m (size_t): number of examples
+     *     n (size_t): input dimension
+     *     k (size_t): number of classes
+     *     lr (float): learning rate / SGD step size
+     *     batch (int): SGD minibatch size
+     * 
+     * Returns:
+     *     (None)
+     */</span>
+
+    <span class="hljs-comment">/// BEGIN YOUR CODE</span>
+
+    <span class="hljs-comment">/// END YOUR CODE</span>
+}
+
+
+<span class="hljs-comment">/**
+ * This is the pybind11 code that wraps the function above.  It&#x27;s only role is
+ * wrap the function above in a Python module, and you do not need to make any
+ * edits to the code
+ */</span>
+<span class="hljs-built_in">PYBIND11_MODULE</span>(simple_ml_ext, m) {
+    m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;softmax_regression_epoch_cpp&quot;</span>,
+    	[](py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">float</span>, py::array::c_style&gt; X,
+           py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">unsigned</span> <span class="hljs-type">char</span>, py::array::c_style&gt; y,
+           py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">float</span>, py::array::c_style&gt; theta,
+           <span class="hljs-type">float</span> lr,
+           <span class="hljs-type">int</span> batch) {
+        <span class="hljs-built_in">softmax_regression_epoch_cpp</span>(
+        	<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">float</span>*&gt;(X.<span class="hljs-built_in">request</span>().ptr),
+            <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">unsigned</span> <span class="hljs-type">char</span>*&gt;(y.<span class="hljs-built_in">request</span>().ptr),
+            <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">float</span>*&gt;(theta.<span class="hljs-built_in">request</span>().ptr),
+            X.<span class="hljs-built_in">request</span>().shape[<span class="hljs-number">0</span>],
+            X.<span class="hljs-built_in">request</span>().shape[<span class="hljs-number">1</span>],
+            theta.<span class="hljs-built_in">request</span>().shape[<span class="hljs-number">1</span>],
+            lr,
+            batch
+           );
+    },
+    py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;X&quot;</span>), py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;y&quot;</span>), py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;theta&quot;</span>),
+    py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;lr&quot;</span>), py::<span class="hljs-built_in">arg</span>(<span class="hljs-string">&quot;batch&quot;</span>));
+}
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec25/"><span class="pager-dir">← 上一节 (Lec 25)</span><span class="pager-title">L25 前沿趋势与课程总结</span></a>
+        <a class="pager-card next" href="../hw1/"><span class="pager-dir">下一节 (HW 1) →</span><span class="pager-title">HW1 Needle 自动微分引擎</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#作业概述与开发环境配置">作业概述与开发环境配置</a></li><li class="toc-h2"><a href="#问题-1基础-add-函数与测试自动评分工作流">问题 1：基础 add 函数与测试/自动评分工作流</a></li><li class="toc-h3"><a href="#运行本地单元测试">运行本地单元测试</a></li><li class="toc-h3"><a href="#向自动评分系统mugrade提交">向自动评分系统（mugrade）提交</a></li><li class="toc-h2"><a href="#问题-2加载-mnist-数据集">问题 2：加载 MNIST 数据集</a></li><li class="toc-h2"><a href="#问题-3softmax-损失函数">问题 3：Softmax 损失函数</a></li><li class="toc-h2"><a href="#问题-4softmax-回归的随机梯度下降sgd">问题 4：Softmax 回归的随机梯度下降（SGD）</a></li><li class="toc-h3"><a href="#使用-softmax-回归训练完整-mnist-分类器">使用 Softmax 回归训练完整 MNIST 分类器</a></li><li class="toc-h2"><a href="#问题-5两层神经网络的-sgd">问题 5：两层神经网络的 SGD</a></li><li class="toc-h3"><a href="#训练完整的两层神经网络">训练完整的两层神经网络</a></li><li class="toc-h2"><a href="#问题-6基于-c-与-pybind11-的-softmax-回归">问题 6：基于 C++ 与 pybind11 的 Softmax 回归</a></li><li class="toc-h3"><a href="#用-c-版本训练完整的-softmax-回归分类器">用 C++ 版本训练完整的 Softmax 回归分类器</a></li><li class="toc-h2"><a href="#官方初始代码starter-code">官方初始代码（Starter Code）</a></li><li class="toc-h3"><a href="#文件srcsimplemlpy">文件：src/simple_ml.py</a></li><li class="toc-h3"><a href="#文件srcsimplemlextcpp">文件：src/simple_ml_ext.cpp</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

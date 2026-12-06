@@ -1,0 +1,1927 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW3 源码精解：手写 C++ 与 CUDA `NDArray` 高性能算子后端 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="Stride/Offset 视图系统、Aligned C++ Tiled GEMM 与 CUDA Shared Memory 分块" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/hw3/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link active" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 3 · 讲义精译版</div>
+        <h1 class="chapter-title">HW3 源码精解：手写 C++ 与 CUDA `NDArray` 高性能算子后端</h1>
+        <p class="chapter-subtitle">Stride/Offset 视图系统、Aligned C++ Tiled GEMM 与 CUDA Shared Memory 分块</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/hw3/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在本次作业（Homework 3）中，我们将从零构建支撑绝大多数深度学习系统的核心底层数据结构——<strong>多维数组（n-dimensional array，简称 <code>NDArray</code>）</strong>。此前我们主要依赖 <code>numpy</code> 完成底层张量运算，而本次作业将引导你实现一个功能精简但架构完整的自研版 <code>numpy</code>，同时支持 <strong>CPU（C++）</strong> 与 <strong>GPU（CUDA）</strong> 双原生后端。更重要的是，与直接调用底层 BLAS 库的框架不同，你将亲手编写包括矩阵乘法在内的核心算子，并使其性能达到高度优化标准库的可比水平（仅慢约 2–3 倍，远胜动辄慢 100 倍以上的朴素实现）。该 <code>NDArray</code> 模块最终将集成进 <code>needle</code> 框架，但在本次作业中，所有测试均仅针对 <code>ndarray</code> 模块展开。</p>
+<h2 id="作业范围环境配置与构建系统">作业范围、环境配置与构建系统</h2>
+<p><strong>是否需要沿用 HW1/HW2 的代码？</strong> 不需要。HW3 的测试仅覆盖 <code>NDArray</code> 后端（即 <code>python/needle/backend_ndarray/</code> 与 <code>src/</code>），因此你可以保留 <code>python/needle/</code> 中其余起始文件不变；HW4 将明确说明需要迁入哪些文件。<strong>注意：</strong> HW3 中的 <a href="https://github.com/dlsyscourse/hw3/blob/main/python/needle/__init__.py"><code>python/needle/__init__.py</code></a> 和 <a href="https://github.com/dlsyscourse/hw3/blob/main/python/needle/autograd.py"><code>python/needle/autograd.py</code></a> 引入了 HW2 所没有的<strong>后端选择（backend-selection）</strong>代码，请勿用 HW2 版本直接覆盖。</p>
+<p><strong>CPU 与 GPU 运行时切换建议：</strong> 为避免过早耗尽 Colab 有限的 GPU 配额，建议在 <strong>Parts 1–5</strong> 使用 CPU 运行时，完成 CPU 后端后再切换至 GPU 运行时（<strong>Runtime → Change runtime type → T4 GPU</strong>）完成 <strong>Parts 6–9</strong> 的 CUDA 部分。切换运行时会分配一台全新虚拟机，Part 6 之前的章节会指导你重新挂载环境并执行全量编译。</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p <span class="hljs-number">10714</span>
+%cd /content/drive/MyDrive/<span class="hljs-number">10714</span>
+<span class="hljs-comment"># skip the clone if it&#x27;s already there (e.g. when re-running setup after switching runtimes)</span>
+![ -d hw3 ] || git clone https://github.com/dlsys10714/hw3.git
+%cd /content/drive/MyDrive/<span class="hljs-number">10714</span>/hw3
+
+!pip3 install --upgrade --no-deps git+https://github.com/dlsys10714/mugrade.git
+!pip3 install pybind11
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># REQUIRED FOR MUGRADE</span>
+MY_API_KEY = <span class="hljs-string">&quot;&lt;FILL YOUR API KEY HERE&gt;&quot;</span>
+HW3_NAME = <span class="hljs-string">&quot;hw3&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<p><code>make</code> 命令会读取当前目录下的 <code>Makefile</code>。<code>Makefile</code> 中定义了构建目标（可执行文件或共享库）的编译规则。对每个目标，<code>make</code> 会检查目标文件与其依赖文件（如 <code>.c</code>、<code>.cpp</code>、<code>.cc</code>、<code>.cu</code> 或 <code>.h</code>）的时间戳；若任意依赖发生更新，则重新编译该目标。</p>
+<p>每当你修改了 <code>.cc</code> 或 <code>.cu</code> 源码后，都必须在运行测试前重新执行 <code>make</code>（下文每个 C++/CUDA 部分均在测试单元前附带了 <code>!make</code>）。仅修改 <a href="https://github.com/dlsyscourse/hw3/blob/main/python/needle/backend_ndarray/ndarray.py"><code>ndarray.py</code></a> 时则无需重新编译。</p>
+<h2 id="熟悉-ndarray-类">熟悉 <code>NDArray</code> 类</h2>
+<p>在开始编写代码前，请先通读官方提供的 <code>NDArray</code> 起始类（位于 <a href="https://github.com/dlsyscourse/hw3/blob/main/python/needle/backend_ndarray/ndarray.py"><code>python/needle/backend_ndarray/ndarray.py</code></a>）。整个文件约 500 行，其中包含大量详尽的文档注释与接口说明。</p>
+<p>从本质上看，<code>NDArray</code> 是一个用于操作通用 $n$ 维数组的 Python 封装层。回顾我们在课程中讨论的核心原理：几乎所有多维数组在底层内存中都是以一维连续浮点数向量存储的：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-type">float</span> data[size];
+</code></pre>
+<p>而对数组不同维度的逻辑索引访问，则完全由附加的元数据字段（形状 <code>shape</code>、步长 <code>strides</code>、偏移 <code>offset</code> 等）决定，用来描述这片“扁平”一维内存如何映射到 $n$ 维张量结构。为了获得足够高的执行效率，所有“底层原始运算”（如逐元素加法、二元运算以及矩阵乘法等结构化算子）都必须在 C++ / CUDA 等原生语言中实现；但大量结构变换类操作——例如转置（transposing）、广播（broadcasting）、子数组切片（subsetting）等——则完全只需调整数组的元数据（如 <code>strides</code>）即可完成。</p>
+<p><code>NDArray</code> 的核心设计哲学是：<strong>将全部数组结构逻辑保留在 Python 层</strong>，只在 C++/CUDA 层编写真正对扁平内存向量执行计算的底层原语（以及设备端显存/内存的分配与管理代码）。随着作业的推进，这种分层边界会愈发清晰：凡是能在 Python 层通过元数据完成的操作都在 Python 层完成；为了大幅简化 C++/CUDA 算子的实现，我们在调用底层算子前通常会主动调用 <code>.compact()</code>（产生一次内存紧凑拷贝），以换取后端代码的简洁与高效。</p>
+<p>具体而言，<code>NDArray</code> 包含五个必须熟练掌握的核心字段（注：类内部实际属性名均带有前导下划线，如 <code>_handle</code>、<code>_strides</code> 等，部分通过 <code>@property</code> 暴露为只读属性；在你自己的实现中直接使用带下划线的内部成员即可）：</p>
+<ol>
+<li><strong><code>device</code></strong> —— <code>BackendDevice</code> 类型的对象，轻量封装了底层设备后端模块（如 CPU、CUDA 或 NumPy 参考后端）。</li>
+<li><strong><code>handle</code></strong> —— 持有底层物理内存的对象，类型为 <code>device.Array()</code>。所有内存分配均由起始代码中的 <code>NDArray.make</code> 统一完成，你无需手动实例化。</li>
+<li><strong><code>shape</code></strong> —— 整数元组，描述数组每一维的长度。</li>
+<li><strong><code>strides</code></strong> —— 整数元组，描述数组在每一维上索引加 1 时底层一维内存跨越的<strong>元素个数</strong>（注意：是以元素个数计，而非字节数）。</li>
+<li><strong><code>offset</code></strong> —— 整数，表示该视图的起始元素位于底层 <code>device.Array</code> 中的起始下标（借助 <code>offset</code> 可以轻松指向已有内存的任意子区域，而无需额外跟踪新分配的缓冲区）。</li>
+</ol>
+<p>仅凭对这五个字段的操控，纯 Python 代码就能零拷贝地完成维度置换（转置）、广播、切片等关键操作；而真正的数值计算则委托给 <code>device</code> 对象中由 C++/CUDA 导出的底层方法执行。</p>
+<p>以下几点细节值得特别注意：</p>
+<ul>
+<li><strong>可插拔的设备后端与 NumPy 参考实现</strong>：<code>NDArray</code> 内部可以对接任意能高效处理扁平数组的“设备”后端。例如 <a href="https://github.com/dlsyscourse/hw3/blob/main/python/needle/backend_ndarray/ndarray_backend_numpy.py"><code>ndarray_backend_numpy.py</code></a> 并不直接使用 <code>numpy.ndarray</code> 的多维视图语义来替代 <code>NDArray</code>，而是仅将底层存储抽象为一个一维扁平 NumPy 数组，再调用 NumPy 方法实现所有底层原语，作为一个“参考桩（stub reference）”。你可以借助它对照调试自研的原生 CPU 与 GPU 后端。</li>
+<li><strong><code>NDArray.make</code> 的零拷贝核心地位</strong>：在编写 Python 端操作时，下面这个静态工厂方法至关重要：<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">make</span>(<span class="hljs-params">shape, strides=<span class="hljs-literal">None</span>, device=<span class="hljs-literal">None</span>, handle=<span class="hljs-literal">None</span>, offset=<span class="hljs-number">0</span></span>):
+</code></pre>
+它根据给定的 <code>shape</code>、<code>strides</code>、<code>device</code>、<code>handle</code> 和 <code>offset</code> 构造一个新的 <code>NDArray</code>。若未传入 <code>handle</code>（即不引用已有内存），则自动申请新内存；若传入了已有的 <code>handle</code>，则<strong>不会分配新内存</strong>，新数组将与原数组共享同一块底层存储。为了确保高效实现，尽可能多的视图变换函数都应当通过复用 <code>handle</code> 来避免不必要的内存拷贝。</li>
+<li><strong><code>.numpy()</code> 与 <code>cpu_numpy()</code> 的区别</strong>：<code>NDArray.numpy()</code> 会将当前数组转换为标准的 <code>numpy.ndarray</code>（包含相同的维度、形状和数值，但步长未必完全一致，因为 pybind11 在返回数组时可能会重新分配内存）。这与将计算后端设为 <code>cpu_numpy()</code>（<code>numpy_device</code>）是两个完全不同的概念。</li>
+</ul>
+<h2 id="part-1python-端数组视图操作">Part 1：Python 端数组视图操作</h2>
+<p>作为本次作业的第一步，请在 <a href="https://github.com/dlsyscourse/hw3/blob/main/python/needle/backend_ndarray/ndarray.py"><code>python/needle/backend_ndarray/ndarray.py</code></a> 中实现以下四个方法：</p>
+<ul>
+<li><code>reshape()</code></li>
+<li><code>permute()</code></li>
+<li><code>broadcast_to()</code></li>
+<li><code>__getitem__()</code></li>
+</ul>
+<p>每个方法的输入输出规范均已在函数桩的 docstring 中写明。务必注意：<strong>这四个方法均不得重新分配或拷贝内存</strong>，必须返回一个与 <code>self</code> 共享同一底层 <code>handle</code> 的新 <code>NDArray</code>，完全依靠对 <code>shape</code>、<code>strides</code> 与 <code>offset</code> 的巧妙变换实现目标视图。</p>
+<p>你可以参考课程讲义中关于转置、广播与切片算子的步长变换提示。</p>
+<p>需要特别留心的是：与 NumPy 不同，本作业中的 <code>__getitem__()</code> <strong>永远不会改变数组的维数（<code>ndim</code>）</strong>。例如，对于二维数组 <code>A</code>，<code>A[2, 2]</code> 依然返回一个形状为 <code>(1, 1)</code> 的二维 <code>NDArray</code>；<code>A[:4, 2]</code> 返回一个形状为 <code>(4, 1)</code> 的二维 <code>NDArray</code>。</p>
+<p><code>__getitem__()</code> 顶部提供的起始代码已经把所有传入索引（包括整数、缺省值以及 <code>A[-1, :]</code>、<code>A[:, -3:]</code> 等负索引）统一归一化为包含显式非负 <code>start</code>、<code>stop</code>、<code>step</code> 的 <code>slice</code> 元组，你的实现只需处理归一化后的 <code>slices</code> 即可。</p>
+<p>本部分所有逻辑均可借助 <code>ndarray_backend_numpy.py</code> 运行验证，也可以对照等价的 NumPy 运算结果（测试用例已清晰展示了预期行为）。完成实现后，运行以下本地测试并提交至 mugrade（可每完成一个函数就逐步验证通过的用例数量）：</p>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;(permute or reshape or broadcast or getitem) and cpu and not compact&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_python_ops&quot;</span>
+</code></pre>
+<h2 id="part-2cpu-后端-compact-与-setitem">Part 2：CPU 后端 —— <code>Compact</code> 与 <code>Setitem</code></h2>
+<p>在 <code>src/ndarray_backend_cpu.cc</code> 中实现以下三个函数：</p>
+<ul>
+<li><code>Compact()</code></li>
+<li><code>EwiseSetitem()</code></li>
+<li><code>ScalarSetitem()</code></li>
+</ul>
+<p>为了理解为何将这三个函数归入同一部分，我们先考察 <code>Compact()</code> 的语义。回顾紧凑（compact）数组的定义：元素在内存中按<strong>行主序（row-major，即高维广义行主序）</strong>依次连续排列——最末维变化最快，其次为倒数第二维，以此类推直至第 0 维。在我们的实现中，还额外要求底层已分配缓冲区大小必须严格等于数组元素总数（即底层数组前后均无冗余数据，这也隐含着 <code>.offset == 0</code>）。</p>
+<p>以三维数组为例，假设 <code>shape</code>、<code>strides</code> 和 <code>offset</code> 分别是待紧凑化输入数组 <code>a</code> 的形状、步长与偏移，则 <code>Compact()</code> 的逻辑等价于：</p>
+<pre><code class="hljs language-cpp">cnt = <span class="hljs-number">0</span>;
+<span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; shape[<span class="hljs-number">0</span>]; i++)
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; shape[<span class="hljs-number">1</span>]; j++)
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> k = <span class="hljs-number">0</span>; k &lt; shape[<span class="hljs-number">2</span>]; k++)
+            out[cnt++] = in[offset + strides[<span class="hljs-number">0</span>]*i + strides[<span class="hljs-number">1</span>]*j + strides[<span class="hljs-number">2</span>]*k];
+</code></pre>
+<p>换言之，<code>Compact()</code> 将任意跨步表示的数组搬运为纯粹顺序排列的一维连续表示。</p>
+<p>实现 <code>Compact()</code> 的难点在于：<strong>它必须支持任意输入维度</strong>。为固定维度写死多层 <code>for</code> 循环很简单，但对于通用实现，你需要思考如何完成“可变层数的嵌套循环”。一种经典思路是维护一个长度等于维数的多维索引向量，在单层主循环中手动递增末维索引，并在某维达到上限 <code>shape[d]</code> 时向高位执行“进位（carry）”操作。若实在受阻，也可利用“测试不会超过 6 维”这一事实（但注意：<strong>6 维一定会被用到</strong>，用于课程中讨论的 <code>im2col</code> 卷积展开操作）。</p>
+<h3 id="与-setitem-的内在对偶关系">与 <code>Setitem</code> 的内在对偶关系</h3>
+<p><code>__setitem__()</code> 表面上与 <code>Compact()</code> 截然不同，实则二者互为镜像。当执行如下切片赋值语句时，Python 会调用 <code>__setitem__()</code>：</p>
+<pre><code class="hljs language-python">A[::<span class="hljs-number">2</span>, <span class="hljs-number">4</span>:<span class="hljs-number">5</span>, <span class="hljs-number">9</span>] = <span class="hljs-number">0</span>  <span class="hljs-comment"># 或者赋值为另一个 NDArray</span>
+</code></pre>
+<p>在 Part 1 的 <code>__getitem__()</code> 中，我们已实现了零拷贝地获取目标子视图。但如何向该子视图<strong>写入</strong>数据？在其他几乎所有算子中，我们都可以先调用 <code>.compact()</code> 再计算；但赋值场景绝不能对左值调用 <code>.compact()</code>——因为 <code>.compact()</code> 会分配新内存并复制数据，而 <code>__setitem__()</code> 的核心目的是<strong>原地修改已有内存</strong>。</p>
+<p>稍加思考便会发现：<code>Setitem</code> 正是 <code>Compact()</code> 的<strong>逆过程</strong>。当把一个（已紧凑化的）右值数组写入 <code>__getitem__()</code> 得到的目标视图时，参数 <code>shape</code>、<code>strides</code>、<code>offset</code> 描述的是<strong>输出数组 <code>out</code></strong> 的布局，三维示例如下：</p>
+<pre><code class="hljs language-cpp">cnt = <span class="hljs-number">0</span>;
+<span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; shape[<span class="hljs-number">0</span>]; i++)
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; shape[<span class="hljs-number">1</span>]; j++)
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> k = <span class="hljs-number">0</span>; k &lt; shape[<span class="hljs-number">2</span>]; k++)
+            out[offset + strides[<span class="hljs-number">0</span>]*i + strides[<span class="hljs-number">1</span>]*j + strides[<span class="hljs-number">2</span>]*k] = in[cnt++]; <span class="hljs-comment">// 或 &quot;= val;&quot;</span>
+</code></pre>
+<p>正因这种高度对称性，只要将多维跨步索引遍历策略模块化，即可在 <code>Compact()</code>、<code>EwiseSetitem()</code> 与 <code>ScalarSetitem()</code> 之间直接复用。</p>
+<p><strong>注意</strong>：在运行测试前，务必先执行 <code>!make</code> 重新编译修改后的 C++ 源码。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;(compact or setitem) and cpu&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cpu_compact_setitem&quot;</span>
+</code></pre>
+<h2 id="part-3cpu-后端-逐元素与标量运算">Part 3：CPU 后端 —— 逐元素与标量运算</h2>
+<p>在 <code>src/ndarray_backend_cpu.cc</code> 中实现以下全部逐元素（elementwise）与标量（scalar）运算函数：</p>
+<ul>
+<li><code>EwiseMul()</code>、<code>ScalarMul()</code></li>
+<li><code>EwiseDiv()</code>、<code>ScalarDiv()</code></li>
+<li><code>ScalarPower()</code></li>
+<li><code>EwiseMaximum()</code>、<code>ScalarMaximum()</code></li>
+<li><code>EwiseEq()</code>、<code>ScalarEq()</code></li>
+<li><code>EwiseGe()</code>、<code>ScalarGe()</code></li>
+<li><code>EwiseLog()</code></li>
+<li><code>EwiseExp()</code></li>
+<li><code>EwiseTanh()</code></li>
+</ul>
+<p>请参考文件中已实现的 <code>EwiseAdd()</code> 与 <code>ScalarAdd()</code>（以及 <code>NDArray</code> 中的调用方式与 <code>ndarray_backend_numpy.py</code> 中的参考语义）确认精确的函数签名与行为。</p>
+<p>与前面函数不同，起始代码中并未为这些函数逐一写出空壳桩代码。若逐个手写会产生大量重复逻辑，因此鼓励在文件内部使用 C++ 模板（templates）或宏（macros）来精简实现（只需保证对外暴露的函数名与签名一致即可）。</p>
+<p><strong>向 Python 暴露绑定函数：</strong> 在 <code>src/ndarray_backend_cpu.cc</code> 文件底部的 <code>PYBIND11_MODULE</code> 块中，这些算子的绑定语句默认处于注释状态（例如 <code>// m.def(&quot;ewise_mul&quot;, EwiseMul);</code>）。实现每个函数后务必取消对应行的注释并用 <code>make</code> 重新编译；否则测试会报错 <code>AttributeError: module 'needle.backend_ndarray.ndarray_backend_cpu' has no attribute 'ewise_mul'</code>。Parts 4 与 5 中的归约和矩阵乘法绑定亦同。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;(ewise_fn or ewise_max or log or exp or tanh or (scalar and not setitem)) and cpu&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cpu_ops&quot;</span>
+</code></pre>
+<h2 id="part-4cpu-后端-归约算子">Part 4：CPU 后端 —— 归约算子</h2>
+<p>在 <code>src/ndarray_backend_cpu.cc</code> 中实现以下两个归约函数：</p>
+<ul>
+<li><code>ReduceMax()</code></li>
+<li><code>ReduceSum()</code></li>
+</ul>
+<p>一般而言，<code>NDArray</code> 的 <code>.max()</code> 和 <code>.sum()</code> 支持沿 <code>axis</code> 指定的单个轴归约（或在 <code>axis=None</code> 时对整个数组做全局归约）；本作业接口不要求支持同时对多轴集合归约。</p>
+<p>由于即便对紧凑数组，直接沿任意中间轴归约的索引也较为繁琐，Python 层的 <code>reduce_view_out()</code> 已经提前将待归约轴通过 <code>permute()</code> 置换至最末维，随后调用 <code>.compact()</code> 使数据连续。因此，在 C++ 端实现 <code>ReduceMax()</code> 与 <code>ReduceSum()</code> 时，可以完全假定输入 <code>a</code> 和输出 <code>out</code> 在内存中均严格连续，只需对输入中每组长度为 <code>reduce_size</code> 的连续元素块分别求最大值或求和即可。</p>
+<p>别忘了在 <code>ndarray_backend_cpu.cc</code> 底部取消 <code>reduce_max</code> 和 <code>reduce_sum</code> 的 pybind11 绑定注释。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;reduce and cpu&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cpu_reductions&quot;</span>
+</code></pre>
+<h2 id="part-5cpu-后端-矩阵乘法与分块向量化">Part 5：CPU 后端 —— 矩阵乘法与分块向量化</h2>
+<p>在 <code>src/ndarray_backend_cpu.cc</code> 中实现以下三个函数：</p>
+<ul>
+<li><code>Matmul()</code></li>
+<li><code>MatmulTiled()</code></li>
+<li><code>AlignedDot()</code></li>
+</ul>
+<p>其中，<code>Matmul()</code> 可以采用标准朴素三层嵌套循环实现。而 <code>MatmulTiled()</code> 则在<strong>分块内存布局（tiled form）</strong>上执行矩阵乘法，此时输入与输出均为紧凑的 4D 数组：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-type">float</span>[M/TILE][N/TILE][TILE][TILE];
+</code></pre>
+<p><strong>重要提示</strong>：在执行矩阵乘法累加前，请务必先将输出矩阵初始化为零。</p>
+<p>Python 层的 <code>__matmul__</code> 已经处理好了一切调度逻辑：当 $m, n, p$ 三个维度均能被 <code>TILE</code> 整除时，Python 端自动将输入重排为 4D 分块格式并调用 <code>matmul_tiled</code>，计算完毕后再将其置换并重塑回普通二维矩阵。为了获得极致 CPU 加速，你的 <code>MatmulTiled()</code> 应当调用已实现的 <code>AlignedDot()</code>，使编译器能够充分生成 SIMD 向量指令并最大化缓存命中率。</p>
+<p>请记得取消 <code>ndarray_backend_cpu.cc</code> 底部 <code>matmul</code> 与 <code>matmul_tiled</code> 的绑定注释。下方测试包含 <code>test_matmul_tiled</code>，会直接针对多种分块网格（包括非方阵分块网格）调用 <code>MatmulTiled()</code>，mugrade 评测同样包含此类用例，请务必确保本地全部通过。</p>
+<p>为了从分块版本中榨取最高加速比，在 Colab 环境中建议改用 <code>clang</code> 编译器而非默认的 <code>gcc</code>。运行下方第二个构建单元即可安装 <code>clang</code>（Colab 默认未预装，耗时约 1 分钟）并清理旧构建缓存（CMake 会缓存首次使用的编译器）。后续 <code>make</code> 调用将持续使用 <code>clang</code>，直到再次执行 <code>make clean</code>。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!apt-get -qq update <span class="hljs-number">2</span>&gt; /dev/null &amp;&amp; apt-get -qq install -y clang &gt; /dev/null &amp;&amp; make clean &amp;&amp; CXX=clang++ make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;matmul and (cpu or tiled)&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cpu_matmul&quot;</span>
+</code></pre>
+<h2 id="切换至-gpu-运行时并重新构建">切换至 GPU 运行时并重新构建</h2>
+<p>剩余部分（Parts 6–9）需要 GPU 运行时。请在 Colab 菜单选择 <strong>Runtime → Change runtime type → T4 GPU</strong>（或其他可用 GPU）。切换运行时会重启一台全新机器，因此需按以下步骤操作：</p>
+<ol>
+<li>重新运行本 Notebook 顶部的环境初始化单元（挂载 Google Drive、<code>%cd</code> 进入 <code>hw3</code> 目录并重新设置 <code>MY_API_KEY</code>）。由于源码保存在 Drive 中，修改不会丢失。</li>
+<li>运行下方命令执行全量重新构建，使 CMake 重新探测 CUDA 环境并同时编译 CPU 与 CUDA 后端。请确认编译输出中出现 <code>Found cuda, building cuda backend</code>。</li>
+</ol>
+<p>若后续 CUDA 测试全部显示为 <code>SKIPPED</code>，说明 CUDA 后端未能成功编译或导入，具体原因请查看 pytest 输出的 skip 提示信息。</p>
+<pre><code class="hljs language-python">!make clean &amp;&amp; make
+</code></pre>
+<h2 id="part-6cuda-后端-compact-与-setitem">Part 6：CUDA 后端 —— <code>Compact</code> 与 <code>Setitem</code></h2>
+<p>在 <code>src/ndarray_backend_cuda.cu</code> 中实现以下三个函数及其对应的 CUDA Kernel：</p>
+<ul>
+<li><code>Compact()</code></li>
+<li><code>EwiseSetitem()</code></li>
+<li><code>ScalarSetitem()</code></li>
+</ul>
+<p>CUDA 后端的 <code>Compact</code> 与 <code>Setitem</code> 语义与 C++ 版本相同，但根据实现方式的不同，底层写法存在若干关键差异：</p>
+<ol>
+<li><strong>宿主函数与设备核函数的双层结构</strong>：对于上述所有接口，实际都需要编写两个函数——供 Python/pybind11 调用的宿主（Host）封装函数，以及在 GPU 上并行执行的 <code>__global__</code> CUDA 核函数（Kernel）。大部分接口在起始代码中只给出了宿主函数原型，你需要自行定义核函数；为便于上手，<code>Compact()</code> 已经给出了完整的宿主端启动代码以及 <code>CompactKernel()</code> 原型。</li>
+<li><strong><code>CudaVec</code> 结构体传递元数据的原因</strong>：在 C++ 后端中我们直接用 <code>std::vector&lt;int32_t&gt;</code> 传递 <code>shape</code> 和 <code>strides</code>，但 CUDA 核函数无法操作 STL 容器。尽管可以将向量拷入普通显存数组，但仅为传递区区几个维度的整数元组就执行 <code>cudaMalloc()</code>、传指针、再 <code>cudaFree()</code> 既繁琐又低效。因此起始代码定义了固定最大维度容量的定长结构体 <code>CudaVec</code> 与辅助函数 <code>VecToCuda()</code>，通过按值传参直接将小规模元数据随核函数启动传入 GPU。</li>
+<li><strong>从顺序递推到无状态直接映射的观念转变</strong>：在 C++ 中，你可以顺序遍历元素并借助里程表进位递推维护跨步偏移；但在 CUDA 中，数以万计的线程是并行独立执行的，无法依赖前序迭代状态。每个线程必须仅凭自己的全局线性下标 <code>gid</code>，直接计算该紧凑位置在跨步数组中的物理地址。</li>
+</ol>
+<p>与 CPU 版本类似，建议将索引映射逻辑抽离为辅助函数，以便在 <code>Compact</code>、<code>EwiseSetitem</code> 与 <code>ScalarSetitem</code> 之间复用。提醒：若要从核函数内部调用另一个非核函数的 GPU 辅助函数，必须为其添加 <code>__device__</code> 修饰符。在 CUDA 中，<code>__global__</code> 声明由 CPU 宿主启动、在 GPU 上执行的核函数；<code>__device__</code> 声明只能在 GPU 上由其他 GPU 函数调用的设备端函数。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;(compact or setitem) and cuda&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cuda_compact_setitem&quot;</span>
+</code></pre>
+<h2 id="part-7cuda-后端-逐元素与标量运算">Part 7：CUDA 后端 —— 逐元素与标量运算</h2>
+<p>在 <code>src/ndarray_backend_cuda.cu</code> 中实现以下全部算子：</p>
+<ul>
+<li><code>EwiseMul()</code>、<code>ScalarMul()</code></li>
+<li><code>EwiseDiv()</code>、<code>ScalarDiv()</code></li>
+<li><code>ScalarPower()</code></li>
+<li><code>EwiseMaximum()</code>、<code>ScalarMaximum()</code></li>
+<li><code>EwiseEq()</code>、<code>ScalarEq()</code></li>
+<li><code>EwiseGe()</code>、<code>ScalarGe()</code></li>
+<li><code>EwiseLog()</code></li>
+<li><code>EwiseExp()</code></li>
+<li><code>EwiseTanh()</code></li>
+</ul>
+<p>与 Part 3 一样，起始代码不提供单独的函数原型，鼓励使用 C++ 模板或宏来消除重复代码。每完成一个函数后，请务必在 <code>ndarray_backend_cuda.cu</code> 底部取消对应的 <code>m.def(...)</code> 绑定注释并重新编译。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;(ewise_fn or ewise_max or log or exp or tanh or (scalar and not setitem)) and cuda&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cuda_ops&quot;</span>
+</code></pre>
+<h2 id="part-8cuda-后端-归约算子">Part 8：CUDA 后端 —— 归约算子</h2>
+<p>在 <code>src/ndarray_backend_cuda.cu</code> 中实现以下归约函数：</p>
+<ul>
+<li><code>ReduceMax()</code></li>
+<li><code>ReduceSum()</code></li>
+</ul>
+<p>本部分允许采用简洁直观的策略：<strong>为输出数组中的每个归约结果分配一个独立 CUDA 线程</strong>。例如，对形状为 $100 \times 20$ 的数组沿第二维归约，可以启动 100 个线程，每个线程各自循环归约 20 个连续元素。这种方式在 <code>.max(axis=None)</code> 等全量归约场景下效率较低，但已足以通过全部测试。若希望追求工业级性能，则可采用多阶段分层归约（先在局部跨度内并行聚合，再对中间结果二次聚合），但作业评测不作强制要求。</p>
+<p>请记得在 <code>ndarray_backend_cuda.cu</code> 底部取消 <code>reduce_max</code> 和 <code>reduce_sum</code> 的绑定注释。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;reduce and cuda&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cuda_reductions&quot;</span>
+</code></pre>
+<h2 id="part-9cuda-后端-矩阵乘法">Part 9：CUDA 后端 —— 矩阵乘法</h2>
+<p>在 <code>src/ndarray_backend_cuda.cu</code> 中实现：</p>
+<ul>
+<li><code>Matmul()</code></li>
+</ul>
+<p>作为本次作业的压轴任务，你将在 GPU 上实现矩阵乘法。具体思路可参考课堂讲义中关于 GPU 线性代数加速的讲解。尽管朴素实现（每个线程独立负责输出矩阵中的一个 $(i, j)$ 元素）也能通过正确性测试，但要真正发挥 GPU 算力、显著超越 CPU 与 NumPy，就需要运用课上讲授的<strong>协作加载（cooperative fetching）</strong>、<strong>线程块共享内存（shared memory）分块</strong>以及<strong>寄存器分块（register tiling）</strong>等核心优化技术。同时请注意：与 CPU 后端拆分为 <code>Matmul</code> 和 <code>MatmulTiled</code> 不同，CUDA 端的单一 <code>Matmul()</code> 必须正确支持<strong>任意尺寸</strong>的矩阵（无论 $M, N, P$ 是否为分块大小的整数倍）。</p>
+<p>请记得取消 <code>ndarray_backend_cuda.cu</code> 底部 <code>matmul</code> 的绑定注释。</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m pytest -v -k <span class="hljs-string">&quot;matmul and cuda&quot;</span>
+</code></pre>
+<pre><code class="hljs language-python">!python3 -m mugrade submit <span class="hljs-string">&quot;$MY_API_KEY&quot;</span> <span class="hljs-string">&quot;$HW3_NAME&quot;</span> -k <span class="hljs-string">&quot;ndarray_cuda_matmul&quot;</span>
+</code></pre>
+<h2 id="代码打包与提交">代码打包与提交</h2>
+<p>上文各部分的 <code>mugrade submit</code> 单元负责分项评测。完成全部提交后，还需将完整代码归档上传至 <a href="https://mugrade.org/assignments/39">mugrade 的 Homework 3 作业页</a>。</p>
+<p>下方代码调用 <a href="https://github.com/dlsyscourse/hw3/blob/main/make_archive.py"><code>make_archive.py</code></a>，将 <code>python/</code> 和 <code>src/</code>（即本次作业中所有可能修改的源码目录）打包为 <code>hw3.tar.gz</code>，并自动排除体积庞大的 <code>build/</code> 目录和 <code>.so</code> 编译产物。归档文件同时会保存在 Drive 的 <code>hw3</code> 文件夹中。</p>
+<pre><code class="hljs language-python">!python3 make_archive.py
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> files
+files.download(<span class="hljs-string">&quot;hw3.tar.gz&quot;</span>)
+</code></pre>
+<h2 id="hw3-仓库结构与官方起始源码">HW3 仓库结构与官方起始源码</h2>
+<p>下表概览了 HW3 官方仓库中的所有文件，明确区分本次作业需要修改/依赖的核心文件与沿袭自 HW1/HW2 的占位文件：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">文件路径</th>
+<th style="text-align:left">角色说明</th>
+<th style="text-align:center">HW3 是否修改</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>python/needle/__init__.py</code></td>
+<td style="text-align:left">导出 <code>backend_selection</code> 等顶层符号（HW3 新增）</td>
+<td style="text-align:center">保留官方版</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/backend_selection.py</code></td>
+<td style="text-align:left">根据 <code>NEEDLE_BACKEND</code> 环境变量切换 <code>nd</code>/<code>np</code> 后端</td>
+<td style="text-align:center">保留官方版</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/autograd.py</code></td>
+<td style="text-align:left">导入 <code>array_api, NDArray</code> 自 <code>backend_selection</code></td>
+<td style="text-align:center">保留官方版</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/backend_ndarray/__init__.py</code></td>
+<td style="text-align:left">导出 <code>ndarray.py</code> 中的类与工厂函数</td>
+<td style="text-align:center">保留官方版</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/backend_ndarray/ndarray.py</code></td>
+<td style="text-align:left"><strong>核心</strong>：<code>BackendDevice</code> 与 <code>NDArray</code> 视图/调度实现</td>
+<td style="text-align:center"><strong>Part 1 修改</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/backend_ndarray/ndarray_backend_numpy.py</code></td>
+<td style="text-align:left"><strong>核心</strong>：基于一维 NumPy 数组的完整参考后端实现</td>
+<td style="text-align:center">参考对照</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>src/ndarray_backend_cpu.cc</code></td>
+<td style="text-align:left"><strong>核心</strong>：C++ 原生 CPU 后端与 pybind11 绑定</td>
+<td style="text-align:center"><strong>Parts 2–5 修改</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>src/ndarray_backend_cuda.cu</code></td>
+<td style="text-align:left"><strong>核心</strong>：CUDA 原生 GPU 后端与 pybind11 绑定</td>
+<td style="text-align:center"><strong>Parts 6–9 修改</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/backend_numpy.py</code></td>
+<td style="text-align:left">旧版纯 NumPy <code>CPUDevice</code> 封装（供 <code>NEEDLE_BACKEND=np</code> 使用）</td>
+<td style="text-align:center">不测试</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>python/needle/{data,init,nn,ops,optim}</code></td>
+<td style="text-align:left">HW1/HW2 起始桩代码（HW3 单测不涉及，留待 HW4 整合）</td>
+<td style="text-align:center">不测试</td>
+</tr>
+</tbody>
+</table></div>
+<p>以下完整保留 HW3 全部关键起始源码，便于查阅对照每一行接口签名与 docstring 规范。</p>
+<h3 id="pythonneedleinitpy"><code>python/needle/__init__.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> ops
+<span class="hljs-keyword">from</span> .ops <span class="hljs-keyword">import</span> *
+<span class="hljs-keyword">from</span> .autograd <span class="hljs-keyword">import</span> Tensor, cpu, all_devices
+
+<span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> init
+<span class="hljs-keyword">from</span> .init <span class="hljs-keyword">import</span> ones, zeros, zeros_like, ones_like
+
+<span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> data
+<span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> nn
+<span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> optim
+<span class="hljs-keyword">from</span> .backend_selection <span class="hljs-keyword">import</span> *
+</code></pre>
+<h3 id="pythonneedlebackendselectionpy"><code>python/needle/backend_selection.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-string">&quot;&quot;&quot;Logic for backend selection&quot;&quot;&quot;</span>
+<span class="hljs-keyword">import</span> os
+
+
+BACKEND = os.environ.get(<span class="hljs-string">&quot;NEEDLE_BACKEND&quot;</span>, <span class="hljs-string">&quot;nd&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> BACKEND == <span class="hljs-string">&quot;nd&quot;</span>:
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Using needle backend&quot;</span>)
+    <span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> backend_ndarray <span class="hljs-keyword">as</span> array_api
+    <span class="hljs-keyword">from</span> .backend_ndarray <span class="hljs-keyword">import</span> (
+        all_devices,
+        cuda,
+        cpu,
+        cpu_numpy,
+        default_device,
+        BackendDevice <span class="hljs-keyword">as</span> Device,
+    )
+
+    NDArray = array_api.NDArray
+<span class="hljs-keyword">elif</span> BACKEND == <span class="hljs-string">&quot;np&quot;</span>:
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Using numpy backend&quot;</span>)
+    <span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> array_api
+    <span class="hljs-keyword">from</span> .backend_numpy <span class="hljs-keyword">import</span> all_devices, cpu, default_device, Device
+
+    NDArray = array_api.ndarray
+<span class="hljs-keyword">else</span>:
+    <span class="hljs-keyword">raise</span> RuntimeError(<span class="hljs-string">&quot;Unknown needle array backend %s&quot;</span> % BACKEND)
+</code></pre>
+<h3 id="pythonneedleautogradpyhw3-后端桥接关键段落"><code>python/needle/autograd.py</code>（HW3 后端桥接关键段落）</h3>
+<p>与 HW2 相比，<code>autograd.py</code> 最关键的变更是第 20 行从 <code>.backend_selection</code> 引入 <code>array_api</code> 与 <code>NDArray</code>，并在 <code>Tensor._array_from_numpy</code>、<code>Tensor.device</code>、<code>Tensor.numpy</code> 中兼容 <code>NDArray</code> 后端设备：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> .backend_selection <span class="hljs-keyword">import</span> array_api, NDArray
+
+<span class="hljs-comment"># ... (Op, TensorOp, TensorTupleOp, Value, TensorTuple 同 HW1/HW2) ...</span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Tensor</span>(<span class="hljs-title class_ inherited__">Value</span>):
+    <span class="hljs-comment"># ...</span>
+<span class="hljs-meta">    @staticmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_array_from_numpy</span>(<span class="hljs-params">numpy_array, device, dtype</span>):
+        <span class="hljs-keyword">if</span> array_api <span class="hljs-keyword">is</span> numpy:
+            <span class="hljs-keyword">return</span> numpy.array(numpy_array, dtype=dtype)
+        <span class="hljs-keyword">return</span> array_api.array(numpy_array, device=device, dtype=dtype)
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">device</span>(<span class="hljs-params">self</span>):
+        data = <span class="hljs-variable language_">self</span>.realize_cached_data()
+        <span class="hljs-comment"># numpy array always sits on cpu</span>
+        <span class="hljs-keyword">if</span> array_api <span class="hljs-keyword">is</span> numpy:
+            <span class="hljs-keyword">return</span> cpu()
+        <span class="hljs-keyword">return</span> data.device
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">numpy</span>(<span class="hljs-params">self</span>):
+        data = <span class="hljs-variable language_">self</span>.realize_cached_data()
+        <span class="hljs-keyword">if</span> array_api <span class="hljs-keyword">is</span> numpy:
+            <span class="hljs-keyword">return</span> data
+        <span class="hljs-keyword">return</span> data.numpy()
+</code></pre>
+<h3 id="pythonneedlebackendndarrayinitpy"><code>python/needle/backend_ndarray/__init__.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> .ndarray <span class="hljs-keyword">import</span> *
+</code></pre>
+<h3 id="pythonneedlebackendndarrayndarraypy"><code>python/needle/backend_ndarray/ndarray.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> math
+<span class="hljs-keyword">import</span> operator
+<span class="hljs-keyword">from</span> functools <span class="hljs-keyword">import</span> reduce
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Any</span>, <span class="hljs-type">Callable</span>, Iterable, <span class="hljs-type">Union</span>
+
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+
+<span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> ndarray_backend_numpy
+<span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> ndarray_backend_cpu  <span class="hljs-comment"># type: ignore[attr-defined]</span>
+
+
+<span class="hljs-comment"># math.prod not in Python 3.7</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">prod</span>(<span class="hljs-params">x: Iterable[<span class="hljs-built_in">int</span>]</span>) -&gt; <span class="hljs-built_in">int</span>:
+    <span class="hljs-keyword">return</span> reduce(operator.mul, x, <span class="hljs-number">1</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">BackendDevice</span>:
+    <span class="hljs-string">&quot;&quot;&quot;A backend device, wrapps the implementation module.&quot;&quot;&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, name: <span class="hljs-built_in">str</span>, mod: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-variable language_">self</span>.name: <span class="hljs-built_in">str</span> = name
+        <span class="hljs-variable language_">self</span>.mod: <span class="hljs-type">Any</span> = mod
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__eq__</span>(<span class="hljs-params">self, other: <span class="hljs-built_in">object</span></span>) -&gt; <span class="hljs-built_in">bool</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">isinstance</span>(other, BackendDevice) <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.name == other.name
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__repr__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">str</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.name + <span class="hljs-string">&quot;()&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getattr__</span>(<span class="hljs-params">self, name: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-type">Any</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">getattr</span>(<span class="hljs-variable language_">self</span>.mod, name)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">enabled</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">bool</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.mod <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">randn</span>(<span class="hljs-params">self, *shape: <span class="hljs-built_in">int</span>, dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-comment"># note: numpy doesn&#x27;t support types within standard random routines, and</span>
+        <span class="hljs-comment"># .astype(&quot;float32&quot;) does work if we&#x27;re generating a singleton</span>
+        <span class="hljs-keyword">return</span> NDArray(np.random.randn(*shape).astype(dtype), device=<span class="hljs-variable language_">self</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">rand</span>(<span class="hljs-params">self, *shape: <span class="hljs-built_in">int</span>, dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-comment"># note: numpy doesn&#x27;t support types within standard random routines, and</span>
+        <span class="hljs-comment"># .astype(&quot;float32&quot;) does work if we&#x27;re generating a singleton</span>
+        <span class="hljs-keyword">return</span> NDArray(np.random.rand(*shape).astype(dtype), device=<span class="hljs-variable language_">self</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">one_hot</span>(<span class="hljs-params">self, n: <span class="hljs-built_in">int</span>, i: <span class="hljs-built_in">int</span>, dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> NDArray(np.eye(n, dtype=dtype)[i], device=<span class="hljs-variable language_">self</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">empty</span>(<span class="hljs-params">self, shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...], dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        dtype = <span class="hljs-string">&quot;float32&quot;</span> <span class="hljs-keyword">if</span> dtype <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> dtype
+        <span class="hljs-keyword">assert</span> dtype == <span class="hljs-string">&quot;float32&quot;</span>
+        <span class="hljs-keyword">return</span> NDArray.make(shape, device=<span class="hljs-variable language_">self</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">full</span>(<span class="hljs-params">self, shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...], fill_value: <span class="hljs-built_in">float</span>, dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        dtype = <span class="hljs-string">&quot;float32&quot;</span> <span class="hljs-keyword">if</span> dtype <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> dtype
+        <span class="hljs-keyword">assert</span> dtype == <span class="hljs-string">&quot;float32&quot;</span>
+        arr = <span class="hljs-variable language_">self</span>.empty(shape, dtype)
+        arr.fill(fill_value)
+        <span class="hljs-keyword">return</span> arr
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">cuda</span>() -&gt; BackendDevice:
+    <span class="hljs-string">&quot;&quot;&quot;Return cuda device&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">try</span>:
+        <span class="hljs-keyword">from</span> . <span class="hljs-keyword">import</span> ndarray_backend_cuda  <span class="hljs-comment"># type: ignore[attr-defined]</span>
+
+        <span class="hljs-keyword">return</span> BackendDevice(<span class="hljs-string">&quot;cuda&quot;</span>, ndarray_backend_cuda)
+    <span class="hljs-keyword">except</span> ImportError:
+        <span class="hljs-keyword">return</span> BackendDevice(<span class="hljs-string">&quot;cuda&quot;</span>, <span class="hljs-literal">None</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">cpu_numpy</span>() -&gt; BackendDevice:
+    <span class="hljs-string">&quot;&quot;&quot;Return numpy device&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">return</span> BackendDevice(<span class="hljs-string">&quot;cpu_numpy&quot;</span>, ndarray_backend_numpy)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">cpu</span>() -&gt; BackendDevice:
+    <span class="hljs-string">&quot;&quot;&quot;Return cpu device&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">return</span> BackendDevice(<span class="hljs-string">&quot;cpu&quot;</span>, ndarray_backend_cpu)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">default_device</span>() -&gt; BackendDevice:
+    <span class="hljs-keyword">return</span> cpu_numpy()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">all_devices</span>() -&gt; <span class="hljs-built_in">list</span>[BackendDevice]:
+    <span class="hljs-string">&quot;&quot;&quot;return a list of all available devices&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">return</span> [cpu(), cuda(), cpu_numpy()]
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">NDArray</span>:
+    <span class="hljs-string">&quot;&quot;&quot;A generic ND array class that may contain multipe different backends
+    i.e., a Numpy backend, a native CPU backend, or a GPU backend.
+
+    This class will only contains those functions that you need to implement
+    to actually get the desired functionality for the programming examples
+    in the homework, and no more.
+
+    For now, for simplicity the class only supports float32 types, though
+    this can be extended if desired.
+    &quot;&quot;&quot;</span>
+
+    _shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]
+    _strides: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]
+    _offset: <span class="hljs-built_in">int</span>
+    _device: BackendDevice
+    _handle: <span class="hljs-type">Any</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, other, device=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-string">&quot;&quot;&quot;Create by copying another NDArray, or from numpy&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(other, NDArray):
+            <span class="hljs-comment"># create a copy of existing NDArray</span>
+            <span class="hljs-keyword">if</span> device <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+                device = other.device
+            <span class="hljs-variable language_">self</span>._init(other.to(device) + <span class="hljs-number">0.0</span>)  <span class="hljs-comment"># this creates a copy</span>
+        <span class="hljs-keyword">elif</span> <span class="hljs-built_in">isinstance</span>(other, np.ndarray):
+            <span class="hljs-comment"># create copy from numpy array</span>
+            device = device <span class="hljs-keyword">if</span> device <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> default_device()
+            array = <span class="hljs-variable language_">self</span>.make(other.shape, device=device)
+            array.device.from_numpy(np.ascontiguousarray(other), array._handle)
+            <span class="hljs-variable language_">self</span>._init(array)
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-comment"># see if we can create a numpy array from input</span>
+            array = NDArray(np.array(other), device=device)
+            <span class="hljs-variable language_">self</span>._init(array)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_init</span>(<span class="hljs-params">self, other: <span class="hljs-string">&quot;NDArray&quot;</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-variable language_">self</span>._shape = other._shape
+        <span class="hljs-variable language_">self</span>._strides = other._strides
+        <span class="hljs-variable language_">self</span>._offset = other._offset
+        <span class="hljs-variable language_">self</span>._device = other._device
+        <span class="hljs-variable language_">self</span>._handle = other._handle
+
+<span class="hljs-meta">    @staticmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compact_strides</span>(<span class="hljs-params">shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]:
+        <span class="hljs-string">&quot;&quot;&quot;Utility function to compute compact strides&quot;&quot;&quot;</span>
+        stride = <span class="hljs-number">1</span>
+        res = []
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-built_in">len</span>(shape) + <span class="hljs-number">1</span>):
+            res.append(stride)
+            stride *= shape[-i]
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">tuple</span>(res[::-<span class="hljs-number">1</span>])
+
+<span class="hljs-meta">    @staticmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">make</span>(<span class="hljs-params">
+        shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...],
+        strides: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+        device: BackendDevice | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+        handle: <span class="hljs-type">Any</span> = <span class="hljs-literal">None</span>,
+        offset: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>,
+    </span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Create a new NDArray with the given properties.  This will allocation the
+        memory if handle=None, otherwise it will use the handle of an existing
+        array.&quot;&quot;&quot;</span>
+        array = NDArray.__new__(NDArray)
+        array._shape = <span class="hljs-built_in">tuple</span>(shape)
+        array._strides = NDArray.compact_strides(shape) <span class="hljs-keyword">if</span> strides <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> strides
+        array._offset = offset
+        array._device = device <span class="hljs-keyword">if</span> device <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> default_device()
+        <span class="hljs-keyword">if</span> handle <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            array._handle = array.device.Array(prod(shape))
+        <span class="hljs-keyword">else</span>:
+            array._handle = handle
+        <span class="hljs-keyword">return</span> array
+
+    <span class="hljs-comment">### Properies and string representations</span>
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">shape</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>._shape
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">strides</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>._strides
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">device</span>(<span class="hljs-params">self</span>) -&gt; BackendDevice:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>._device
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">dtype</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">str</span>:
+        <span class="hljs-comment"># only support float32 for now</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;float32&quot;</span>
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">ndim</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Return number of dimensions.&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>._shape)
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">size</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> prod(<span class="hljs-variable language_">self</span>._shape)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__repr__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">str</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;NDArray(&quot;</span> + <span class="hljs-variable language_">self</span>.numpy().__str__() + <span class="hljs-string">f&quot;, device=<span class="hljs-subst">{self.device}</span>)&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__str__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">str</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.numpy().__str__()
+
+    <span class="hljs-comment">### Basic array manipulation</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">fill</span>(<span class="hljs-params">self, value: <span class="hljs-built_in">float</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Fill (in place) with a constant value.&quot;&quot;&quot;</span>
+        <span class="hljs-variable language_">self</span>._device.fill(<span class="hljs-variable language_">self</span>._handle, value)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">to</span>(<span class="hljs-params">self, device: BackendDevice</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Convert between devices, using to/from numpy calls as the unifying bridge.&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">if</span> device == <span class="hljs-variable language_">self</span>.device:
+            <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-keyword">return</span> NDArray(<span class="hljs-variable language_">self</span>.numpy(), device=device)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">numpy</span>(<span class="hljs-params">self</span>) -&gt; np.ndarray:
+        <span class="hljs-string">&quot;&quot;&quot;convert to a numpy array&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.device.to_numpy(
+            <span class="hljs-variable language_">self</span>._handle, <span class="hljs-variable language_">self</span>.shape, <span class="hljs-variable language_">self</span>.strides, <span class="hljs-variable language_">self</span>._offset
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">is_compact</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">bool</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Return true if array is compact in memory and internal size equals product
+        of the shape dimensions&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">return</span> (
+            <span class="hljs-variable language_">self</span>._strides == <span class="hljs-variable language_">self</span>.compact_strides(<span class="hljs-variable language_">self</span>._shape)
+            <span class="hljs-keyword">and</span> prod(<span class="hljs-variable language_">self</span>.shape) == <span class="hljs-variable language_">self</span>._handle.size
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compact</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Convert a matrix to be compact&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.is_compact():
+            <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>
+        <span class="hljs-keyword">else</span>:
+            out = NDArray.make(<span class="hljs-variable language_">self</span>.shape, device=<span class="hljs-variable language_">self</span>.device)
+            <span class="hljs-variable language_">self</span>.device.compact(
+                <span class="hljs-variable language_">self</span>._handle, out._handle, <span class="hljs-variable language_">self</span>.shape, <span class="hljs-variable language_">self</span>.strides, <span class="hljs-variable language_">self</span>._offset
+            )
+            <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">as_strided</span>(<span class="hljs-params">self, shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...], strides: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Restride the matrix without copying memory.&quot;&quot;&quot;</span>
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(shape) == <span class="hljs-built_in">len</span>(strides)
+        <span class="hljs-keyword">return</span> NDArray.make(
+            shape, strides=strides, device=<span class="hljs-variable language_">self</span>.device, handle=<span class="hljs-variable language_">self</span>._handle, offset=<span class="hljs-variable language_">self</span>._offset
+        )
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">flat</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.reshape((<span class="hljs-variable language_">self</span>.size,))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">reshape</span>(<span class="hljs-params">self, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Reshape the matrix without copying memory.  This will return a matrix
+        that corresponds to a reshaped array but points to the same memory as
+        the original array.
+
+        Raises:
+            ValueError if product of current shape is not equal to the product
+            of the new shape, or if the matrix is not compact.
+
+        Args:
+            new_shape (tuple): new shape of the array
+
+        Returns:
+            NDArray : reshaped array; this will point to the
+        &quot;&quot;&quot;</span>
+
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">permute</span>(<span class="hljs-params">self, new_axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Permute order of the dimensions.  new_axes describes a permuation of the
+        existing axes, so e.g.:
+          - If we have an array with dimension &quot;BHWC&quot; then .permute((0,3,1,2))
+            would convert this to &quot;BCHW&quot; order.
+          - For a 2D array, .permute((1,0)) would transpose the array.
+        Like reshape, this operation should not copy memory, but achieves the
+        permuting by just adjusting the shape/strides of the array.  That is,
+        it returns a new array that has the dimensions permuted as desired, but
+        which points to the same memroy as the original array.
+
+        Args:
+            new_axes (tuple): permuation order of the dimensions
+
+        Returns:
+            NDarray : new NDArray object with permuted dimensions, pointing
+            to the same memory as the original NDArray (i.e., just shape and
+            strides changed).
+        &quot;&quot;&quot;</span>
+
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">broadcast_to</span>(<span class="hljs-params">self, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        Broadcast an array to a new shape.  new_shape&#x27;s elements must be the
+        same as the original shape, except for dimensions in the self where
+        the size = 1 (which can then be broadcast to any size).  As with the
+        previous calls, this will not copy memory, and just achieves
+        broadcasting by manipulating the strides.
+
+        Raises:
+            assertion error if new_shape[i] != shape[i] for all i where
+            shape[i] != 1
+
+        Args:
+            new_shape (tuple): shape to broadcast to
+
+        Returns:
+            NDArray: the new NDArray object with the new broadcast shape; should
+            point to the same memory as the original array.
+        &quot;&quot;&quot;</span>
+
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-comment">### Get and set elements</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">process_slice</span>(<span class="hljs-params">self, sl: <span class="hljs-built_in">slice</span>, dim: <span class="hljs-built_in">int</span></span>) -&gt; <span class="hljs-built_in">slice</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Convert a slice to an explicit start/stop/step&quot;&quot;&quot;</span>
+        start, stop, step = sl.start, sl.stop, sl.step
+        <span class="hljs-keyword">if</span> start <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            start = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">if</span> start &lt; <span class="hljs-number">0</span>:
+            start = <span class="hljs-variable language_">self</span>.shape[dim] + start
+        <span class="hljs-keyword">if</span> stop <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            stop = <span class="hljs-variable language_">self</span>.shape[dim]
+        <span class="hljs-keyword">if</span> stop &lt; <span class="hljs-number">0</span>:
+            stop = <span class="hljs-variable language_">self</span>.shape[dim] + stop
+        <span class="hljs-keyword">if</span> step <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            step = <span class="hljs-number">1</span>
+
+        <span class="hljs-comment"># we&#x27;re not gonna handle negative strides and that kind of thing</span>
+        <span class="hljs-keyword">assert</span> stop &gt; start, <span class="hljs-string">&quot;Start must be less than stop&quot;</span>
+        <span class="hljs-keyword">assert</span> step &gt; <span class="hljs-number">0</span>, <span class="hljs-string">&quot;No support for  negative increments&quot;</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">slice</span>(start, stop, step)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getitem__</span>(<span class="hljs-params">self, idxs: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;
+        The __getitem__ operator in Python allows us to access elements of our
+        array.  When passed notation such as a[1:5,:-1:2,4,:] etc, Python will
+        convert this to a tuple of slices and integers (for singletons like the
+        &#x27;4&#x27; in this example).  Slices can be a bit odd to work with (they have
+        three elements .start .stop .step), which can be None or have negative
+        entries, so for simplicity we wrote the code for you to convert these
+        to always be a tuple of slices, one of each dimension.
+
+        For this tuple of slices, return an array that subsets the desired
+        elements.  As before, this can be done entirely through compute a new
+        shape, stride, and offset for the new &quot;view&quot; into the original array,
+        pointing to the same memory
+
+        Raises:
+            AssertionError if a slice has negative size or step, or if number
+            of slices is not equal to the number of dimension (the stub code
+            already raises all these errors.
+
+        Args:
+            idxs tuple: (after stub code processes), a tuple of slice elements
+            coresponding to the subset of the matrix to get
+
+        Returns:
+            NDArray: a new NDArray object corresponding to the selected
+            subset of elements.  As before, this should not copy memroy but just
+            manipulate the shape/strides/offset of the new array, referecing
+            the same array as the original one.
+        &quot;&quot;&quot;</span>
+
+        <span class="hljs-comment"># handle singleton as tuple, everything as slices</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(idxs, <span class="hljs-built_in">tuple</span>):
+            idxs = (idxs,)
+        idxs = <span class="hljs-built_in">tuple</span>(
+            s + <span class="hljs-variable language_">self</span>.shape[i] <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(s, <span class="hljs-built_in">int</span>) <span class="hljs-keyword">and</span> s &lt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> s
+            <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(idxs)
+        )
+        slices = <span class="hljs-built_in">tuple</span>(
+            [
+                <span class="hljs-variable language_">self</span>.process_slice(s, i) <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(s, <span class="hljs-built_in">slice</span>) <span class="hljs-keyword">else</span> <span class="hljs-built_in">slice</span>(s, s + <span class="hljs-number">1</span>, <span class="hljs-number">1</span>)
+                <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(idxs)
+            ]
+        )
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(slices) == <span class="hljs-variable language_">self</span>.ndim, <span class="hljs-string">&quot;Need indexes equal to number of dimensions&quot;</span>
+
+        <span class="hljs-comment">### BEGIN YOUR SOLUTION</span>
+        <span class="hljs-keyword">raise</span> NotImplementedError()
+        <span class="hljs-comment">### END YOUR SOLUTION</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__setitem__</span>(<span class="hljs-params">self, idxs: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span>, ...], other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Set the values of a view into an array, using the same semantics
+        as __getitem__().&quot;&quot;&quot;</span>
+        view = <span class="hljs-variable language_">self</span>.__getitem__(idxs)
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(other, NDArray):
+            <span class="hljs-keyword">assert</span> prod(view.shape) == prod(other.shape)
+            <span class="hljs-variable language_">self</span>.device.ewise_setitem(
+                other.compact()._handle,
+                view._handle,
+                view.shape,
+                view.strides,
+                view._offset,
+            )
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-variable language_">self</span>.device.scalar_setitem(
+                prod(view.shape),
+                other,
+                view._handle,
+                view.shape,
+                view.strides,
+                view._offset,
+            )
+
+    <span class="hljs-comment">### Collection of elementwise and scalar function: add, multiply, boolean, etc</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_or_scalar</span>(<span class="hljs-params">
+        self,
+        other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>],
+        ewise_func: <span class="hljs-type">Callable</span>[[<span class="hljs-type">Any</span>, <span class="hljs-type">Any</span>, <span class="hljs-type">Any</span>], <span class="hljs-literal">None</span>],
+        scalar_func: <span class="hljs-type">Callable</span>[[<span class="hljs-type">Any</span>, <span class="hljs-type">Any</span>, <span class="hljs-type">Any</span>], <span class="hljs-literal">None</span>],
+    </span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Run either an elementwise or scalar version of a function,
+        depending on whether &quot;other&quot; is an NDArray or scalar
+        &quot;&quot;&quot;</span>
+        out = NDArray.make(<span class="hljs-variable language_">self</span>.shape, device=<span class="hljs-variable language_">self</span>.device)
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(other, NDArray):
+            <span class="hljs-keyword">assert</span> <span class="hljs-variable language_">self</span>.shape == other.shape, <span class="hljs-string">&quot;operation needs two equal-sized arrays&quot;</span>
+            ewise_func(<span class="hljs-variable language_">self</span>.compact()._handle, other.compact()._handle, out._handle)
+        <span class="hljs-keyword">else</span>:
+            scalar_func(<span class="hljs-variable language_">self</span>.compact()._handle, other, out._handle)
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__add__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ewise_or_scalar(
+            other, <span class="hljs-variable language_">self</span>.device.ewise_add, <span class="hljs-variable language_">self</span>.device.scalar_add
+        )
+
+    __radd__ = __add__
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__sub__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span> + (-other)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__rsub__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> other + (-<span class="hljs-variable language_">self</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__mul__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ewise_or_scalar(
+            other, <span class="hljs-variable language_">self</span>.device.ewise_mul, <span class="hljs-variable language_">self</span>.device.scalar_mul
+        )
+
+    __rmul__ = __mul__
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__truediv__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ewise_or_scalar(
+            other, <span class="hljs-variable language_">self</span>.device.ewise_div, <span class="hljs-variable language_">self</span>.device.scalar_div
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__neg__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span> * (-<span class="hljs-number">1</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__pow__</span>(<span class="hljs-params">self, other: <span class="hljs-built_in">float</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        out = NDArray.make(<span class="hljs-variable language_">self</span>.shape, device=<span class="hljs-variable language_">self</span>.device)
+        <span class="hljs-variable language_">self</span>.device.scalar_power(<span class="hljs-variable language_">self</span>.compact()._handle, other, out._handle)
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">maximum</span>(<span class="hljs-params">self, other: <span class="hljs-type">Union</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-built_in">float</span>]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ewise_or_scalar(
+            other, <span class="hljs-variable language_">self</span>.device.ewise_maximum, <span class="hljs-variable language_">self</span>.device.scalar_maximum
+        )
+
+    <span class="hljs-comment">### Binary operators all return (0.0, 1.0) floating point values, could of course be optimized</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__eq__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:  <span class="hljs-comment"># type: ignore[override]</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ewise_or_scalar(other, <span class="hljs-variable language_">self</span>.device.ewise_eq, <span class="hljs-variable language_">self</span>.device.scalar_eq)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__ge__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ewise_or_scalar(other, <span class="hljs-variable language_">self</span>.device.ewise_ge, <span class="hljs-variable language_">self</span>.device.scalar_ge)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__ne__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:  <span class="hljs-comment"># type: ignore[override]</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span> - (<span class="hljs-variable language_">self</span> == other)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__gt__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> (<span class="hljs-variable language_">self</span> &gt;= other) * (<span class="hljs-variable language_">self</span> != other)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__lt__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span> - (<span class="hljs-variable language_">self</span> &gt;= other)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__le__</span>(<span class="hljs-params">self, other: <span class="hljs-type">Any</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span> - (<span class="hljs-variable language_">self</span> &gt; other)
+
+    <span class="hljs-comment">### Elementwise functions</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">log</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        out = NDArray.make(<span class="hljs-variable language_">self</span>.shape, device=<span class="hljs-variable language_">self</span>.device)
+        <span class="hljs-variable language_">self</span>.device.ewise_log(<span class="hljs-variable language_">self</span>.compact()._handle, out._handle)
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">exp</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        out = NDArray.make(<span class="hljs-variable language_">self</span>.shape, device=<span class="hljs-variable language_">self</span>.device)
+        <span class="hljs-variable language_">self</span>.device.ewise_exp(<span class="hljs-variable language_">self</span>.compact()._handle, out._handle)
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">tanh</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        out = NDArray.make(<span class="hljs-variable language_">self</span>.shape, device=<span class="hljs-variable language_">self</span>.device)
+        <span class="hljs-variable language_">self</span>.device.ewise_tanh(<span class="hljs-variable language_">self</span>.compact()._handle, out._handle)
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-comment">### Matrix multiplication</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__matmul__</span>(<span class="hljs-params">self, other: <span class="hljs-string">&quot;NDArray&quot;</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-string">&quot;&quot;&quot;Matrix multplication of two arrays.  This requires that both arrays
+        be 2D (i.e., we don&#x27;t handle batch matrix multiplication), and that the
+        sizes match up properly for matrix multiplication.
+
+        In the case of the CPU backend, you will implement an efficient &quot;tiled&quot;
+        version of matrix multiplication for the case when all dimensions of
+        the array are divisible by self.device.__tile_size__.  In this case,
+        the code below will restride and compact the matrix into tiled form,
+        and then pass to the relevant CPU backend.  For the CPU version we will
+        just fall back to the naive CPU implementation if the array shape is not
+        a multiple of the tile size
+
+        The GPU (and numpy) versions don&#x27;t have any tiled version (or rather,
+        the GPU version will just work natively by tiling any input size).
+        &quot;&quot;&quot;</span>
+
+        <span class="hljs-keyword">assert</span> <span class="hljs-variable language_">self</span>.ndim == <span class="hljs-number">2</span> <span class="hljs-keyword">and</span> other.ndim == <span class="hljs-number">2</span>
+        <span class="hljs-keyword">assert</span> <span class="hljs-variable language_">self</span>.shape[<span class="hljs-number">1</span>] == other.shape[<span class="hljs-number">0</span>]
+
+        m, n, p = <span class="hljs-variable language_">self</span>.shape[<span class="hljs-number">0</span>], <span class="hljs-variable language_">self</span>.shape[<span class="hljs-number">1</span>], other.shape[<span class="hljs-number">1</span>]
+
+        <span class="hljs-comment"># if the matrix is aligned, use tiled matrix multiplication</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">hasattr</span>(<span class="hljs-variable language_">self</span>.device, <span class="hljs-string">&quot;matmul_tiled&quot;</span>) <span class="hljs-keyword">and</span> <span class="hljs-built_in">all</span>(
+            d % <span class="hljs-variable language_">self</span>.device.__tile_size__ == <span class="hljs-number">0</span> <span class="hljs-keyword">for</span> d <span class="hljs-keyword">in</span> (m, n, p)
+        ):
+
+            <span class="hljs-keyword">def</span> <span class="hljs-title function_">tile</span>(<span class="hljs-params">a, tile</span>):
+                <span class="hljs-keyword">return</span> a.as_strided(
+                    (a.shape[<span class="hljs-number">0</span>] // tile, a.shape[<span class="hljs-number">1</span>] // tile, tile, tile),
+                    (a.shape[<span class="hljs-number">1</span>] * tile, tile, a.shape[<span class="hljs-number">1</span>], <span class="hljs-number">1</span>),
+                )
+
+            t = <span class="hljs-variable language_">self</span>.device.__tile_size__
+            a = tile(<span class="hljs-variable language_">self</span>.compact(), t).compact()
+            b = tile(other.compact(), t).compact()
+            out = NDArray.make((a.shape[<span class="hljs-number">0</span>], b.shape[<span class="hljs-number">1</span>], t, t), device=<span class="hljs-variable language_">self</span>.device)
+            <span class="hljs-variable language_">self</span>.device.matmul_tiled(a._handle, b._handle, out._handle, m, n, p)
+
+            <span class="hljs-keyword">return</span> (
+                out.permute((<span class="hljs-number">0</span>, <span class="hljs-number">2</span>, <span class="hljs-number">1</span>, <span class="hljs-number">3</span>))
+                .compact()
+                .reshape((<span class="hljs-variable language_">self</span>.shape[<span class="hljs-number">0</span>], other.shape[<span class="hljs-number">1</span>]))
+            )
+
+        <span class="hljs-keyword">else</span>:
+            out = NDArray.make((m, p), device=<span class="hljs-variable language_">self</span>.device)
+            <span class="hljs-variable language_">self</span>.device.matmul(
+                <span class="hljs-variable language_">self</span>.compact()._handle, other.compact()._handle, out._handle, m, n, p
+            )
+            <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-comment">### Reductions, i.e., sum/max over all element or over given axis</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">reduce_view_out</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...] | <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>] | <span class="hljs-literal">None</span>, keepdims: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span></span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-string">&quot;NDArray&quot;</span>, <span class="hljs-string">&quot;NDArray&quot;</span>]:
+        <span class="hljs-string">&quot;&quot;&quot; Return a view to the array set up for reduction functions and output array. &quot;&quot;&quot;</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(axis, <span class="hljs-built_in">tuple</span>) <span class="hljs-keyword">and</span> <span class="hljs-keyword">not</span> axis:
+            <span class="hljs-keyword">raise</span> ValueError(<span class="hljs-string">&quot;Empty axis in reduce&quot;</span>)
+
+        <span class="hljs-keyword">if</span> axis <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            view = <span class="hljs-variable language_">self</span>.compact().reshape((<span class="hljs-number">1</span>,) * (<span class="hljs-variable language_">self</span>.ndim - <span class="hljs-number">1</span>) + (prod(<span class="hljs-variable language_">self</span>.shape),))
+            <span class="hljs-comment">#out = NDArray.make((1,) * self.ndim, device=self.device)</span>
+            out = NDArray.make((<span class="hljs-number">1</span>,), device=<span class="hljs-variable language_">self</span>.device)
+
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(axis, (<span class="hljs-built_in">tuple</span>, <span class="hljs-built_in">list</span>)):
+                <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(axis) == <span class="hljs-number">1</span>, <span class="hljs-string">&quot;Only support reduction over a single axis&quot;</span>
+                axis = axis[<span class="hljs-number">0</span>]
+
+            view = <span class="hljs-variable language_">self</span>.permute(
+                <span class="hljs-built_in">tuple</span>([a <span class="hljs-keyword">for</span> a <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.ndim) <span class="hljs-keyword">if</span> a != axis]) + (axis,)
+            )
+            out = NDArray.make(
+                <span class="hljs-built_in">tuple</span>([<span class="hljs-number">1</span> <span class="hljs-keyword">if</span> i == axis <span class="hljs-keyword">else</span> s <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(<span class="hljs-variable language_">self</span>.shape)])
+                <span class="hljs-keyword">if</span> keepdims <span class="hljs-keyword">else</span>
+                <span class="hljs-built_in">tuple</span>([s <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(<span class="hljs-variable language_">self</span>.shape) <span class="hljs-keyword">if</span> i != axis]),
+                device=<span class="hljs-variable language_">self</span>.device,
+            )
+        <span class="hljs-keyword">return</span> view, out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">sum</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...] | <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>, keepdims: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        view, out = <span class="hljs-variable language_">self</span>.reduce_view_out(axis, keepdims=keepdims)
+        <span class="hljs-variable language_">self</span>.device.reduce_sum(view.compact()._handle, out._handle, view.shape[-<span class="hljs-number">1</span>])
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">max</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...] | <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>, keepdims: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span></span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        view, out = <span class="hljs-variable language_">self</span>.reduce_view_out(axis, keepdims=keepdims)
+        <span class="hljs-variable language_">self</span>.device.reduce_max(view.compact()._handle, out._handle, view.shape[-<span class="hljs-number">1</span>])
+        <span class="hljs-keyword">return</span> out
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">array</span>(<span class="hljs-params">a: <span class="hljs-type">Any</span>, dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span>, device: BackendDevice | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span></span>) -&gt; NDArray:
+    <span class="hljs-string">&quot;&quot;&quot;Convenience methods to match numpy a bit more closely.&quot;&quot;&quot;</span>
+    dtype = <span class="hljs-string">&quot;float32&quot;</span> <span class="hljs-keyword">if</span> dtype <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> dtype
+    <span class="hljs-keyword">assert</span> dtype == <span class="hljs-string">&quot;float32&quot;</span>
+    <span class="hljs-keyword">return</span> NDArray(a, device=device)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">empty</span>(<span class="hljs-params">shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...], dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span>, device: BackendDevice | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span></span>) -&gt; NDArray:
+    device = device <span class="hljs-keyword">if</span> device <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> default_device()
+    <span class="hljs-keyword">return</span> device.empty(shape, dtype)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">full</span>(<span class="hljs-params">shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...], fill_value: <span class="hljs-built_in">float</span>, dtype: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;float32&quot;</span>, device: BackendDevice | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span></span>) -&gt; NDArray:
+    device = device <span class="hljs-keyword">if</span> device <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">else</span> default_device()
+    <span class="hljs-keyword">return</span> device.full(shape, fill_value, dtype)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">broadcast_to</span>(<span class="hljs-params">array: NDArray, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> array.broadcast_to(new_shape)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">reshape</span>(<span class="hljs-params">array: NDArray, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> array.reshape(new_shape)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">maximum</span>(<span class="hljs-params">a: NDArray, b: NDArray | <span class="hljs-built_in">float</span></span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> a.maximum(b)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">log</span>(<span class="hljs-params">a: NDArray</span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> a.log()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">exp</span>(<span class="hljs-params">a: NDArray</span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> a.exp()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">tanh</span>(<span class="hljs-params">a: NDArray</span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> a.tanh()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">sum</span>(<span class="hljs-params">a: NDArray, axis: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>] | <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>, keepdims: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span></span>) -&gt; NDArray:
+    <span class="hljs-keyword">return</span> a.<span class="hljs-built_in">sum</span>(axis=axis, keepdims=keepdims)
+</code></pre>
+<h3 id="pythonneedlebackendndarrayndarraybackendnumpypy"><code>python/needle/backend_ndarray/ndarray_backend_numpy.py</code></h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+
+
+__device_name__ = <span class="hljs-string">&quot;numpy&quot;</span>
+_datatype = np.float32
+_datetype_size = np.dtype(_datatype).itemsize
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Array</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, size</span>):
+        <span class="hljs-variable language_">self</span>.array = np.empty(size, dtype=np.float32)
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">size</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.array.size
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">to_numpy</span>(<span class="hljs-params">a, shape, strides, offset</span>):
+    <span class="hljs-keyword">return</span> np.lib.stride_tricks.as_strided(
+        a.array[offset:], shape, <span class="hljs-built_in">tuple</span>([s * _datetype_size <span class="hljs-keyword">for</span> s <span class="hljs-keyword">in</span> strides])
+    )
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">from_numpy</span>(<span class="hljs-params">a, out</span>):
+    out.array[:] = a.flatten()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">fill</span>(<span class="hljs-params">out, val</span>):
+    out.array.fill(val)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">compact</span>(<span class="hljs-params">a, out, shape, strides, offset</span>):
+    out.array[:] = to_numpy(a, shape, strides, offset).flatten()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_setitem</span>(<span class="hljs-params">a, out, shape, strides, offset</span>):
+    to_numpy(out, shape, strides, offset)[:] = a.array.reshape(shape)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_setitem</span>(<span class="hljs-params">size, val, out, shape, strides, offset</span>):
+    to_numpy(out, shape, strides, offset)[:] = val
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_add</span>(<span class="hljs-params">a, b, out</span>):
+    out.array[:] = a.array + b.array
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_add</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = a.array + val
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_mul</span>(<span class="hljs-params">a, b, out</span>):
+    out.array[:] = a.array * b.array
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_mul</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = a.array * val
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_div</span>(<span class="hljs-params">a, b, out</span>):
+    out.array[:] = a.array / b.array
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_div</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = a.array / val
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_power</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = a.array**val
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_maximum</span>(<span class="hljs-params">a, b, out</span>):
+    out.array[:] = np.maximum(a.array, b.array)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_maximum</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = np.maximum(a.array, val)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_eq</span>(<span class="hljs-params">a, b, out</span>):
+    out.array[:] = (a.array == b.array).astype(np.float32)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_eq</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = (a.array == val).astype(np.float32)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_ge</span>(<span class="hljs-params">a, b, out</span>):
+    out.array[:] = (a.array &gt;= b.array).astype(np.float32)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">scalar_ge</span>(<span class="hljs-params">a, val, out</span>):
+    out.array[:] = (a.array &gt;= val).astype(np.float32)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_log</span>(<span class="hljs-params">a, out</span>):
+    out.array[:] = np.log(a.array)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_exp</span>(<span class="hljs-params">a, out</span>):
+    out.array[:] = np.exp(a.array)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ewise_tanh</span>(<span class="hljs-params">a, out</span>):
+    out.array[:] = np.tanh(a.array)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">matmul</span>(<span class="hljs-params">a, b, out, m, n, p</span>):
+    out.array[:] = (a.array.reshape(m, n) @ b.array.reshape(n, p)).reshape(-<span class="hljs-number">1</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">reduce_max</span>(<span class="hljs-params">a, out, reduce_size</span>):
+    out.array[:] = a.array[:].reshape(-<span class="hljs-number">1</span>, reduce_size).<span class="hljs-built_in">max</span>(axis=<span class="hljs-number">1</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">reduce_sum</span>(<span class="hljs-params">a, out, reduce_size</span>):
+    out.array[:] = a.array[:].reshape(-<span class="hljs-number">1</span>, reduce_size).<span class="hljs-built_in">sum</span>(axis=<span class="hljs-number">1</span>)
+</code></pre>
+<h3 id="srcndarraybackendcpucc"><code>src/ndarray_backend_cpu.cc</code></h3>
+<pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/numpy.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/pybind11.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/stl.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cmath&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdexcept&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> needle {
+<span class="hljs-keyword">namespace</span> cpu {
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> ALIGNMENT 256</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> TILE 8</span>
+<span class="hljs-keyword">typedef</span> <span class="hljs-type">float</span> <span class="hljs-type">scalar_t</span>;
+<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> ELEM_SIZE = <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">scalar_t</span>);
+
+
+<span class="hljs-comment">/**
+ * This is a utility structure for maintaining an array aligned to ALIGNMENT boundaries in
+ * memory.  This alignment should be at least TILE * ELEM_SIZE, though we make it even larger
+ * here by default.
+ */</span>
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">AlignedArray</span> {
+  <span class="hljs-built_in">AlignedArray</span>(<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> size) {
+    <span class="hljs-type">int</span> ret = <span class="hljs-built_in">posix_memalign</span>((<span class="hljs-type">void</span>**)&amp;ptr, ALIGNMENT, size * ELEM_SIZE);
+    <span class="hljs-keyword">if</span> (ret != <span class="hljs-number">0</span>) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">bad_alloc</span>();
+    <span class="hljs-keyword">this</span>-&gt;size = size;
+  }
+  ~<span class="hljs-built_in">AlignedArray</span>() { <span class="hljs-built_in">free</span>(ptr); }
+  <span class="hljs-function"><span class="hljs-type">size_t</span> <span class="hljs-title">ptr_as_int</span><span class="hljs-params">()</span> </span>{<span class="hljs-keyword">return</span> (<span class="hljs-type">size_t</span>)ptr; }
+  <span class="hljs-type">scalar_t</span>* ptr;
+  <span class="hljs-type">size_t</span> size;
+};
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Fill</span><span class="hljs-params">(AlignedArray* out, <span class="hljs-type">scalar_t</span> val)</span> </span>{
+  <span class="hljs-comment">/**
+   * Fill the values of an aligned array with val
+   */</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; out-&gt;size; i++) {
+    out-&gt;ptr[i] = val;
+  }
+}
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Compact</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+             std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * Compact an array in memory
+   *
+   * Args:
+   *   a: non-compact representation of the array, given as input
+   *   out: compact version of the array to be written
+   *   shape: shapes of each dimension for a and out
+   *   strides: strides of the *a* array (not out, which has compact strides)
+   *   offset: offset of the *a* array (not out, which has zero offset, being compact)
+   *
+   * Returns:
+   *  void (you need to modify out directly, rather than returning anything; this is true for all the
+   *  function will implement here, so we won&#x27;t repeat this note.)
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseSetitem</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                  std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * Set items in a (non-compact) array
+   *
+   * Args:
+   *   a: _compact_ array whose items will be written to out
+   *   out: non-compact array whose items are to be written
+   *   shape: shapes of each dimension for a and out
+   *   strides: strides of the *out* array (not a, which has compact strides)
+   *   offset: offset of the *out* array (not a, which has zero offset, being compact)
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarSetitem</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> size, <span class="hljs-type">scalar_t</span> val, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                   std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * Set items is a (non-compact) array
+   *
+   * Args:
+   *   size: number of elements to write in out array (note that this will note be the same as
+   *         out.size, because out is a non-compact subset array);  it _will_ be the same as the
+   *         product of items in shape, but convenient to just pass it here.
+   *   val: scalar value to write to
+   *   out: non-compact array whose items are to be written
+   *   shape: shapes of each dimension of out
+   *   strides: strides of the out array
+   *   offset: offset of the out array
+   */</span>
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseAdd</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out)</span> </span>{
+  <span class="hljs-comment">/**
+   * Set entries in out to be the sum of correspondings entires in a and b.
+   */</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; a.size; i++) {
+    out-&gt;ptr[i] = a.ptr[i] + b.ptr[i];
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarAdd</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-comment">/**
+   * Set entries in out to be the sum of corresponding entry in a plus the scalar val.
+   */</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; a.size; i++) {
+    out-&gt;ptr[i] = a.ptr[i] + val;
+  }
+}
+
+
+<span class="hljs-comment">/**
+ * In the code the follows, use the above template to create analogous element-wise
+ * and and scalar operators for the following functions.  See the numpy backend for
+ * examples of how they should work.
+ *   - EwiseMul, ScalarMul
+ *   - EwiseDiv, ScalarDiv
+ *   - ScalarPower
+ *   - EwiseMaximum, ScalarMaximum
+ *   - EwiseEq, ScalarEq
+ *   - EwiseGe, ScalarGe
+ *   - EwiseLog
+ *   - EwiseExp
+ *   - EwiseTanh
+ *
+ * If you implement all these naively, there will be a lot of repeated code, so
+ * you are welcome (but not required), to use macros or templates to define these
+ * functions (however you want to do so, as long as the functions match the proper)
+ * signatures above.
+ */</span>
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Matmul</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out, <span class="hljs-type">uint32_t</span> m, <span class="hljs-type">uint32_t</span> n,
+            <span class="hljs-type">uint32_t</span> p)</span> </span>{
+  <span class="hljs-comment">/**
+   * Multiply two (compact) matrices into an output (also compact) matrix.  For this implementation
+   * you can use the &quot;naive&quot; three-loop algorithm.
+   *
+   * Args:
+   *   a: compact 2D array of size m x n
+   *   b: compact 2D array of size n x p
+   *   out: compact 2D array of size m x p to write the output to
+   *   m: rows of a / out
+   *   n: columns of a / rows of b
+   *   p: columns of b / out
+   */</span>
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">AlignedDot</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span>* __restrict__ a,
+                       <span class="hljs-type">const</span> <span class="hljs-type">float</span>* __restrict__ b,
+                       <span class="hljs-type">float</span>* __restrict__ out)</span> </span>{
+
+  <span class="hljs-comment">/**
+   * Multiply together two TILE x TILE matrices, and _add _the result to out (it is important to add
+   * the result to the existing out, which you should not set to zero beforehand).  We are including
+   * the compiler flags here that enable the compile to properly use vector operators to implement
+   * this function.  Specifically, the __restrict__ keyword indicates to the compile that a, b, and
+   * out don&#x27;t have any overlapping memory (which is necessary in order for vector operations to be
+   * equivalent to their non-vectorized counterparts (imagine what could happen otherwise if a, b,
+   * and out had overlapping memory).  Similarly the __builtin_assume_aligned keyword tells the
+   * compiler that the input array will be aligned to the appropriate blocks in memory, which also
+   * helps the compiler vectorize the code.
+   *
+   * Args:
+   *   a: compact 2D array of size TILE x TILE
+   *   b: compact 2D array of size TILE x TILE
+   *   out: compact 2D array of size TILE x TILE to write to
+   */</span>
+
+  a = (<span class="hljs-type">const</span> <span class="hljs-type">float</span>*)__builtin_assume_aligned(a, TILE * ELEM_SIZE);
+  b = (<span class="hljs-type">const</span> <span class="hljs-type">float</span>*)__builtin_assume_aligned(b, TILE * ELEM_SIZE);
+  out = (<span class="hljs-type">float</span>*)__builtin_assume_aligned(out, TILE * ELEM_SIZE);
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">MatmulTiled</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out, <span class="hljs-type">uint32_t</span> m,
+                 <span class="hljs-type">uint32_t</span> n, <span class="hljs-type">uint32_t</span> p)</span> </span>{
+  <span class="hljs-comment">/**
+   * Matrix multiplication on tiled representations of array.  In this setting, a, b, and out
+   * are all *4D* compact arrays of the appropriate size, e.g. a is an array of size
+   *   a[m/TILE][n/TILE][TILE][TILE]
+   * You should do the multiplication tile-by-tile to improve performance of the array (i.e., this
+   * function should call `AlignedDot()` implemented above).
+   *
+   * Note that this function will only be called when m, n, p are all multiples of TILE, so you can
+   * assume that this division happens without any remainder.
+   *
+   * Args:
+   *   a: compact 4D array of size m/TILE x n/TILE x TILE x TILE
+   *   b: compact 4D array of size n/TILE x p/TILE x TILE x TILE
+   *   out: compact 4D array of size m/TILE x p/TILE x TILE x TILE to write to
+   *   m: rows of a / out
+   *   n: columns of a / rows of b
+   *   p: columns of b / out
+   *
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceMax</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-comment">/**
+   * Reduce by taking maximum over `reduce_size` contiguous blocks.
+   *
+   * Args:
+   *   a: compact array of size a.size = out.size * reduce_size to reduce over
+   *   out: compact array to write into
+   *   reduce_size: size of the dimension to reduce over
+   */</span>
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceSum</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-comment">/**
+   * Reduce by taking sum over `reduce_size` contiguous blocks.
+   *
+   * Args:
+   *   a: compact array of size a.size = out.size * reduce_size to reduce over
+   *   out: compact array to write into
+   *   reduce_size: size of the dimension to reduce over
+   */</span>
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+}  <span class="hljs-comment">// namespace cpu</span>
+}  <span class="hljs-comment">// namespace needle</span>
+
+<span class="hljs-built_in">PYBIND11_MODULE</span>(ndarray_backend_cpu, m) {
+  <span class="hljs-keyword">namespace</span> py = pybind11;
+  <span class="hljs-keyword">using</span> <span class="hljs-keyword">namespace</span> needle;
+  <span class="hljs-keyword">using</span> <span class="hljs-keyword">namespace</span> cpu;
+
+  m.<span class="hljs-built_in">attr</span>(<span class="hljs-string">&quot;__device_name__&quot;</span>) = <span class="hljs-string">&quot;cpu&quot;</span>;
+  m.<span class="hljs-built_in">attr</span>(<span class="hljs-string">&quot;__tile_size__&quot;</span>) = TILE;
+
+  py::class_&lt;AlignedArray&gt;(m, <span class="hljs-string">&quot;Array&quot;</span>)
+      .<span class="hljs-built_in">def</span>(py::<span class="hljs-built_in">init</span>&lt;<span class="hljs-type">size_t</span>&gt;(), py::return_value_policy::take_ownership)
+      .<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ptr&quot;</span>, &amp;AlignedArray::ptr_as_int)
+      .<span class="hljs-built_in">def_readonly</span>(<span class="hljs-string">&quot;size&quot;</span>, &amp;AlignedArray::size);
+
+  <span class="hljs-comment">// return numpy array (with copying for simplicity, otherwise garbage</span>
+  <span class="hljs-comment">// collection is a pain)</span>
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;to_numpy&quot;</span>, [](<span class="hljs-type">const</span> AlignedArray&amp; a, std::vector&lt;<span class="hljs-type">size_t</span>&gt; shape,
+                       std::vector&lt;<span class="hljs-type">size_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset) {
+    std::vector&lt;<span class="hljs-type">size_t</span>&gt; numpy_strides = strides;
+    std::<span class="hljs-built_in">transform</span>(numpy_strides.<span class="hljs-built_in">begin</span>(), numpy_strides.<span class="hljs-built_in">end</span>(), numpy_strides.<span class="hljs-built_in">begin</span>(),
+                   [](<span class="hljs-type">size_t</span>&amp; c) { <span class="hljs-keyword">return</span> c * ELEM_SIZE; });
+    <span class="hljs-keyword">return</span> py::<span class="hljs-built_in">array_t</span>&lt;<span class="hljs-type">scalar_t</span>&gt;(shape, numpy_strides, a.ptr + offset);
+  });
+
+  <span class="hljs-comment">// convert from numpy (with copying)</span>
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;from_numpy&quot;</span>, [](py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">scalar_t</span>&gt; a, AlignedArray* out) {
+    std::<span class="hljs-built_in">memcpy</span>(out-&gt;ptr, a.<span class="hljs-built_in">request</span>().ptr, out-&gt;size * ELEM_SIZE);
+  });
+
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;fill&quot;</span>, Fill);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;compact&quot;</span>, Compact);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ewise_setitem&quot;</span>, EwiseSetitem);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;scalar_setitem&quot;</span>, ScalarSetitem);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ewise_add&quot;</span>, EwiseAdd);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;scalar_add&quot;</span>, ScalarAdd);
+
+  <span class="hljs-comment">// m.def(&quot;ewise_mul&quot;, EwiseMul);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_mul&quot;, ScalarMul);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_div&quot;, EwiseDiv);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_div&quot;, ScalarDiv);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_power&quot;, ScalarPower);</span>
+
+  <span class="hljs-comment">// m.def(&quot;ewise_maximum&quot;, EwiseMaximum);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_maximum&quot;, ScalarMaximum);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_eq&quot;, EwiseEq);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_eq&quot;, ScalarEq);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_ge&quot;, EwiseGe);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_ge&quot;, ScalarGe);</span>
+
+  <span class="hljs-comment">// m.def(&quot;ewise_log&quot;, EwiseLog);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_exp&quot;, EwiseExp);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_tanh&quot;, EwiseTanh);</span>
+
+  <span class="hljs-comment">// m.def(&quot;matmul&quot;, Matmul);</span>
+  <span class="hljs-comment">// m.def(&quot;matmul_tiled&quot;, MatmulTiled);</span>
+
+  <span class="hljs-comment">// m.def(&quot;reduce_max&quot;, ReduceMax);</span>
+  <span class="hljs-comment">// m.def(&quot;reduce_sum&quot;, ReduceSum);</span>
+}
+</code></pre>
+<h3 id="srcndarraybackendcudacu"><code>src/ndarray_backend_cuda.cu</code></h3>
+<pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cuda_runtime.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/numpy.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/pybind11.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/stl.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sstream&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> needle {
+<span class="hljs-keyword">namespace</span> cuda {
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> BASE_THREAD_NUM 256</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> TILE 4</span>
+<span class="hljs-keyword">typedef</span> <span class="hljs-type">float</span> <span class="hljs-type">scalar_t</span>;
+<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> ELEM_SIZE = <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">scalar_t</span>);
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">CudaArray</span> {
+  <span class="hljs-built_in">CudaArray</span>(<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> size) {
+    cudaError_t err = <span class="hljs-built_in">cudaMalloc</span>(&amp;ptr, size * ELEM_SIZE);
+    <span class="hljs-keyword">if</span> (err != cudaSuccess) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-built_in">cudaGetErrorString</span>(err));
+    <span class="hljs-keyword">this</span>-&gt;size = size;
+  }
+  ~<span class="hljs-built_in">CudaArray</span>() { <span class="hljs-built_in">cudaFree</span>(ptr); }
+  <span class="hljs-function"><span class="hljs-type">size_t</span> <span class="hljs-title">ptr_as_int</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> (<span class="hljs-type">size_t</span>)ptr; }
+
+  <span class="hljs-type">scalar_t</span>* ptr;
+  <span class="hljs-type">size_t</span> size;
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">CudaDims</span> {
+  dim3 block, grid;
+};
+
+<span class="hljs-function">CudaDims <span class="hljs-title">CudaOneDim</span><span class="hljs-params">(<span class="hljs-type">size_t</span> size)</span> </span>{
+  <span class="hljs-comment">/**
+   * Utility function to get cuda dimensions for 1D call
+   */</span>
+  CudaDims dim;
+  <span class="hljs-type">size_t</span> num_blocks = (size + BASE_THREAD_NUM - <span class="hljs-number">1</span>) / BASE_THREAD_NUM;
+  dim.block = <span class="hljs-built_in">dim3</span>(BASE_THREAD_NUM, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>);
+  dim.grid = <span class="hljs-built_in">dim3</span>(num_blocks, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>);
+  <span class="hljs-keyword">return</span> dim;
+}
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_VEC_SIZE 8</span>
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">CudaVec</span> {
+  <span class="hljs-type">uint32_t</span> size;
+  <span class="hljs-type">int32_t</span> data[MAX_VEC_SIZE];
+};
+
+<span class="hljs-function">CudaVec <span class="hljs-title">VecToCuda</span><span class="hljs-params">(<span class="hljs-type">const</span> std::vector&lt;<span class="hljs-type">int32_t</span>&gt;&amp; x)</span> </span>{
+  CudaVec shape;
+  <span class="hljs-keyword">if</span> (x.<span class="hljs-built_in">size</span>() &gt; MAX_VEC_SIZE) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-string">&quot;Exceeded CUDA supported max dimesions&quot;</span>);
+  shape.size = x.<span class="hljs-built_in">size</span>();
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; x.<span class="hljs-built_in">size</span>(); i++) {
+    shape.data[i] = x[i];
+  }
+  <span class="hljs-keyword">return</span> shape;
+}
+
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+<span class="hljs-comment">// Fill call</span>
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">FillKernel</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">scalar_t</span> val, <span class="hljs-type">size_t</span> size)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = val;
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Fill</span><span class="hljs-params">(CudaArray* out, <span class="hljs-type">scalar_t</span> val)</span> </span>{
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+  FillKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(out-&gt;ptr, val, out-&gt;size);
+}
+
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+<span class="hljs-comment">// Compact and setitem cals</span>
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+
+<span class="hljs-comment">// Untility function to convert contiguous index i to memory location from strides</span>
+
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">CompactKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size, CudaVec shape,
+                              CudaVec strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * The CUDA kernel for the compact opeation.  This should effectively map a single entry in the
+   * non-compact input a, to the corresponding item (at location gid) in the compact array out.
+   *
+   * Args:
+   *   a: CUDA pointer to a array
+   *   out: CUDA point to out array
+   *   size: size of out array
+   *   shape: vector of shapes of a and out arrays (of type CudaVec, for past passing to CUDA kernel)
+   *   strides: vector of strides of a array
+   *   offset: offset of a array
+   */</span>
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Compact</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+             std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * Compact an array in memory.  Unlike the C++ version, in CUDA this will primarily call the
+   * relevant CUDA kernel.  In this case, we illustrate how you should set this up (i.e., we give
+   * you the code for this fuction, and also the prototype for the CompactKernel() function).  For
+   * the functions after this, however, you&#x27;ll need to define these kernels as you see fit to
+   * execute the underlying function.
+   *
+   * Args:
+   *   a: non-compact represntation of the array, given as input
+   *   out: compact version of the array to be written
+   *   shape: shapes of each dimension for a and out
+   *   strides: strides of the *a* array (not out, which has compact strides)
+   *   offset: offset of the *a* array (not out, which has zero offset, being compact)
+   */</span>
+
+  <span class="hljs-comment">// Nothing needs to be added here</span>
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+  CompactKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, out-&gt;ptr, out-&gt;size, <span class="hljs-built_in">VecToCuda</span>(shape),
+                                         <span class="hljs-built_in">VecToCuda</span>(strides), offset);
+}
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseSetitem</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                  std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * Set items in a (non-compact) array using CUDA.  Yyou will most likely want to implement a
+   * EwiseSetitemKernel() function, similar to those above, that will do the actual work.
+   *
+   * Args:
+   *   a: _compact_ array whose items will be written to out
+   *   out: non-compact array whose items are to be written
+   *   shape: shapes of each dimension for a and out
+   *   strides: strides of the *out* array (not a, which has compact strides)
+   *   offset: offset of the *out* array (not a, which has zero offset, being compact)
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarSetitem</span><span class="hljs-params">(<span class="hljs-type">size_t</span> size, <span class="hljs-type">scalar_t</span> val, CudaArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                   std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-comment">/**
+   * Set items is a (non-compact) array
+   *
+   * Args:
+   *   size: number of elements to write in out array (note that this will note be the same as
+   *         out.size, because out is a non-compact subset array);  it _will_ be the same as the
+   *         product of items in shape, but covenient to just pass it here.
+   *   val: scalar value to write to
+   *   out: non-compact array whose items are to be written
+   *   shape: shapes of each dimension of out
+   *   strides: strides of the out array
+   *   offset: offset of the out array
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+<span class="hljs-comment">// Elementwise and scalar operations</span>
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">EwiseAddKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* b, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size)</span> </span>{
+  <span class="hljs-comment">// Calculate the global index of the thread.</span>
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = a[gid] + b[gid];
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseAdd</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, <span class="hljs-type">const</span> CudaArray&amp; b, CudaArray* out)</span> </span>{
+  <span class="hljs-comment">/**
+   * Add together two CUDA arrays.
+   * Args:
+   *   a: Input array &#x27;a&#x27; to be added
+   *   b: Input array &#x27;b&#x27; to be added
+   *   out: Output array to store the result of &#x27;a + b&#x27;
+   */</span>
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+
+  <span class="hljs-comment">// Kernel will execute on &#x27;dim.grid&#x27; blocks, each containing &#x27;dim.block&#x27; threads.</span>
+  EwiseAddKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, b.ptr, out-&gt;ptr, out-&gt;size);
+}
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">ScalarAddKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span> val, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size)</span> </span>{
+  <span class="hljs-comment">// Calculate the global index of the thread.</span>
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = a[gid] + val;
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarAdd</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, <span class="hljs-type">scalar_t</span> val, CudaArray* out)</span> </span>{
+  <span class="hljs-comment">/**
+   * Add a scalar value to every element of a CUDA array.
+   * Args:
+   *   a: Input array &#x27;a&#x27; to be added
+   *   val: Scalar value to be added
+   *   out: Output array to store the result of &#x27;a + val&#x27;
+   */</span>
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+
+  <span class="hljs-comment">// Launch the ScalarAddKernel that will add the scalar &#x27;val&#x27; to each element of array &#x27;a&#x27;,</span>
+  <span class="hljs-comment">// and store the result in array &#x27;out&#x27;.</span>
+  ScalarAddKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, val, out-&gt;ptr, out-&gt;size);
+}
+
+<span class="hljs-comment">/**
+ * In the code the follows, use the above template to create analogous elementise
+ * and and scalar operators for the following functions.  See the numpy backend for
+ * examples of how they should work.
+ *   - EwiseMul, ScalarMul
+ *   - EwiseDiv, ScalarDiv
+ *   - ScalarPower
+ *   - EwiseMaximum, ScalarMaximum
+ *   - EwiseEq, ScalarEq
+ *   - EwiseGe, ScalarGe
+ *   - EwiseLog
+ *   - EwiseExp
+ *   - EwiseTanh
+ *
+ * If you implement all these naively, there will be a lot of repeated code, so
+ * you are welcome (but not required), to use macros or templates to define these
+ * functions (however you want to do so, as long as the functions match the proper)
+ * signatures above.
+ */</span>
+
+
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+<span class="hljs-comment">// Elementwise and scalar operations</span>
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Matmul</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, <span class="hljs-type">const</span> CudaArray&amp; b, CudaArray* out, <span class="hljs-type">uint32_t</span> M, <span class="hljs-type">uint32_t</span> N,
+            <span class="hljs-type">uint32_t</span> P)</span> </span>{
+  <span class="hljs-comment">/**
+   * Multiply two (compact) matrices into an output (also comapct) matrix.  You will want to look
+   * at the lecture and notes on GPU-based linear algebra to see how to do this.  Since ultimately
+   * mugrade is just evaluating correctness, you _can_ implement a version that simply parallelizes
+   * over (i,j) entries in the output array.  However, to really get the full benefit of this
+   * problem, we would encourage you to use cooperative fetching, shared memory register tiling,
+   * and other ideas covered in the class notes.  Note that unlike the tiled matmul function in
+   * the CPU backend, here you should implement a single function that works across all size
+   * matrices, whether or not they are a multiple of a tile size.  As with previous CUDA
+   * implementations, this function here will largely just set up the kernel call, and you should
+   * implement the logic in a separate MatmulKernel() call.
+   *
+   *
+   * Args:
+   *   a: compact 2D array of size m x n
+   *   b: comapct 2D array of size n x p
+   *   out: compact 2D array of size m x p to write the output to
+   *   M: rows of a / out
+   *   N: columns of a / rows of b
+   *   P: columns of b / out
+   */</span>
+
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+<span class="hljs-comment">// Max and sum reductions</span>
+<span class="hljs-comment">////////////////////////////////////////////////////////////////////////////////</span>
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceMax</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-comment">/**
+   * Reduce by taking maximum over `reduce_size` contiguous blocks.  Even though it is inefficient,
+   * for simplicity you can perform each reduction in a single CUDA thread.
+   *
+   * Args:
+   *   a: compact array of size a.size = out.size * reduce_size to reduce over
+   *   out: compact array to write into
+   *   redice_size: size of the dimension to reduce over
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceSum</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-comment">/**
+   * Reduce by taking summation over `reduce_size` contiguous blocks.  Again, for simplicity you
+   * can perform each reduction in a single CUDA thread.
+   *
+   * Args:
+   *   a: compact array of size a.size = out.size * reduce_size to reduce over
+   *   out: compact array to write into
+   *   redice_size: size of the dimension to reduce over
+   */</span>
+  <span class="hljs-comment">/// BEGIN SOLUTION</span>
+  <span class="hljs-built_in">assert</span>(<span class="hljs-literal">false</span> &amp;&amp; <span class="hljs-string">&quot;Not Implemented&quot;</span>);
+  <span class="hljs-comment">/// END SOLUTION</span>
+}
+
+}  <span class="hljs-comment">// namespace cuda</span>
+}  <span class="hljs-comment">// namespace needle</span>
+
+<span class="hljs-built_in">PYBIND11_MODULE</span>(ndarray_backend_cuda, m) {
+  <span class="hljs-keyword">namespace</span> py = pybind11;
+  <span class="hljs-keyword">using</span> <span class="hljs-keyword">namespace</span> needle;
+  <span class="hljs-keyword">using</span> <span class="hljs-keyword">namespace</span> cuda;
+
+  m.<span class="hljs-built_in">attr</span>(<span class="hljs-string">&quot;__device_name__&quot;</span>) = <span class="hljs-string">&quot;cuda&quot;</span>;
+  m.<span class="hljs-built_in">attr</span>(<span class="hljs-string">&quot;__tile_size__&quot;</span>) = TILE;
+
+  py::class_&lt;CudaArray&gt;(m, <span class="hljs-string">&quot;Array&quot;</span>)
+      .<span class="hljs-built_in">def</span>(py::<span class="hljs-built_in">init</span>&lt;<span class="hljs-type">size_t</span>&gt;(), py::return_value_policy::take_ownership)
+      .<span class="hljs-built_in">def_readonly</span>(<span class="hljs-string">&quot;size&quot;</span>, &amp;CudaArray::size)
+      .<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ptr&quot;</span>, &amp;CudaArray::ptr_as_int);
+
+  <span class="hljs-comment">// return numpy array, copying from CPU</span>
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;to_numpy&quot;</span>, [](<span class="hljs-type">const</span> CudaArray&amp; a, std::vector&lt;<span class="hljs-type">size_t</span>&gt; shape, std::vector&lt;<span class="hljs-type">size_t</span>&gt; strides,
+                       <span class="hljs-type">size_t</span> offset) {
+    std::vector&lt;<span class="hljs-type">size_t</span>&gt; numpy_strides = strides;
+    std::<span class="hljs-built_in">transform</span>(numpy_strides.<span class="hljs-built_in">begin</span>(), numpy_strides.<span class="hljs-built_in">end</span>(), numpy_strides.<span class="hljs-built_in">begin</span>(),
+                   [](<span class="hljs-type">size_t</span>&amp; c) { <span class="hljs-keyword">return</span> c * ELEM_SIZE; });
+
+    <span class="hljs-comment">// copy memory to host</span>
+    <span class="hljs-type">scalar_t</span>* host_ptr = (<span class="hljs-type">scalar_t</span>*)std::<span class="hljs-built_in">malloc</span>(a.size * ELEM_SIZE);
+    <span class="hljs-keyword">if</span> (host_ptr == <span class="hljs-number">0</span>) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">bad_alloc</span>();
+    cudaError_t err = <span class="hljs-built_in">cudaMemcpy</span>(host_ptr, a.ptr, a.size * ELEM_SIZE, cudaMemcpyDeviceToHost);
+    <span class="hljs-keyword">if</span> (err != cudaSuccess) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-built_in">cudaGetErrorString</span>(err));
+
+    <span class="hljs-comment">// return numpy array</span>
+    py::capsule <span class="hljs-built_in">deallocate_buffer</span>(host_ptr, [](<span class="hljs-type">void</span>* p) { <span class="hljs-built_in">free</span>(p); });
+    <span class="hljs-keyword">return</span> py::<span class="hljs-built_in">array_t</span>&lt;<span class="hljs-type">scalar_t</span>&gt;(shape, numpy_strides, host_ptr + offset, deallocate_buffer);
+  });
+
+  <span class="hljs-comment">// copy numpy array to GPU</span>
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;from_numpy&quot;</span>, [](py::<span class="hljs-type">array_t</span>&lt;<span class="hljs-type">scalar_t</span>&gt; a, CudaArray* out) {
+    cudaError_t err =
+        <span class="hljs-built_in">cudaMemcpy</span>(out-&gt;ptr, a.<span class="hljs-built_in">request</span>().ptr, out-&gt;size * ELEM_SIZE, cudaMemcpyHostToDevice);
+    <span class="hljs-keyword">if</span> (err != cudaSuccess) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-built_in">cudaGetErrorString</span>(err));
+  });
+
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;fill&quot;</span>, Fill);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;compact&quot;</span>, Compact);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ewise_setitem&quot;</span>, EwiseSetitem);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;scalar_setitem&quot;</span>, ScalarSetitem);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;ewise_add&quot;</span>, EwiseAdd);
+  m.<span class="hljs-built_in">def</span>(<span class="hljs-string">&quot;scalar_add&quot;</span>, ScalarAdd);
+
+  <span class="hljs-comment">// m.def(&quot;ewise_mul&quot;, EwiseMul);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_mul&quot;, ScalarMul);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_div&quot;, EwiseDiv);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_div&quot;, ScalarDiv);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_power&quot;, ScalarPower);</span>
+
+  <span class="hljs-comment">// m.def(&quot;ewise_maximum&quot;, EwiseMaximum);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_maximum&quot;, ScalarMaximum);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_eq&quot;, EwiseEq);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_eq&quot;, ScalarEq);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_ge&quot;, EwiseGe);</span>
+  <span class="hljs-comment">// m.def(&quot;scalar_ge&quot;, ScalarGe);</span>
+
+  <span class="hljs-comment">// m.def(&quot;ewise_log&quot;, EwiseLog);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_exp&quot;, EwiseExp);</span>
+  <span class="hljs-comment">// m.def(&quot;ewise_tanh&quot;, EwiseTanh);</span>
+
+  <span class="hljs-comment">// m.def(&quot;matmul&quot;, Matmul);</span>
+
+  <span class="hljs-comment">// m.def(&quot;reduce_max&quot;, ReduceMax);</span>
+  <span class="hljs-comment">// m.def(&quot;reduce_sum&quot;, ReduceSum);</span>
+}
+</code></pre>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../hw2/"><span class="pager-dir">← 上一节 (HW 2)</span><span class="pager-title">HW2 神经网络库与优化器</span></a>
+        <a class="pager-card next" href="../hw4/"><span class="pager-dir">下一节 (HW 4) →</span><span class="pager-title">HW4 CNN/RNN/Transformer</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#作业范围环境配置与构建系统">作业范围、环境配置与构建系统</a></li><li class="toc-h2"><a href="#熟悉-ndarray-类">熟悉 NDArray 类</a></li><li class="toc-h2"><a href="#part-1python-端数组视图操作">Part 1：Python 端数组视图操作</a></li><li class="toc-h2"><a href="#part-2cpu-后端-compact-与-setitem">Part 2：CPU 后端 —— Compact 与 Setitem</a></li><li class="toc-h3"><a href="#与-setitem-的内在对偶关系">与 Setitem 的内在对偶关系</a></li><li class="toc-h2"><a href="#part-3cpu-后端-逐元素与标量运算">Part 3：CPU 后端 —— 逐元素与标量运算</a></li><li class="toc-h2"><a href="#part-4cpu-后端-归约算子">Part 4：CPU 后端 —— 归约算子</a></li><li class="toc-h2"><a href="#part-5cpu-后端-矩阵乘法与分块向量化">Part 5：CPU 后端 —— 矩阵乘法与分块向量化</a></li><li class="toc-h2"><a href="#切换至-gpu-运行时并重新构建">切换至 GPU 运行时并重新构建</a></li><li class="toc-h2"><a href="#part-6cuda-后端-compact-与-setitem">Part 6：CUDA 后端 —— Compact 与 Setitem</a></li><li class="toc-h2"><a href="#part-7cuda-后端-逐元素与标量运算">Part 7：CUDA 后端 —— 逐元素与标量运算</a></li><li class="toc-h2"><a href="#part-8cuda-后端-归约算子">Part 8：CUDA 后端 —— 归约算子</a></li><li class="toc-h2"><a href="#part-9cuda-后端-矩阵乘法">Part 9：CUDA 后端 —— 矩阵乘法</a></li><li class="toc-h2"><a href="#代码打包与提交">代码打包与提交</a></li><li class="toc-h2"><a href="#hw3-仓库结构与官方起始源码">HW3 仓库结构与官方起始源码</a></li><li class="toc-h3"><a href="#pythonneedleinitpy">python/needle/__init__.py</a></li><li class="toc-h3"><a href="#pythonneedlebackendselectionpy">python/needle/backend_selection.py</a></li><li class="toc-h3"><a href="#pythonneedleautogradpyhw3-后端桥接关键段落">python/needle/autograd.py（HW3 后端桥接关键段落）</a></li><li class="toc-h3"><a href="#pythonneedlebackendndarrayinitpy">python/needle/backend_ndarray/__init__.py</a></li><li class="toc-h3"><a href="#pythonneedlebackendndarrayndarraypy">python/needle/backend_ndarray/ndarray.py</a></li><li class="toc-h3"><a href="#pythonneedlebackendndarrayndarraybackendnumpypy">python/needle/backend_ndarray/ndarray_backend_numpy.py</a></li><li class="toc-h3"><a href="#srcndarraybackendcpucc">src/ndarray_backend_cpu.cc</a></li><li class="toc-h3"><a href="#srcndarraybackendcudacu">src/ndarray_backend_cuda.cu</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

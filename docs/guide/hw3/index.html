@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW3 源码精解：手写 C++ 与 CUDA `NDArray` 高性能算子后端 · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="Stride/Offset 视图系统、Aligned C++ Tiled GEMM 与 CUDA Shared Memory 分块" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../hw3/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link active" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 3 · 交互精学版</div>
+        <h1 class="chapter-title">HW3 源码精解：手写 C++ 与 CUDA `NDArray` 高性能算子后端</h1>
+        <p class="chapter-subtitle">Stride/Offset 视图系统、Aligned C++ Tiled GEMM 与 CUDA Shared Memory 分块</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../hw3/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>HW3 是整门 CMU 10-414/714 课程从“算法与自动微分前端”跨越到“底层硬件与高性能算子系统”的关键分水岭。在这份作业中，我们将完全剥离 NumPy 的黑盒封装，亲手打造一套由 <strong>Python 元数据视图层 + C++ SIMD 向量化 CPU 后端 + CUDA Shared Memory / 寄存器分块 GPU 后端</strong> 构成的完整张量计算引擎。本精学指南从硬件第一性原理（Cache Line、SIMD 向量寄存器、SIMT Warp 合并访存、Shared Memory Bank 冲突与 Roofline 算术强度）出发，逐层拆解 Parts 1–9 的数学推导、架构设计与完整参考实现。</p>
+<h2 id="全局架构为什么现代深度学习框架严格分离视图层与紧凑算子核">全局架构：为什么现代深度学习框架严格分离“视图层”与“紧凑算子核”</h2>
+<p>在 PyTorch、JAX/XLA 与 Needle 中，张量（<code>NDArray</code>）并不是物理内存的直接拷贝，而是一个指向一维扁平设备缓冲区的<strong>仿射寻址视图（Strided View）</strong>：</p>
+<pre><code class="hljs language-text">+-------------------------------------------------------------------------+
+|  Layer 1: Needle Autograd Frontend (Tensor / Op / DAG)                  |
++-------------------------------------------------------------------------+
+                                   |
+                                   v
++-------------------------------------------------------------------------+
+|  Layer 2: Python NDArray View Engine (ndarray.py)                       |
+|  五元组元数据: (device, handle, shape, strides, offset)                   |
+|  - 零拷贝结构变换: reshape / permute / broadcast_to / __getitem__        |
+|  - 统一规约调度:   reduce_view_out (permute 末轴 -&gt; compact -&gt; reduce)   |
+|  - 分块布局调度:   __matmul__ (as_strided 4D -&gt; compact -&gt; matmul_tiled) |
++-------------------------------------------------------------------------+
+                         | pybind11 (C++ ABI) |
+             +-----------+--------------------+-----------+
+             v                                            v
++-----------------------------+            +------------------------------+
+|  Layer 3A: Native CPU (.cc) |            |  Layer 3B: Native CUDA (.cu) |
+|  - AlignedArray (256B 对齐) |            |  - CudaArray (cudaMalloc)    |
+|  - Odometer 进位 Compact    |            |  - CudaVec 常量内存传参       |
+|  - AlignedDot (8x8 AVX2)    |            |  - 无状态反向进制反解坐标     |
+|  - 4D Tiled GEMM            |            |  - SharedMem + 2D Reg Tiling |
++-----------------------------+            +------------------------------+
+</code></pre>
+<p>这一分层架构直接解决了两个核心工程矛盾：</p>
+<ol>
+<li><strong>零拷贝表达力</strong>：转置（<code>permute</code>）、广播（<code>broadcast_to</code>）、切片（<code>__getitem__</code>）、甚至卷积的 6D <code>im2col</code> 滑窗（<code>as_strided</code>）均可在 $O(d)$ 的纯 Python 元数据时间复杂度内完成，不触发任何内存分配与带宽消耗。</li>
+<li><strong>后端核函数极简化与极致吞吐</strong>：所有数值算子（加减乘除、超越函数、归约、矩阵乘）在进入 C++/CUDA 前统一由 <code>.compact()</code> 规整为物理连续数组，从而使底层循环天然满足 <strong>CPU 缓存行预取（Hardware Prefetching）+ SIMD 连续加载</strong> 与 <strong>GPU Warp 合并访存（Coalesced Global Memory Access）</strong>，避免在每个内核中重复编写复杂的跨步解址逻辑。</li>
+</ol>
+<p>下表总结了 HW3 中同一核心算子（$1024 \times 1024$ 单精度 GEMM）在不同硬件优化层级上的访存特征与性能边界（以单核 x86-64 AVX2 与 NVIDIA T4 GPU 为基准）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">后端与实现方案</th>
+<th style="text-align:center">主存 / HBM 访存量（每元素 $C_{ij}$）</th>
+<th style="text-align:center">算术强度 $\text{AI}$ (FLOP/Byte)</th>
+<th style="text-align:left">核心性能瓶颈</th>
+<th style="text-align:center">典型实测吞吐量级</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">CPU Naive <code>ijk</code> 三重循环</td>
+<td style="text-align:center">$\approx 8N$ B（列访 $B$ 严重 Cache Miss）</td>
+<td style="text-align:center">$\approx 0.25$</td>
+<td style="text-align:left">L1/L2 Cache 缺失 + 标量执行</td>
+<td style="text-align:center">$\sim 0.5\text{–}1.5$ GFLOP/s</td>
+</tr>
+<tr>
+<td style="text-align:left">CPU 4D <code>MatmulTiled</code> + <code>AlignedDot</code></td>
+<td style="text-align:center">块内 $8\times 8$ 常驻 L1d 与 <code>ymm</code> 寄存器</td>
+<td style="text-align:center">$\gg 2$</td>
+<td style="text-align:left">AVX2 FMA 发射端口与 L2 带宽</td>
+<td style="text-align:center">$\sim 20\text{–}45$ GFLOP/s</td>
+</tr>
+<tr>
+<td style="text-align:left">CUDA Naive（1 线程 = 1 元素）</td>
+<td style="text-align:center">$8N$ B（每次内积无跨线程复用）</td>
+<td style="text-align:center">$0.25$</td>
+<td style="text-align:left">HBM 显存带宽（T4 上限 $\sim 80$ GFLOP/s）</td>
+<td style="text-align:center">$\sim 50\text{–}80$ GFLOP/s</td>
+</tr>
+<tr>
+<td style="text-align:left">CUDA Shared Memory 分块（$L=16$）</td>
+<td style="text-align:center">$8N / L$ B（块内复用 $L$ 次）</td>
+<td style="text-align:center">$L/4 = 4.0$</td>
+<td style="text-align:left">Shared Memory 带宽与指令发射</td>
+<td style="text-align:center">$\sim 600\text{–}1200$ GFLOP/s</td>
+</tr>
+<tr>
+<td style="text-align:left">CUDA SharedMem + 2D Reg Tiling（$L=64, V=4$）</td>
+<td style="text-align:center">$8N / 64$ B，SMEM 访存再降 $V$ 倍</td>
+<td style="text-align:center">$16.0$</td>
+<td style="text-align:left">FP32 FMA 算力与 Occupancy</td>
+<td style="text-align:center">$\sim 2500\text{–}4500$ GFLOP/s</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="一stride-offset-视图数学引擎与交互实验part-1">一、Stride / Offset 视图数学引擎与交互实验（Part 1）</h2>
+<p>在写代码前，先通过下方交互式 Stride 实验台动态观察 <code>permute</code>、<code>broadcast_to</code>、<code>__getitem__</code> 切片与 <code>compact</code> 如何改变逻辑视图与物理一维数组的映射关系：</p>
+<div data-widget="dlsys-stride-lab"></div>
+<h3 id="11-仿射寻址公式与-compact-充要条件">1.1 仿射寻址公式与 Compact 充要条件</h3>
+<p>设 $d$ 维 <code>NDArray</code> 的形状为 $\mathbf{n} = (n_0, n_1, \dots, n_{d-1})$，元素步长为 $\mathbf{s} = (s_0, s_1, \dots, s_{d-1})$，起始偏移为 $o$。任意逻辑坐标 $\mathbf{i} = (i_0, i_1, \dots, i_{d-1})$（满足 $0 \le i_k < n_k$）对应底层一维数组 <code>handle</code> 中的物理下标为：</p>
+<p>\[\operatorname{addr}(\mathbf{i}) = o + \sum_{k=0}^{d-1} i_k \cdot s_k\]</p>
+<p>注意此处步长 $s_k$ 的单位是<strong>元素个数（<code>scalar_t</code> 数目）</strong>，而 NumPy 的 <code>strides</code> 单位是<strong>字节数（byte）</strong>——这也是 <code>ndarray_backend_cpu.cc</code> 与 <code>ndarray_backend_cuda.cu</code> 的 <code>to_numpy</code> 绑定中必须执行 <code>c * ELEM_SIZE</code> 的根本原因。</p>
+<p>对于行主序紧凑（C-contiguous）数组，其标准紧凑步长定义为后缀乘积：</p>
+<p>\[s_{d-1}^{\text{compact}} = 1, \qquad s_k^{\text{compact}} = \prod_{j=k+1}^{d-1} n_j = n_{k+1} \cdot s_{k+1}^{\text{compact}}\]</p>
+<p>观察 <code>ndarray.py</code> 中的 <code>is_compact()</code> 定义：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">return</span> (
+    <span class="hljs-variable language_">self</span>._strides == <span class="hljs-variable language_">self</span>.compact_strides(<span class="hljs-variable language_">self</span>._shape)
+    <span class="hljs-keyword">and</span> prod(<span class="hljs-variable language_">self</span>.shape) == <span class="hljs-variable language_">self</span>._handle.size
+)
+</code></pre>
+<p>为何仅判断步长相等还不够，必须附加 <code>prod(self.shape) == self._handle.size</code>？考虑一个 $4 \times 4$ 的紧凑矩阵（<code>handle.size == 16</code>, <code>strides == (4, 1)</code>），切片取后两行 <code>A[2:4, :]</code>：新视图的 <code>shape = (2, 4)</code>、<code>strides = (4, 1) == compact_strides((2, 4))</code>，但其 <code>offset = 8 != 0</code>！由于底层 C++/CUDA 算子直接读取 <code>a.ptr[0 .. a.size-1]</code> 而不接收 <code>offset</code>，若没有第二项约束，<code>A[2:4, :]</code> 会被误判为紧凑数组并错误地读取前两行数据。通过要求 <code>prod(self.shape) == self._handle.size</code>（结合所有切片均为原内存合法子集），直接从数学上封死了 <code>offset &gt; 0</code> 或尾部存在未用元素的可能性。</p>
+<h3 id="12-四大零拷贝视图算子的严格推导">1.2 四大零拷贝视图算子的严格推导</h3>
+<ol>
+<li>
+<p><strong><code>reshape(new_shape)</code></strong>：</p>
+<ul>
+<li><strong>前提检查</strong>：必须满足 <code>self.is_compact()</code> 且 $\prod n_k = \prod n'_k$，否则抛出 <strong><code>ValueError</code></strong>（注意官方 docstring 明确规定异常类型为 <code>ValueError</code>，不要写成 <code>assert</code>！）。</li>
+<li><strong>为什么非紧凑数组不能零拷贝 <code>reshape</code>？</strong> 考虑一个 $2 \times 3$ 矩阵转置后变为 $3 \times 2$，步长为 <code>(1, 2)</code>。按逻辑行主序展开的物理地址序列是 $[0, 3, 1, 4, 2, 5]$——相邻元素的物理间距交替出现 $+3$ 和 $-2$，无法用任何单一常数步长表示成 $(6,)$ 一维向量。</li>
+<li><strong>新元数据</strong>：<code>shape = new_shape</code>，<code>strides = NDArray.compact_strides(new_shape)</code>，复用 <code>self._handle</code> 与 <code>self._offset</code>。</li>
+</ul>
+</li>
+<li>
+<p><strong><code>permute(new_axes)</code></strong>：</p>
+<ul>
+<li>设置换 $\pi = \text{new\_axes}$ 是 $(0, 1, \dots, d-1)$ 的一个双射。新数组在坐标 $\mathbf{i}'$ 处应等于原数组在坐标 $\mathbf{i}$ 处的值，其中 $i_{\pi(k)} = i'_k$。代入寻址公式：
+\[\operatorname{addr}(\mathbf{i}) = o + \sum_{k=0}^{d-1} i_{\pi(k)} \cdot s_{\pi(k)} = o + \sum_{k=0}^{d-1} i'_k \cdot s_{\pi(k)}\]</li>
+<li>因此只需同步重排形状与步长元组：
+\[n'_k = n_{\pi(k)}, \qquad s'_k = s_{\pi(k)}, \qquad o' = o\]</li>
+</ul>
+</li>
+<li>
+<p><strong><code>broadcast_to(new_shape)</code></strong>：</p>
+<ul>
+<li>要求维数相同（<code>len(new_shape) == self.ndim</code>），且对每一维 $k$，要么 $n'_k = n_k$，要么 $n_k = 1$。</li>
+<li>当 $n_k = 1$ 被扩展为 $n'_k > 1$ 时，逻辑坐标 $i'_k \in \{0, 1, \dots, n'_k - 1\}$ 必须全部映射到唯一元素 $i_k = 0$。令 $s'_k = 0$，则 $i'_k \cdot s'_k \equiv 0$，零拷贝实现广播！</li>
+<li><strong>细节陷阱</strong>：若某维本身满足 $n_k = 1$ 且 $n'_k = 1$（形状未变），应优先走 <code>if old_s == new_s: keep stride</code> 而非强行置零 <code>stride = 0</code>，否则会把原本紧凑的 <code>(1, 4)</code> 数组广播到 <code>(1, 4)</code> 时破坏其 <code>compact_strides = (4, 1)</code>，诱发后续不必要的 <code>.compact()</code> 拷贝。</li>
+</ul>
+</li>
+<li>
+<p><strong><code>__getitem__(slices)</code></strong>：</p>
+<ul>
+<li>起始代码已将任意切片、整数与负下标归一化为显式非负 <code>slice(start, stop, step)</code> 元组，满足 <code>0 &lt;= start &lt; stop &lt;= shape[k]</code> 且 <code>step &gt; 0</code>。</li>
+<li>新视图的第 $k$ 维有效下标集合为 $\{\text{start}_k + j \cdot \text{step}_k \mid \text{start}_k + j \cdot \text{step}_k < \text{stop}_k\}$，元素个数为向上取整：
+\[n'_k = \left\lceil \frac{\text{stop}_k - \text{start}_k}{\text{step}_k} \right\rceil = \frac{\text{stop}_k - \text{start}_k + \text{step}_k - 1}{\text{step}_k}\]</li>
+<li>将 $i_k = \text{start}_k + i'_k \cdot \text{step}_k$ 代入原寻址公式，按常数项与变量项拆分：
+\[\operatorname{addr}(\mathbf{i}') = o + \sum_{k=0}^{d-1} (\text{start}_k + i'_k \cdot \text{step}_k) s_k = \underbrace{\left(o + \sum_{k=0}^{d-1} \text{start}_k \cdot s_k\right)}_{o'} + \sum_{k=0}^{d-1} i'_k \cdot \underbrace{(\text{step}_k \cdot s_k)}_{s'_k}\]</li>
+<li><strong>链式切片不变量</strong>：务必在 <code>self._offset</code> 基础上<strong>累加</strong>偏移量（而非覆盖），这样 <code>A[1:, 2:][::2, 1:]</code> 的二次切片才能正确叠加偏移。</li>
+</ul>
+</li>
+</ol>
+<div class="callout"><p><strong>工程避坑提醒（Part 1）</strong>：切勿在 <code>__getitem__</code> 中调用 <code>self.as_strided(new_shape, new_strides)</code>！因为 <code>as_strided()</code> 固定沿用 <code>self._offset</code> 而不会更新 <code>offset</code>，必须直接调用 <code>NDArray.make(new_shape, strides=new_strides, device=self.device, handle=self._handle, offset=new_offset)</code>。</p>
+</div>
+<details class="problem-details"><summary>Part 1 完整参考实现与边界校验解析（<code>python/needle/backend_ndarray/ndarray.py</code>）</summary><div class="details-body"><pre><code class="hljs language-python">    <span class="hljs-keyword">def</span> <span class="hljs-title function_">reshape</span>(<span class="hljs-params">self, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.is_compact() <span class="hljs-keyword">or</span> prod(<span class="hljs-variable language_">self</span>.shape) != prod(new_shape):
+            <span class="hljs-keyword">raise</span> ValueError(
+                <span class="hljs-string">f&quot;Cannot reshape array of shape <span class="hljs-subst">{self.shape}</span> (compact=<span class="hljs-subst">{self.is_compact()}</span>) &quot;</span>
+                <span class="hljs-string">f&quot;into shape <span class="hljs-subst">{new_shape}</span>&quot;</span>
+            )
+        <span class="hljs-keyword">return</span> NDArray.make(
+            new_shape,
+            strides=NDArray.compact_strides(new_shape),
+            device=<span class="hljs-variable language_">self</span>.device,
+            handle=<span class="hljs-variable language_">self</span>._handle,
+            offset=<span class="hljs-variable language_">self</span>._offset,
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">permute</span>(<span class="hljs-params">self, new_axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(new_axes) == <span class="hljs-variable language_">self</span>.ndim, <span class="hljs-string">&quot;new_axes length must match ndim&quot;</span>
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">sorted</span>(new_axes) == <span class="hljs-built_in">list</span>(<span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.ndim)), <span class="hljs-string">&quot;new_axes must be a permutation of axes&quot;</span>
+        new_shape = <span class="hljs-built_in">tuple</span>(<span class="hljs-variable language_">self</span>._shape[i] <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> new_axes)
+        new_strides = <span class="hljs-built_in">tuple</span>(<span class="hljs-variable language_">self</span>._strides[i] <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> new_axes)
+        <span class="hljs-keyword">return</span> NDArray.make(
+            new_shape,
+            strides=new_strides,
+            device=<span class="hljs-variable language_">self</span>.device,
+            handle=<span class="hljs-variable language_">self</span>._handle,
+            offset=<span class="hljs-variable language_">self</span>._offset,
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">broadcast_to</span>(<span class="hljs-params">self, new_shape: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(new_shape) == <span class="hljs-variable language_">self</span>.ndim, <span class="hljs-string">&quot;broadcast_to requires same number of dimensions&quot;</span>
+        new_strides = []
+        <span class="hljs-keyword">for</span> old_s, new_s, stride <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(<span class="hljs-variable language_">self</span>._shape, new_shape, <span class="hljs-variable language_">self</span>._strides):
+            <span class="hljs-keyword">if</span> old_s == new_s:
+                new_strides.append(stride)
+            <span class="hljs-keyword">elif</span> old_s == <span class="hljs-number">1</span>:
+                new_strides.append(<span class="hljs-number">0</span>)
+            <span class="hljs-keyword">else</span>:
+                <span class="hljs-keyword">raise</span> AssertionError(
+                    <span class="hljs-string">f&quot;Cannot broadcast dimension of size <span class="hljs-subst">{old_s}</span> to <span class="hljs-subst">{new_s}</span>&quot;</span>
+                )
+        <span class="hljs-keyword">return</span> NDArray.make(
+            new_shape,
+            strides=<span class="hljs-built_in">tuple</span>(new_strides),
+            device=<span class="hljs-variable language_">self</span>.device,
+            handle=<span class="hljs-variable language_">self</span>._handle,
+            offset=<span class="hljs-variable language_">self</span>._offset,
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getitem__</span>(<span class="hljs-params">self, idxs: <span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span> | <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span> | <span class="hljs-built_in">slice</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+        <span class="hljs-comment"># (官方预处理代码：将所有索引统一转为非负显式 slice 元组)</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">isinstance</span>(idxs, <span class="hljs-built_in">tuple</span>):
+            idxs = (idxs,)
+        idxs = <span class="hljs-built_in">tuple</span>(
+            s + <span class="hljs-variable language_">self</span>.shape[i] <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(s, <span class="hljs-built_in">int</span>) <span class="hljs-keyword">and</span> s &lt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> s
+            <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(idxs)
+        )
+        slices = <span class="hljs-built_in">tuple</span>(
+            [
+                <span class="hljs-variable language_">self</span>.process_slice(s, i) <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(s, <span class="hljs-built_in">slice</span>) <span class="hljs-keyword">else</span> <span class="hljs-built_in">slice</span>(s, s + <span class="hljs-number">1</span>, <span class="hljs-number">1</span>)
+                <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(idxs)
+            ]
+        )
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(slices) == <span class="hljs-variable language_">self</span>.ndim, <span class="hljs-string">&quot;Need indexes equal to number of dimensions&quot;</span>
+
+        new_shape = <span class="hljs-built_in">tuple</span>(
+            (s.stop - s.start + s.step - <span class="hljs-number">1</span>) // s.step <span class="hljs-keyword">for</span> s <span class="hljs-keyword">in</span> slices
+        )
+        new_strides = <span class="hljs-built_in">tuple</span>(
+            stride * s.step <span class="hljs-keyword">for</span> stride, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(<span class="hljs-variable language_">self</span>._strides, slices)
+        )
+        new_offset = <span class="hljs-variable language_">self</span>._offset + <span class="hljs-built_in">sum</span>(
+            stride * s.start <span class="hljs-keyword">for</span> stride, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(<span class="hljs-variable language_">self</span>._strides, slices)
+        )
+        <span class="hljs-keyword">return</span> NDArray.make(
+            new_shape,
+            strides=new_strides,
+            device=<span class="hljs-variable language_">self</span>.device,
+            handle=<span class="hljs-variable language_">self</span>._handle,
+            offset=new_offset,
+        )
+</code></pre>
+<p><strong>核心验证用例自查</strong>：</p>
+<ul>
+<li><code>A = NDArray(np.arange(16).reshape(4, 4))</code>：
+<ul>
+<li><code>A[1:4:2, 0:4:3]</code>：归一化切片 <code>(slice(1,4,2), slice(0,4,3))</code>，<code>new_shape = ((4-1+1)//2, (4-0+2)//3) = (2, 2)</code>，<code>new_strides = (8, 3)</code>，<code>new_offset = 1*4 + 0*1 = 4</code>，对应物理下标 <code>[4, 7, 12, 15]</code>。</li>
+<li><code>A[2, 2]</code>：归一化为 <code>(slice(2,3,1), slice(2,3,1))</code>，<code>new_shape = (1, 1)</code>，维数仍保持 2D。</li>
+<li>切片后再切片：<code>A[1:, 1:][1::2, ::2]</code> 两次 <code>offset</code> 线性相加，步长相乘，完全不拷贝内存。</li>
+</ul>
+</li>
+</ul>
+</div></details>
+<h2 id="二cpu-后端里程表进位算法模板化算子与归约parts-24">二、CPU 后端：里程表进位算法、模板化算子与归约（Parts 2–4）</h2>
+<h3 id="21-compact-与-setitem-的-cpu-硬件访存与-o1-均摊步进">2.1 <code>Compact</code> 与 <code>Setitem</code> 的 CPU 硬件访存与 $O(1)$ 均摊步进</h3>
+<p>在 CPU 上遍历任意 $d$ 维跨步数组有两种经典算法：</p>
+<ol>
+<li><strong>除法取模反解（Division-Modulo Decoding）</strong>：对每个线性下标 <code>cnt</code>，用 $d$ 次整数除法 <code>/</code> 和取模 <code>%</code> 反算多维坐标再乘步长求和。在 x86-64 CPU 上，64 位整数除法指令 <code>div</code> 延迟高达 <strong>20–40 个时钟周期</strong>且不可完全流水化，当 $d=6$（如 <code>im2col</code>）时，仅地址计算就会吞噬上百周期。</li>
+<li><strong>里程表增量进位法（Odometer Carry Increment）</strong>：维护当前多维坐标向量 <code>idx[0..d-1]</code> 与当前跨步物理位置 <code>strided_pos</code>（初始值为 <code>offset</code>）。每次访问完后：
+<ul>
+<li>末维 <code>idx[d-1]</code> 加 1，同时 <code>strided_pos += strides[d-1]</code>；</li>
+<li>若 <code>idx[d-1] &lt; shape[d-1]</code>，立即 <code>break</code>（覆盖绝大多数迭代，无除法、仅 1 次整数加法！）；</li>
+<li>若发生溢出（<code>idx[k] == shape[k]</code>），将 <code>strided_pos</code> 回退 <code>shape[k] * strides[k]</code>，<code>idx[k]</code> 归零，继续向高位 <code>k - 1</code> 进位。</li>
+</ul>
+</li>
+</ol>
+<p><strong>均摊复杂度证明</strong>：在遍历总计 $N = \prod_{k=0}^{d-1} n_k$ 个元素时，第 $k$ 维发生进位的次数为 $\prod_{j=0}^{k} n_j$。若最内维 $n_{d-1} \ge 2$，总进位步数满足几何级数上界 $< 2N$，即<strong>每元素均摊指针步进次数严格为 $O(1)$</strong>，完全消除了整数除法指令！</p>
+<p>此外，由于 <code>Compact</code>（跨步读 $\to$ 连续写）、<code>EwiseSetitem</code>（连续读 $\to$ 跨步写）与 <code>ScalarSetitem</code>（常量 $\to$ 跨步写）共享完全相同的 <code>(cnt, strided_pos)</code> 遍历轨迹，只需编写一个内联模板辅助函数 <code>StridedLoop</code>，即可零开销复用全部三者。</p>
+<h3 id="22-逐元素标量算子与归约的工程细节parts-34">2.2 逐元素、标量算子与归约的工程细节（Parts 3–4）</h3>
+<ul>
+<li><strong>模板化 Functor 零抽象开销</strong>：C++ 编译期模板实例化（<code>template &lt;typename Op&gt;</code>）会将每个 Functor 内联展开为与手写循环完全等价的机器码，并允许编译器对连续数组直接生成 AVX2/NEON 向量化指令（例如 <code>EwiseMul</code> 一次处理 8 个 <code>float32</code>）。</li>
+<li><strong>布尔比较返回值规范</strong>：<code>EwiseEq</code>、<code>ScalarEq</code>、<code>EwiseGe</code>、<code>ScalarGe</code> 必须将 <code>bool</code> 结果显式转为 <code>scalar_t</code>（<code>1.0f</code> 或 <code>0.0f</code>），与 <code>ndarray_backend_numpy.py</code> 的 <code>.astype(np.float32)</code> 严格对齐。</li>
+<li><strong><code>ReduceMax</code> 的经典全负数陷阱</strong>：在 <code>ReduceMax(a, out, reduce_size)</code> 中，<strong>严禁将局部最大值初始化为 <code>0.0f</code> 或 <code>INT_MIN</code></strong>！如果输入数组全部为负浮点数（例如 <code>[-3.5, -1.2, -9.8]</code>），初始化为 <code>0.0f</code> 会错误返回 <code>0.0f</code>。正确做法是以当前归约块的首元素 <code>scalar_t max_val = a.ptr[base]</code> 初始化，循环从 <code>j = 1</code> 开始比较。</li>
+</ul>
+<details class="problem-details"><summary>Parts 2–4 完整参考实现与 pybind11 绑定（<code>src/ndarray_backend_cpu.cc</code>）</summary><div class="details-body"><pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;algorithm&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cmath&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstdint&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> needle {
+<span class="hljs-keyword">namespace</span> cpu {
+
+<span class="hljs-comment">// 通用里程表增量进位遍历器：O(1) 均摊指针推进，支持任意维度（含 6D im2col）</span>
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Fn&gt;
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">StridedLoop</span><span class="hljs-params">(<span class="hljs-type">const</span> std::vector&lt;<span class="hljs-type">int32_t</span>&gt;&amp; shape,
+                        <span class="hljs-type">const</span> std::vector&lt;<span class="hljs-type">int32_t</span>&gt;&amp; strides,
+                        <span class="hljs-type">size_t</span> offset, Fn fn)</span> </span>{
+  <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> ndim = shape.<span class="hljs-built_in">size</span>();
+  <span class="hljs-type">size_t</span> total = <span class="hljs-number">1</span>;
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> d = <span class="hljs-number">0</span>; d &lt; ndim; d++) {
+    total *= <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(shape[d]);
+  }
+  <span class="hljs-keyword">if</span> (total == <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span>;
+
+  <span class="hljs-function">std::vector&lt;<span class="hljs-type">int32_t</span>&gt; <span class="hljs-title">idx</span><span class="hljs-params">(ndim, <span class="hljs-number">0</span>)</span></span>;
+  <span class="hljs-type">int64_t</span> strided_pos = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(offset);
+
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> cnt = <span class="hljs-number">0</span>; cnt &lt; total; cnt++) {
+    <span class="hljs-built_in">fn</span>(cnt, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(strided_pos));
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> d = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(ndim) - <span class="hljs-number">1</span>; d &gt;= <span class="hljs-number">0</span>; d--) {
+      idx[d]++;
+      strided_pos += strides[d];
+      <span class="hljs-keyword">if</span> (idx[d] &lt; shape[d]) {
+        <span class="hljs-keyword">break</span>;
+      }
+      strided_pos -= <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(shape[d]) * strides[d];
+      idx[d] = <span class="hljs-number">0</span>;
+    }
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Compact</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+             std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-built_in">StridedLoop</span>(shape, strides, offset, [&amp;](<span class="hljs-type">size_t</span> cnt, <span class="hljs-type">size_t</span> pos) {
+    out-&gt;ptr[cnt] = a.ptr[pos];
+  });
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseSetitem</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                  std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-built_in">StridedLoop</span>(shape, strides, offset, [&amp;](<span class="hljs-type">size_t</span> cnt, <span class="hljs-type">size_t</span> pos) {
+    out-&gt;ptr[pos] = a.ptr[cnt];
+  });
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarSetitem</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">size_t</span> size, <span class="hljs-type">scalar_t</span> val, AlignedArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                   std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  (<span class="hljs-type">void</span>)size;  <span class="hljs-comment">// 等于 prod(shape)</span>
+  <span class="hljs-built_in">StridedLoop</span>(shape, strides, offset, [&amp;](<span class="hljs-type">size_t</span> <span class="hljs-comment">/*cnt*/</span>, <span class="hljs-type">size_t</span> pos) {
+    out-&gt;ptr[pos] = val;
+  });
+}
+
+<span class="hljs-comment">// ---------- Part 3: 模板化逐元素与标量算子 ----------</span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Fn&gt;
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">EwiseBinary</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out, Fn fn)</span> </span>{
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; a.size; i++) {
+    out-&gt;ptr[i] = <span class="hljs-built_in">fn</span>(a.ptr[i], b.ptr[i]);
+  }
+}
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Fn&gt;
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">ScalarBinary</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out, Fn fn)</span> </span>{
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; a.size; i++) {
+    out-&gt;ptr[i] = <span class="hljs-built_in">fn</span>(a.ptr[i], val);
+  }
+}
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Fn&gt;
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">EwiseUnary</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, Fn fn)</span> </span>{
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; a.size; i++) {
+    out-&gt;ptr[i] = <span class="hljs-built_in">fn</span>(a.ptr[i]);
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseMul</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseBinary</span>(a, b, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> x * y; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarMul</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">ScalarBinary</span>(a, val, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> x * y; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseDiv</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseBinary</span>(a, b, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> x / y; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarDiv</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">ScalarBinary</span>(a, val, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> x / y; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarPower</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">ScalarBinary</span>(a, val, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">pow</span>(x, y); });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseMaximum</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseBinary</span>(a, b, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">max</span>(x, y); });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarMaximum</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">ScalarBinary</span>(a, val, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) { <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">max</span>(x, y); });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseEq</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseBinary</span>(a, b, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) -&gt; <span class="hljs-type">scalar_t</span> { <span class="hljs-keyword">return</span> x == y ? <span class="hljs-number">1.0f</span> : <span class="hljs-number">0.0f</span>; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarEq</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">ScalarBinary</span>(a, val, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) -&gt; <span class="hljs-type">scalar_t</span> { <span class="hljs-keyword">return</span> x == y ? <span class="hljs-number">1.0f</span> : <span class="hljs-number">0.0f</span>; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseGe</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseBinary</span>(a, b, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) -&gt; <span class="hljs-type">scalar_t</span> { <span class="hljs-keyword">return</span> x &gt;= y ? <span class="hljs-number">1.0f</span> : <span class="hljs-number">0.0f</span>; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarGe</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">scalar_t</span> val, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">ScalarBinary</span>(a, val, out, [](<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y) -&gt; <span class="hljs-type">scalar_t</span> { <span class="hljs-keyword">return</span> x &gt;= y ? <span class="hljs-number">1.0f</span> : <span class="hljs-number">0.0f</span>; });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseLog</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseUnary</span>(a, out, [](<span class="hljs-type">scalar_t</span> x) { <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">log</span>(x); });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseExp</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseUnary</span>(a, out, [](<span class="hljs-type">scalar_t</span> x) { <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">exp</span>(x); });
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseTanh</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out)</span> </span>{
+  <span class="hljs-built_in">EwiseUnary</span>(a, out, [](<span class="hljs-type">scalar_t</span> x) { <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">tanh</span>(x); });
+}
+
+<span class="hljs-comment">// ---------- Part 4: 连续块归约算子 ----------</span>
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceMax</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; out-&gt;size; i++) {
+    <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> base = i * reduce_size;
+    <span class="hljs-type">scalar_t</span> max_val = a.ptr[base];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">1</span>; j &lt; reduce_size; j++) {
+      <span class="hljs-keyword">if</span> (a.ptr[base + j] &gt; max_val) {
+        max_val = a.ptr[base + j];
+      }
+    }
+    out-&gt;ptr[i] = max_val;
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceSum</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, AlignedArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; out-&gt;size; i++) {
+    <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> base = i * reduce_size;
+    <span class="hljs-type">scalar_t</span> sum_val = <span class="hljs-number">0.0f</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; reduce_size; j++) {
+      sum_val += a.ptr[base + j];
+    }
+    out-&gt;ptr[i] = sum_val;
+  }
+}
+
+}  <span class="hljs-comment">// namespace cpu</span>
+}  <span class="hljs-comment">// namespace needle</span>
+</code></pre>
+<p><strong>提醒</strong>：别忘了在 <code>PYBIND11_MODULE(ndarray_backend_cpu, m)</code> 末尾取消 <code>ewise_mul</code> 到 <code>reduce_sum</code> 的全部 <code>m.def(...)</code> 注释！</p>
+</div></details>
+<h2 id="三cpu-矩阵乘法4d-分块内存布局对齐与-simd-向量化part-5">三、CPU 矩阵乘法：4D 分块内存布局、对齐与 SIMD 向量化（Part 5）</h2>
+<h3 id="31-为什么-4d-分块布局-aligneddot-能带来-2040-倍加速">3.1 为什么 4D 分块布局 + <code>AlignedDot</code> 能带来 20–40 倍加速？</h3>
+<p>先看朴素行主序矩阵乘法 $C = A B$（$A \in \mathbb{R}^{m \times n}, B \in \mathbb{R}^{n \times p}$）的经典 <code>i-j-k</code> 循环为什么慢如蜗牛：</p>
+<ul>
+<li>内层循环按列访问 $B[k][j]$，每次步进 $p$ 个浮点数（当 $p=1024$ 时跨越 $4096$ 字节 = 整整一页内存！）。</li>
+<li>CPU 每次 Cache Miss 会拉取整条 <strong>64 字节 Cache Line（16 个 <code>float32</code>）</strong>，但内层循环只用掉其中 4 字节，另外 60 字节在被再次使用前就被逐出 L1d Cache——<strong>有效带宽利用率暴跌至 $1/16$</strong>！</li>
+</ul>
+<p>在 <code>ndarray.py</code> 的 <code>__matmul__</code> 中，当 $m, n, p$ 均是 <code>TILE = 8</code> 的倍数时，框架巧妙利用零拷贝视图 + <code>compact()</code> 把矩阵重排为 <strong>4D Tile-Major（块内连续）物理布局</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">tile</span>(<span class="hljs-params">a, tile</span>):
+    <span class="hljs-keyword">return</span> a.as_strided(
+        (a.shape[<span class="hljs-number">0</span>] // tile, a.shape[<span class="hljs-number">1</span>] // tile, tile, tile),
+        (a.shape[<span class="hljs-number">1</span>] * tile, tile, a.shape[<span class="hljs-number">1</span>], <span class="hljs-number">1</span>),
+    )
+</code></pre>
+<p>对照一下重排前后的物理内存排布：</p>
+<pre><code class="hljs language-text">传统 2D Row-Major (A: M x N)                    4D Tiled Contiguous (A: M/8 x N/8 x 8 x 8)
++--------+--------+--------+                    +-----------------------------------------+
+| Row 0: | T(0,0) | T(0,1) | ... (跨度 N)       | Tile(0,0): 8x8=64 floats = 256B 严格连续 |
+| Row 1: | T(0,0) | T(0,1) | ...                |   Row0(32B) Row1(32B) ... Row7(32B)     |
+|  ...   |        |        |                    +-----------------------------------------+
+| Row 7: | T(0,0) | T(0,1) | ...                | Tile(0,1): 8x8=64 floats = 256B 严格连续 |
++--------+--------+--------+                    +-----------------------------------------+
+访问 8x8 子块需跳跨 8 条不相邻缓存行               每个 8x8 子块精确占据 4 条连续 64B 缓存行
+                                                且由 posix_memalign 保证 256B 首地址对齐！
+</code></pre>
+<h3 id="32-aligneddot-的三大编译器微架构协同机制">3.2 <code>AlignedDot</code> 的三大编译器/微架构协同机制</h3>
+<p>当 <code>TILE = 8</code> 且 <code>ELEM_SIZE = 4</code> 时，每行恰好为 $8 \times 4 = 32$ 字节 = <strong>256 位</strong>——这正好等于现代 x86-64 CPU 的一条 <strong>AVX2 向量寄存器（<code>ymm0</code>–<code>ymm15</code>）</strong>宽度（可同时装入 8 个 <code>float32</code>）！</p>
+<p><code>AlignedDot</code> 起始代码提供的三条编译提示缺一不可：</p>
+<ol>
+<li><strong><code>__restrict__</code> 消除指针别名（Pointer Aliasing）</strong>：若没有 <code>__restrict__</code>，C++ 标准允许 <code>out</code> 与 <code>a</code>/<code>b</code> 在内存中重叠，编译器被迫在每次写入 <code>out[i][j]</code> 后重新从内存重载 <code>a</code> 和 <code>b</code>，完全无法将 <code>out</code> 的 8 行（8 个 <code>ymm</code> 寄存器）常驻寄存器文件。加上 <code>__restrict__</code> 后，编译器得以放心地把 <code>out</code> 的 $8 \times 8$ 累加器全程保留在 8 个 <code>ymm</code> 向量寄存器中，直到整个 <code>AlignedDot</code> 结束才写回一次！</li>
+<li><strong><code>__builtin_assume_aligned(ptr, TILE * ELEM_SIZE)</code>（32 字节对齐保证）</strong>：因为每个 Tile 占 $64 \times 4 = 256$ 字节，而 <code>AlignedArray</code> 首地址由 <code>posix_memalign(..., 256, ...)</code> 分配，因此<strong>每一个 Tile 的首地址及 Tile 内每一行的首地址都严格是 32 字节的整数倍</strong>！编译器据此省去非对齐处理的标量前导/尾随循环（peeling/epilogue loop），直接生成对齐向量指令 <code>vmovaps</code> + <code>vbroadcastss</code> + <code>vfmadd231ps</code>。</li>
+<li><strong>内层循环采用 <code>i-k-j</code> 序实现“标量广播 × 整行向量 FMA”</strong>：
+<ul>
+<li>固定 $i \in [0, 8)$、$k \in [0, 8)$，将标量 <code>a[i * 8 + k]</code> 广播到一条 <code>ymm</code> 寄存器（<code>vbroadcastss</code>）；</li>
+<li>将连续的整行 <code>b[k * 8 + 0..7]</code> 一次载入 <code>ymm</code>（<code>vmovaps</code>）；</li>
+<li>执行单条融合乘加 <code>vfmadd231ps</code> 更新 <code>out[i * 8 + 0..7]</code>。</li>
+<li>在 <code>clang++ -O3</code> 下，整个 $8 \times 8 \times 8$ 微内核会被完全展开（fully unrolled），<strong>单次 <code>AlignedDot</code> 执行 512 次乘加（1024 FLOPs）只需 64 条 FMA 向量指令</strong>，L1d 命中率接近 100%！</li>
+</ul>
+</li>
+</ol>
+<h3 id="33-matmultiled-的-4d-块基址与输出清零陷阱">3.3 <code>MatmulTiled</code> 的 4D 块基址与输出清零陷阱</h3>
+<p>设分块网格尺寸为 $M_T = m / T, \; N_T = n / T, \; P_T = p / T$，单块元素数 $T^2 = \text{TILE} \times \text{TILE}$。在紧凑 4D 数组中，第 $(r, c)$ 个子块的一维首地址为 $(r \cdot C_{\text{tiles}} + c) \cdot T^2$：</p>
+<ul>
+<li><code>A</code> 块 $(i, k)$ 基址：<code>a.ptr + (static_cast&lt;size_t&gt;(i) * N_T + k) * (TILE * TILE)</code></li>
+<li><code>B</code> 块 $(k, j)$ 基址：<code>b.ptr + (static_cast&lt;size_t&gt;(k) * P_T + j) * (TILE * TILE)</code></li>
+<li><code>out</code> 块 $(i, j)$ 基址：<code>out-&gt;ptr + (static_cast&lt;size_t&gt;(i) * P_T + j) * (TILE * TILE)</code></li>
+</ul>
+<div class="callout"><p><strong>高频 Bug 排查（<code>test_matmul_tiled</code> 失败常见原因）</strong>：</p>
+<ol>
+<li><strong>忘记初始化 <code>out</code> 为 0</strong>：<code>AlignedArray</code> 底层调用 <code>posix_memalign</code> 分配未清零的脏内存，而 <code>AlignedDot</code> 执行的是 <code>+=</code> 累加，若不在 <code>MatmulTiled</code> 开头执行 <code>std::fill(out-&gt;ptr, out-&gt;ptr + (size_t)m * p, 0.0f)</code>，结果必定包含随机垃圾值。</li>
+<li><strong>非方阵分块网格写错行跨度</strong>：当 $m \ne n \ne p$ 时，切勿把 <code>a</code> 的块步长 <code>N_T</code> 误写成 <code>P_T</code> 或 <code>M_T</code>！<code>test_matmul_tiled</code> 专门测试了非方阵网格。</li>
+</ol>
+</div>
+<details class="problem-details"><summary>Part 5 完整参考实现：<code>Matmul</code>、<code>AlignedDot</code> 与 <code>MatmulTiled</code>（<code>src/ndarray_backend_cpu.cc</code>）</summary><div class="details-body"><pre><code class="hljs language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Matmul</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out, <span class="hljs-type">uint32_t</span> m, <span class="hljs-type">uint32_t</span> n,
+            <span class="hljs-type">uint32_t</span> p)</span> </span>{
+  std::<span class="hljs-built_in">fill</span>(out-&gt;ptr, out-&gt;ptr + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(m) * p, <span class="hljs-number">0.0f</span>);
+  <span class="hljs-comment">// 采用 i-k-j 循环序：内层 j 同时连续访问 b[k, j] 与 out[i, j]，显著优于 i-j-k</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; m; i++) {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> k = <span class="hljs-number">0</span>; k &lt; n; k++) {
+      <span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span> a_ik = a.ptr[<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(i) * n + k];
+      <span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* b_row = b.ptr + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(k) * p;
+      <span class="hljs-type">scalar_t</span>* out_row = out-&gt;ptr + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(i) * p;
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> j = <span class="hljs-number">0</span>; j &lt; p; j++) {
+        out_row[j] += a_ik * b_row[j];
+      }
+    }
+  }
+}
+
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">AlignedDot</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span>* __restrict__ a,
+                       <span class="hljs-type">const</span> <span class="hljs-type">float</span>* __restrict__ b,
+                       <span class="hljs-type">float</span>* __restrict__ out)</span> </span>{
+  a = (<span class="hljs-type">const</span> <span class="hljs-type">float</span>*)__builtin_assume_aligned(a, TILE * ELEM_SIZE);
+  b = (<span class="hljs-type">const</span> <span class="hljs-type">float</span>*)__builtin_assume_aligned(b, TILE * ELEM_SIZE);
+  out = (<span class="hljs-type">float</span>*)__builtin_assume_aligned(out, TILE * ELEM_SIZE);
+
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; TILE; i++) {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> k = <span class="hljs-number">0</span>; k &lt; TILE; k++) {
+      <span class="hljs-type">const</span> <span class="hljs-type">float</span> a_ik = a[i * TILE + k];
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; TILE; j++) {
+        out[i * TILE + j] += a_ik * b[k * TILE + j];
+      }
+    }
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">MatmulTiled</span><span class="hljs-params">(<span class="hljs-type">const</span> AlignedArray&amp; a, <span class="hljs-type">const</span> AlignedArray&amp; b, AlignedArray* out, <span class="hljs-type">uint32_t</span> m,
+                 <span class="hljs-type">uint32_t</span> n, <span class="hljs-type">uint32_t</span> p)</span> </span>{
+  std::<span class="hljs-built_in">fill</span>(out-&gt;ptr, out-&gt;ptr + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(m) * p, <span class="hljs-number">0.0f</span>);
+  <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> M_T = m / TILE;
+  <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> N_T = n / TILE;
+  <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> P_T = p / TILE;
+  <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> tile_elems = TILE * TILE;
+
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; M_T; i++) {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; P_T; j++) {
+      <span class="hljs-type">float</span>* out_tile = out-&gt;ptr + (i * P_T + j) * tile_elems;
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> k = <span class="hljs-number">0</span>; k &lt; N_T; k++) {
+        <span class="hljs-type">const</span> <span class="hljs-type">float</span>* a_tile = a.ptr + (i * N_T + k) * tile_elems;
+        <span class="hljs-type">const</span> <span class="hljs-type">float</span>* b_tile = b.ptr + (k * P_T + j) * tile_elems;
+        <span class="hljs-built_in">AlignedDot</span>(a_tile, b_tile, out_tile);
+      }
+    }
+  }
+}
+</code></pre>
+</div></details>
+<h2 id="四cuda-后端无状态坐标反解cudavec-与并行原语parts-68">四、CUDA 后端：无状态坐标反解、<code>CudaVec</code> 与并行原语（Parts 6–8）</h2>
+<h3 id="41-simt-架构下的无状态跨步寻址compactkernel-setitem">4.1 SIMT 架构下的无状态跨步寻址（<code>CompactKernel</code> / <code>Setitem</code>）</h3>
+<p>在 GPU 的 SIMT（Single Instruction, Multiple Threads）执行模型中，数万个线程以 32 线程为一组（Warp）并发执行，彼此没有前后序依赖，因此无法像 CPU 那样靠里程表递推。每个线程必须仅凭自己的全局线性编号：</p>
+<p>\[\text{gid} = \text{blockIdx.x} \cdot \text{blockDim.x} + \text{threadIdx.x}\]</p>
+<p>以<strong>纯函数</strong>形式直接还原出多维逻辑坐标 $(i_0, i_1, \dots, i_{d-1})$ 并计算跨步物理位置。由于紧凑数组按混合进制（Mixed-Radix）编码：</p>
+<p>\[\text{gid} = i_0 (n_1 n_2 \cdots n_{d-1}) + i_1 (n_2 \cdots n_{d-1}) + \dots + i_{d-2} n_{d-1} + i_{d-1}\]</p>
+<p>只需从最末维 $k = d-1$ 向第 $0$ 维逆序做取模与整除，即可一步提取出每一维坐标而<strong>无需预计算紧凑步长数组</strong>：</p>
+<p>\[\text{rem} \leftarrow \text{gid}; \qquad \text{for } k = d-1 \text{ down to } 0:\quad i_k = \text{rem} \bmod n_k, \quad \text{rem} \leftarrow \lfloor \text{rem} / n_k \rfloor, \quad \text{pos} \mathrel{+}= i_k \cdot s_k\]</p>
+<p><strong>数值手算验证</strong>：设 3D 数组 <code>shape = (2, 3, 4)</code>、<code>strides = (12, 1, 3)</code>（转置后二三维）、<code>offset = 5</code>，求线程 <code>gid = 17</code> 的跨步偏移：</p>
+<ul>
+<li>$k = 2$: $i_2 = 17 \bmod 4 = 1$, $\text{rem} = \lfloor 17 / 4 \rfloor = 4$, $\text{pos} = 5 + 1 \times 3 = 8$</li>
+<li>$k = 1$: $i_1 = 4 \bmod 3 = 1$, $\text{rem} = \lfloor 4 / 3 \rfloor = 1$, $\text{pos} = 8 + 1 \times 1 = 9$</li>
+<li>$k = 0$: $i_0 = 1 \bmod 2 = 1$, $\text{rem} = 0$, $\text{pos} = 9 + 1 \times 12 = 21$
+校验逻辑坐标 $(1, 1, 1)$ 对应的紧凑下标：$1 \times 12 + 1 \times 4 + 1 = 17$，完全吻合！</li>
+</ul>
+<h3 id="42-为什么-cudavec-比-cudamalloc-快几个数量级">4.2 为什么 <code>CudaVec</code> 比 <code>cudaMalloc</code> 快几个数量级？</h3>
+<p>CUDA Kernel 的按值参数（如 36 字节的 <code>CudaVec</code> 结构体）由驱动直接打包写入硬件的 <strong>Constant Memory（常量内存）参数区</strong>，通过指令发射队列随 Kernel Launch 一并送入 GPU。当一个 Warp 内 32 个线程同时读取相同的 <code>shape.data[d]</code> 和 <code>strides.data[d]</code> 时，Constant Cache 在 <strong>单周期内广播给全部 32 线程</strong>，零显存延迟且彻底避免了 <code>cudaMalloc</code> / <code>cudaMemcpy</code> / <code>cudaFree</code> 引入的宿主-设备同步屏障！</p>
+<h3 id="43-parts-78cuda-逐元素核函数与归约性能剖析">4.3 Parts 7–8：CUDA 逐元素核函数与归约性能剖析</h3>
+<ul>
+<li><strong>边界守卫 <code>if (gid &lt; size)</code></strong>：<code>CudaOneDim(size)</code> 启动的线程总数为 $\lceil \text{size} / 256 \rceil \times 256$，最后一个 Block 必然包含多余线程。若遗漏 <code>if (gid &lt; size)</code>，尾块线程越界访问非法显存，会触发异步 <code>cudaErrorIllegalAddress</code> 导致后续所有 CUDA 调用崩溃。</li>
+<li><strong>单精度设备数学函数</strong>：在 CUDA 设备端，<code>powf</code>、<code>fmaxf</code>、<code>logf</code>、<code>expf</code>、<code>tanhf</code> 直接映射到 GPU 单精度 SFU（Special Function Unit）硬件流水线，避免无意提升为双精度 <code>double</code>（消费级与 T4 GPU 的 FP64 算力仅为 FP32 的 $1/32$！）。</li>
+<li><strong>归约（Part 8）的性能权衡</strong>：按作业要求，每个输出元素由 1 个线程顺序循环 <code>reduce_size</code> 次即可完全通过测试。但从系统角度看，当执行 <code>A.sum(axis=None)</code> 时，<code>out-&gt;size == 1</code>，整个 GPU（例如 T4 的 40 个 SM、2560 个 CUDA Core）上<strong>只有 1 个线程在工作</strong>！生产级库（CUB / PyTorch）会采用两阶段树形归约：先在 Block 内通过 Shared Memory 与 Warp Shuffle 指令（<code>__shfl_down_sync(0xffffffff, val, offset)</code>）在 $O(\log B)$ 步内并行归约局部块，再用第二个 Kernel 聚合各 Block 的部分和。</li>
+</ul>
+<details class="problem-details"><summary>Parts 6–8 完整参考实现（<code>src/ndarray_backend_cuda.cu</code>）</summary><div class="details-body"><pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cmath&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> needle {
+<span class="hljs-keyword">namespace</span> cuda {
+
+<span class="hljs-comment">// ---------- Part 6: 设备端无状态跨步索引映射 + Compact / Setitem ----------</span>
+
+<span class="hljs-function">__device__ <span class="hljs-keyword">inline</span> <span class="hljs-type">size_t</span> <span class="hljs-title">StridedIndex</span><span class="hljs-params">(<span class="hljs-type">size_t</span> gid, <span class="hljs-type">const</span> CudaVec&amp; shape,
+                                      <span class="hljs-type">const</span> CudaVec&amp; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-type">size_t</span> pos = offset;
+  <span class="hljs-type">size_t</span> rem = gid;
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> d = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(shape.size) - <span class="hljs-number">1</span>; d &gt;= <span class="hljs-number">0</span>; d--) {
+    <span class="hljs-type">size_t</span> coord = rem % <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(shape.data[d]);
+    rem /= <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(shape.data[d]);
+    pos += coord * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(strides.data[d]);
+  }
+  <span class="hljs-keyword">return</span> pos;
+}
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">CompactKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size, CudaVec shape,
+                              CudaVec strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) {
+    out[gid] = a[<span class="hljs-built_in">StridedIndex</span>(gid, shape, strides, offset)];
+  }
+}
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">EwiseSetitemKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size, CudaVec shape,
+                                   CudaVec strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) {
+    out[<span class="hljs-built_in">StridedIndex</span>(gid, shape, strides, offset)] = a[gid];
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">EwiseSetitem</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                  std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(a.size);
+  EwiseSetitemKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, out-&gt;ptr, a.size, <span class="hljs-built_in">VecToCuda</span>(shape),
+                                              <span class="hljs-built_in">VecToCuda</span>(strides), offset);
+}
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">ScalarSetitemKernel</span><span class="hljs-params">(<span class="hljs-type">size_t</span> size, <span class="hljs-type">scalar_t</span> val, <span class="hljs-type">scalar_t</span>* out, CudaVec shape,
+                                    CudaVec strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) {
+    out[<span class="hljs-built_in">StridedIndex</span>(gid, shape, strides, offset)] = val;
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ScalarSetitem</span><span class="hljs-params">(<span class="hljs-type">size_t</span> size, <span class="hljs-type">scalar_t</span> val, CudaArray* out, std::vector&lt;<span class="hljs-type">int32_t</span>&gt; shape,
+                   std::vector&lt;<span class="hljs-type">int32_t</span>&gt; strides, <span class="hljs-type">size_t</span> offset)</span> </span>{
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(size);
+  ScalarSetitemKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(size, val, out-&gt;ptr, <span class="hljs-built_in">VecToCuda</span>(shape),
+                                               <span class="hljs-built_in">VecToCuda</span>(strides), offset);
+}
+
+<span class="hljs-comment">// ---------- Part 7: Functor 模板化 CUDA Elementwise / Scalar 算子 ----------</span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Op&gt;
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">EwiseBinaryKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* b, <span class="hljs-type">scalar_t</span>* out,
+                                  <span class="hljs-type">size_t</span> size, Op op)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = <span class="hljs-built_in">op</span>(a[gid], b[gid]);
+}
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Op&gt;
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">ScalarBinaryKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span> val, <span class="hljs-type">scalar_t</span>* out,
+                                   <span class="hljs-type">size_t</span> size, Op op)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = <span class="hljs-built_in">op</span>(a[gid], val);
+}
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Op&gt;
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">EwiseUnaryKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> size, Op op)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; size) out[gid] = <span class="hljs-built_in">op</span>(a[gid]);
+}
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">MulOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> x * y; } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">DivOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> x / y; } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">PowOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">powf</span>(x, y); } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">MaxOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">fmaxf</span>(x, y); } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">EqOp</span>  { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> x == y ? <span class="hljs-number">1.0f</span> : <span class="hljs-number">0.0f</span>; } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">GeOp</span>  { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x, <span class="hljs-type">scalar_t</span> y)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> x &gt;= y ? <span class="hljs-number">1.0f</span> : <span class="hljs-number">0.0f</span>; } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">LogOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">logf</span>(x); } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">ExpOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">expf</span>(x); } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">TanhOp</span> { <span class="hljs-function">__device__ <span class="hljs-type">scalar_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(<span class="hljs-type">scalar_t</span> x)</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">tanhf</span>(x); } };
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DEFINE_CUDA_EWISE_BINARY(NAME, OP)                                           \
+  void NAME(const CudaArray&amp; a, const CudaArray&amp; b, CudaArray* out) {                \
+    CudaDims dim = CudaOneDim(out-&gt;size);                                            \
+    EwiseBinaryKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, b.ptr, out-&gt;ptr, out-&gt;size, OP{}); \
+  }</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DEFINE_CUDA_SCALAR_BINARY(NAME, OP)                                          \
+  void NAME(const CudaArray&amp; a, scalar_t val, CudaArray* out) {                      \
+    CudaDims dim = CudaOneDim(out-&gt;size);                                            \
+    ScalarBinaryKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, val, out-&gt;ptr, out-&gt;size, OP{}); \
+  }</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DEFINE_CUDA_EWISE_UNARY(NAME, OP)                                            \
+  void NAME(const CudaArray&amp; a, CudaArray* out) {                                    \
+    CudaDims dim = CudaOneDim(out-&gt;size);                                            \
+    EwiseUnaryKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, out-&gt;ptr, out-&gt;size, OP{});     \
+  }</span>
+
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_BINARY</span>(EwiseMul, MulOp)
+<span class="hljs-built_in">DEFINE_CUDA_SCALAR_BINARY</span>(ScalarMul, MulOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_BINARY</span>(EwiseDiv, DivOp)
+<span class="hljs-built_in">DEFINE_CUDA_SCALAR_BINARY</span>(ScalarDiv, DivOp)
+<span class="hljs-built_in">DEFINE_CUDA_SCALAR_BINARY</span>(ScalarPower, PowOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_BINARY</span>(EwiseMaximum, MaxOp)
+<span class="hljs-built_in">DEFINE_CUDA_SCALAR_BINARY</span>(ScalarMaximum, MaxOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_BINARY</span>(EwiseEq, EqOp)
+<span class="hljs-built_in">DEFINE_CUDA_SCALAR_BINARY</span>(ScalarEq, EqOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_BINARY</span>(EwiseGe, GeOp)
+<span class="hljs-built_in">DEFINE_CUDA_SCALAR_BINARY</span>(ScalarGe, GeOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_UNARY</span>(EwiseLog, LogOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_UNARY</span>(EwiseExp, ExpOp)
+<span class="hljs-built_in">DEFINE_CUDA_EWISE_UNARY</span>(EwiseTanh, TanhOp)
+
+<span class="hljs-comment">// ---------- Part 8: CUDA 连续块归约算子 ----------</span>
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">ReduceMaxKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> out_size,
+                                <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; out_size) {
+    <span class="hljs-type">size_t</span> base = gid * reduce_size;
+    <span class="hljs-type">scalar_t</span> max_val = a[base];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">1</span>; j &lt; reduce_size; j++) {
+      max_val = <span class="hljs-built_in">fmaxf</span>(max_val, a[base + j]);
+    }
+    out[gid] = max_val;
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceMax</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+  ReduceMaxKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, out-&gt;ptr, out-&gt;size, reduce_size);
+}
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">ReduceSumKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* a, <span class="hljs-type">scalar_t</span>* out, <span class="hljs-type">size_t</span> out_size,
+                                <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  <span class="hljs-type">size_t</span> gid = blockIdx.x * blockDim.x + threadIdx.x;
+  <span class="hljs-keyword">if</span> (gid &lt; out_size) {
+    <span class="hljs-type">size_t</span> base = gid * reduce_size;
+    <span class="hljs-type">scalar_t</span> sum_val = <span class="hljs-number">0.0f</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; reduce_size; j++) {
+      sum_val += a[base + j];
+    }
+    out[gid] = sum_val;
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ReduceSum</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, CudaArray* out, <span class="hljs-type">size_t</span> reduce_size)</span> </span>{
+  CudaDims dim = <span class="hljs-built_in">CudaOneDim</span>(out-&gt;size);
+  ReduceSumKernel&lt;&lt;&lt;dim.grid, dim.block&gt;&gt;&gt;(a.ptr, out-&gt;ptr, out-&gt;size, reduce_size);
+}
+
+}  <span class="hljs-comment">// namespace cuda</span>
+}  <span class="hljs-comment">// namespace needle</span>
+</code></pre>
+</div></details>
+<h2 id="五cuda-高性能-gemm共享内存分块协作搬运与-2d-寄存器分块part-9">五、CUDA 高性能 GEMM：共享内存分块、协作搬运与 2D 寄存器分块（Part 9）</h2>
+<h3 id="51-roofline-算术强度推导为什么必须三级内存层次协同">5.1 Roofline 算术强度推导：为什么必须三级内存层次协同？</h3>
+<p>以 Colab 标配的 <strong>NVIDIA T4 GPU</strong>（Turing 架构）为例：</p>
+<ul>
+<li>FP32 峰值算力：$P_{\text{peak}} = 8.1 \text{ TFLOP/s}$</li>
+<li>GDDR6 显存带宽：$B_{\text{HBM}} = 320 \text{ GB/s}$</li>
+<li>硬件脊点（Ridge Point）：$\text{AI}^* = P_{\text{peak}} / B_{\text{HBM}} \approx 25.3 \text{ FLOP/Byte}$</li>
+</ul>
+<p>现在逐级计算不同矩阵乘法算法的算术强度（$\text{AI} = \text{FLOPs} / \text{Bytes}$）：</p>
+<ol>
+<li>
+<p><strong>Level 1：朴素每线程算 1 个输出元素</strong>
+每个线程沿 $N$ 维做内积：执行 $2N$ FLOPs，从 Global Memory 读取 $2N$ 个 <code>float32</code>（$8N$ 字节）：
+\[\text{AI}_{\text{naive}} = \frac{2N}{8N} = 0.25 \text{ FLOP/Byte} \implies P_{\max} = 0.25 \times 320 = 80 \text{ GFLOP/s}\]
+<strong>99% 的 GPU 算力在等待显存数据中白白浪费！</strong></p>
+</li>
+<li>
+<p><strong>Level 2：Block 级 Shared Memory 分块（块大小 $L \times L$，沿 $K$ 步长 $S$）</strong>
+每个 Thread Block 负责计算输出矩阵 $C$ 的一个 $L \times L$ 子块。沿 $N$ 维每次推进 $S$ 步：</p>
+<ul>
+<li>协作搬入 $A$ 的 $L \times S$ 子块与 $B$ 的 $S \times L$ 子块到片上 Shared Memory，共读取 $4 \cdot 2LS = 8LS$ 字节；</li>
+<li>在片上完成 $2 L^2 S$ 次 FLOPs：
+\[\text{AI}_{\text{HBM}} = \frac{2 L^2 S}{8 L S} = \frac{L}{4} \text{ FLOP/Byte}\]
+当取 $L = 64$ 时，$\text{AI}_{\text{HBM}} = 16 \text{ FLOP/Byte}$，Global Memory 访存量直降 <strong>64 倍</strong>！</li>
+</ul>
+</li>
+<li>
+<p><strong>Level 3：Thread 级 2D 寄存器分块（每线程计算 $V \times V$ 子块，取 $V = \text{TILE} = 4$）</strong>
+若每线程只算 1 个输出元素，每做 1 次 FMA（2 FLOPs）仍需发射 2 条 Shared Memory 加载指令（<code>LDS</code>），指令吞吐会被 Shared Memory 带宽卡死。让每个线程在寄存器中维护一个 $V \times V$ 的微矩阵累加器 <code>c_reg[V][V]</code>：</p>
+<ul>
+<li>对当前切片内的每个 $k \in [0, S)$，只需从 Shared Memory 读取长度为 $V$ 的向量 <code>a_reg[V]</code> 和 <code>b_reg[V]</code>（共 $2V$ 次 <code>LDS</code>）；</li>
+<li>在寄存器内执行<strong>外积（Outer Product）</strong>更新全部 $V^2$ 个累加器（$V^2$ 条 <code>FFMA</code> 指令 = $2V^2$ FLOPs）：
+\[\frac{\text{FMA 指令数}}{\text{Shared Memory 加载指令数}} = \frac{V^2}{2V} = \frac{V}{2}\]
+当 $V = 4$ 时，Shared Memory 流量再降 <strong>4 倍</strong>，FMA 算术指令占比高达 $16 / (16 + 8) = 66.7\%$！</li>
+</ul>
+</li>
+</ol>
+<h3 id="52-三级数据流合并访存与零-bank-conflict-布局">5.2 三级数据流、合并访存与零 Bank Conflict 布局</h3>
+<p>我们选取一组在几乎所有 NVIDIA GPU 上都极度平衡的超参数：</p>
+<ul>
+<li>Block 输出块尺寸：$L = 64$；沿 $K$ 维切片宽度：$S = 16$；每线程寄存器分块：$V = \text{TILE} = 4$。</li>
+<li>Block 线程排布：<code>dim3 block(L / V, L / V) = dim3(16, 16)</code>（共 <strong>256 线程 = 8 Warps</strong>）。</li>
+<li>每 Block Shared Memory 占用：<code>sA[16][65]</code> + <code>sB[16][64]</code> $\approx 8.1 \text{ KB}$（远低于 T4 每 SM 64 KB 的上限，支持高并发多 Block 驻留）。</li>
+</ul>
+<pre><code class="hljs language-text">Global Memory (HBM, ~400 cycles)
+  A[M x N] (L x S = 64 x 16 = 1024 floats)        B[N x P] (S x L = 16 x 64 = 1024 floats)
+        |                                                |
+        | 256 线程协作搬运 (每线程搬 4 个元素)              | 256 线程协作搬运 (每线程搬 4 个元素)
+        | 连续 tid 沿 K 读 A -&gt; 合并访存                  | 连续 tid 沿 P 读 B -&gt; 128B 全合并访存
+        v (转置写入 +1 列 Padding 防写 Bank 冲突)          v
+Shared Memory (片上 SRAM, ~25 cycles)
+  sA[S=16][L+1=65]                                sB[S=16][L=64]
+        |                                                |
+        | 同一半 Warp (tx=0..15) 共享同一 ty              | 交错映射 p_local = tx + j*16
+        | -&gt; sA 硬件广播 (0 Bank Conflict!)              | -&gt; tx=0..15 命中连续 Bank 0..15 (0 Conflict!)
+        v                                                v
+Registers (片上寄存器文件, 1 cycle)
+  a_reg[4]  x  b_reg[4]  == Outer Product ==&gt;  c_reg[4][4] (16 个 FP32 累加器常驻寄存器)
+                                                     |
+                                                     | 交错写回 out[block_row + ty + i*16][block_col + tx + j*16]
+                                                     v -&gt; 相邻 tx 连续写 16 个 float (全合并写回!)
+Global Memory: out[M x P]
+</code></pre>
+<p>这里暗藏两处教科书级的微架构神技：</p>
+<ol>
+<li><strong><code>sA[S][L + 1]</code> 的 <code>+1</code> 列填充（Padding）</strong>：协作搬运 <code>A</code> 时，线程 <code>tid = 0..15</code> 读取同一行 <code>m_local</code> 的 <code>k_local = 0..15</code> 并转置写入 <code>sA[0..15][m_local]</code>。若第二维宽度为 64（32 的倍数），相邻线程会撞在<strong>同一个 Shared Memory Bank</strong>上引发 16-way Bank Conflict；改为 <code>65</code> 后，行跨度 $65 \equiv 1 \pmod{32}$，16 个线程完美错开到 16 个不同 Bank！</li>
+<li><strong>交错线程-输出映射 <code>m_local = ty + i * 16</code>、<code>p_local = tx + j * 16</code></strong>：相比直接块映射 <code>tx * 4 + j</code>，交错映射同时达成两个收益——从 <code>sB[k][tx + j * 16]</code> 读取时彻底消除 2-way Bank Conflict，并且最终写回 Global Memory <code>out</code> 时，相邻 <code>tx = 0..15</code> 写入 16 个物理连续的 <code>float32</code>，实现 <strong>100% 合并写回（Coalesced Global Store）</strong>！</li>
+</ol>
+<h3 id="53-任意矩阵尺寸非整除-m-n-p的无分支计算技巧">5.3 任意矩阵尺寸（非整除 $M, N, P$）的无分支计算技巧</h3>
+<p>作业明确要求 CUDA 端单一 <code>Matmul()</code> 必须支持<strong>任意正整数尺寸</strong> $(M, N, P)$（例如 $1 \times 1$、$13 \times 37 \times 29$、$513 \times 513$）。处理非整除边界的最优雅策略是<strong>“搬运时越界补零，计算时零分支，写回时裁剪边界”</strong>：</p>
+<ul>
+<li>协作加载 <code>sA</code> 和 <code>sB</code> 时，若全局坐标 <code>(g_row, g_col)</code> 超出 <code>(M, N)</code> 或 <code>(N, P)</code>，直接向 Shared Memory 写入 <code>0.0f</code>。</li>
+<li>内层 $k \in [0, S)$ 外积循环无需任何 <code>if</code> 边界判断，不会破坏 Warp 执行效率，且多余零项对乘加结果严格贡献 $0$。</li>
+<li><code>__syncthreads()</code> 必须位于所有线程均会到达的主循环体内（每轮两次：搬运后一次、算完后一次），严禁放在 <code>if (g_row &lt; M)</code> 等可能导致线程分化的分支里，否则会触发 GPU 永久死锁（Deadlock）！</li>
+<li>全部 $K$ 切片累加完毕后，写回 <code>out</code> 时再判断 <code>if (g_row &lt; M &amp;&amp; g_col &lt; P)</code>。</li>
+</ul>
+<details class="problem-details"><summary>Part 9 完整参考实现：Shared Memory + 2D Register Tiling CUDA GEMM（<code>src/ndarray_backend_cuda.cu</code>）</summary><div class="details-body"><pre><code class="hljs language-cpp"><span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> BM = <span class="hljs-number">64</span>;   <span class="hljs-comment">// Block 输出块高度 (L)</span>
+<span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> BN = <span class="hljs-number">64</span>;   <span class="hljs-comment">// Block 输出块宽度 (L)</span>
+<span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> BK = <span class="hljs-number">16</span>;   <span class="hljs-comment">// 沿 K 维每次载入 Shared Memory 的切片深度 (S)</span>
+<span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> TM = TILE; <span class="hljs-comment">// 每线程负责的输出行数 (4)</span>
+<span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> TN = TILE; <span class="hljs-comment">// 每线程负责的输出列数 (4)</span>
+
+<span class="hljs-function">__global__ <span class="hljs-type">void</span> <span class="hljs-title">MatmulKernel</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* __restrict__ a,
+                             <span class="hljs-type">const</span> <span class="hljs-type">scalar_t</span>* __restrict__ b,
+                             <span class="hljs-type">scalar_t</span>* __restrict__ out,
+                             <span class="hljs-type">uint32_t</span> M, <span class="hljs-type">uint32_t</span> N, <span class="hljs-type">uint32_t</span> P)</span> </span>{
+  <span class="hljs-comment">// Block 线程维度: blockDim.x = BN / TN = 16, blockDim.y = BM / TM = 16 (共 256 线程)</span>
+  <span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> TX_DIM = BN / TN;  <span class="hljs-comment">// 16</span>
+  <span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> TY_DIM = BM / TM;  <span class="hljs-comment">// 16</span>
+  <span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint32_t</span> NUM_THREADS = TX_DIM * TY_DIM;  <span class="hljs-comment">// 256</span>
+
+  <span class="hljs-comment">// +1 列填充彻底消除转置写入 sA 时的 16-way Shared Memory Bank Conflict</span>
+  __shared__ <span class="hljs-type">scalar_t</span> sA[BK][BM + <span class="hljs-number">1</span>];
+  __shared__ <span class="hljs-type">scalar_t</span> sB[BK][BN];
+
+  <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> tx = threadIdx.x;
+  <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> ty = threadIdx.y;
+  <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> tid = ty * TX_DIM + tx;
+
+  <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> block_row = blockIdx.y * BM;
+  <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> block_col = blockIdx.x * BN;
+
+  <span class="hljs-comment">// 寄存器分块：每线程独占 4x4 = 16 个 FP32 累加器</span>
+  <span class="hljs-type">scalar_t</span> c_reg[TM][TN];
+  <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; TM; i++) {
+    <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> j = <span class="hljs-number">0</span>; j &lt; TN; j++) {
+      c_reg[i][j] = <span class="hljs-number">0.0f</span>;
+    }
+  }
+
+  <span class="hljs-type">scalar_t</span> a_reg[TM];
+  <span class="hljs-type">scalar_t</span> b_reg[TN];
+
+  <span class="hljs-comment">// 沿规约维 N 以步长 BK 滑动</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> k_base = <span class="hljs-number">0</span>; k_base &lt; N; k_base += BK) {
+    <span class="hljs-comment">// 1. 协作搬运 A 的 [BM x BK] 子块（合并读取 A，转置写入 sA[k][m]）</span>
+    <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> idx = tid; idx &lt; BM * BK; idx += NUM_THREADS) {
+      <span class="hljs-type">uint32_t</span> m_local = idx / BK;
+      <span class="hljs-type">uint32_t</span> k_local = idx % BK;
+      <span class="hljs-type">uint32_t</span> g_row = block_row + m_local;
+      <span class="hljs-type">uint32_t</span> g_col = k_base + k_local;
+      sA[k_local][m_local] = (g_row &lt; M &amp;&amp; g_col &lt; N)
+                                 ? a[<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(g_row) * N + g_col]
+                                 : <span class="hljs-number">0.0f</span>;
+    }
+
+    <span class="hljs-comment">// 2. 协作搬运 B 的 [BK x BN] 子块（128B 全合并读取 B 并顺序写入 sB[k][p]）</span>
+    <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> idx = tid; idx &lt; BK * BN; idx += NUM_THREADS) {
+      <span class="hljs-type">uint32_t</span> k_local = idx / BN;
+      <span class="hljs-type">uint32_t</span> p_local = idx % BN;
+      <span class="hljs-type">uint32_t</span> g_row = k_base + k_local;
+      <span class="hljs-type">uint32_t</span> g_col = block_col + p_local;
+      sB[k_local][p_local] = (g_row &lt; N &amp;&amp; g_col &lt; P)
+                                 ? b[<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(g_row) * P + g_col]
+                                 : <span class="hljs-number">0.0f</span>;
+    }
+
+    <span class="hljs-comment">// 等待 Block 内所有线程完成当前切片搬运</span>
+    __syncthreads();
+
+    <span class="hljs-comment">// 3. 寄存器外积计算（交错映射：零 Bank Conflict + 无分支循环）</span>
+    <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> k = <span class="hljs-number">0</span>; k &lt; BK; k++) {
+      <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; TM; i++) {
+        a_reg[i] = sA[k][ty + i * TY_DIM];
+      }
+      <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> j = <span class="hljs-number">0</span>; j &lt; TN; j++) {
+        b_reg[j] = sB[k][tx + j * TX_DIM];
+      }
+      <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; TM; i++) {
+        <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> j = <span class="hljs-number">0</span>; j &lt; TN; j++) {
+          c_reg[i][j] += a_reg[i] * b_reg[j];
+        }
+      }
+    }
+
+    <span class="hljs-comment">// 等待所有线程读完当前 Shared Memory 切片，再进入下一轮覆写</span>
+    __syncthreads();
+  }
+
+  <span class="hljs-comment">// 4. 合并写回结果矩阵 out（带任意尺寸边界裁剪）</span>
+  <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; TM; i++) {
+    <span class="hljs-type">uint32_t</span> g_row = block_row + ty + i * TY_DIM;
+    <span class="hljs-keyword">if</span> (g_row &lt; M) {
+      <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> unroll</span>
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> j = <span class="hljs-number">0</span>; j &lt; TN; j++) {
+        <span class="hljs-type">uint32_t</span> g_col = block_col + tx + j * TX_DIM;
+        <span class="hljs-keyword">if</span> (g_col &lt; P) {
+          out[<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(g_row) * P + g_col] = c_reg[i][j];
+        }
+      }
+    }
+  }
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">Matmul</span><span class="hljs-params">(<span class="hljs-type">const</span> CudaArray&amp; a, <span class="hljs-type">const</span> CudaArray&amp; b, CudaArray* out, <span class="hljs-type">uint32_t</span> M, <span class="hljs-type">uint32_t</span> N,
+            <span class="hljs-type">uint32_t</span> P)</span> </span>{
+  <span class="hljs-function">dim3 <span class="hljs-title">block</span><span class="hljs-params">(BN / TN, BM / TM, <span class="hljs-number">1</span>)</span></span>;  <span class="hljs-comment">// (16, 16, 1)</span>
+  <span class="hljs-function">dim3 <span class="hljs-title">grid</span><span class="hljs-params">((P + BN - <span class="hljs-number">1</span>) / BN, (M + BM - <span class="hljs-number">1</span>) / BM, <span class="hljs-number">1</span>)</span></span>;
+  MatmulKernel&lt;&lt;&lt;grid, block&gt;&gt;&gt;(a.ptr, b.ptr, out-&gt;ptr, M, N, P);
+}
+</code></pre>
+<p><strong>下标覆盖完备性核验</strong>：</p>
+<ul>
+<li>任意输出坐标 $(r, c) \in [0, M) \times [0, P)$ 唯一落在 <code>blockIdx.y = r / 64</code>、<code>blockIdx.x = c / 64</code> 的 Block 内，局部坐标 $(r_l, c_l) = (r \bmod 64, c \bmod 64)$。</li>
+<li>令 <code>ty = r_l % 16</code>、<code>i = r_l / 16</code>（$i \in \{0,1,2,3\}$），<code>tx = c_l % 16</code>、<code>j = c_l / 16</code>（$j \in \{0,1,2,3\}$），恰好由唯一线程 <code>(ty, tx)</code> 的 <code>c_reg[i][j]</code> 计算并写回。</li>
+<li>极端边界测试（如 $M=1, N=1, P=1$ 或 $M=65, N=17, P=63$）：所有越界位置均在 Shared Memory 中填 <code>0.0f</code> 且写回阶段被 <code>if (g_row &lt; M &amp;&amp; g_col &lt; P)</code> 安全屏蔽，无任何越界读写。</li>
+</ul>
+</div></details>
+<h2 id="六深度思考与工程自测题">六、深度思考与工程自测题</h2>
+<details class="problem-details"><summary>思考题 1：为什么 <code>A.permute((1, 0)).reshape((A.size,))</code> 会抛异常？6D <code>im2col</code> 视图调用 <code>.compact()</code> 实际发生了什么？</summary><div class="details-body"><p><strong>解答</strong>：</p>
+<ol>
+<li>设二维紧凑矩阵 <code>A</code> 形状为 $(M, N)$（$M, N > 1$），步长为 $(N, 1)$。调用 <code>A.permute((1, 0))</code> 后形状为 $(N, M)$，步长为 $(1, N)$。此时 <code>self._strides = (1, N)</code> 不等于 <code>compact_strides((N, M)) = (M, 1)</code>，故 <code>is_compact()</code> 返回 <code>False</code>。因为转置后的逻辑行在物理内存中以步长 $N$ 跳跃分布，无法用一个一维常数步长描述展平后的序列，所以 <code>reshape</code> 必须抛出 <code>ValueError</code>；用户需显式调用 <code>A.permute((1, 0)).compact().reshape((A.size,))</code>。</li>
+<li>在卷积的 6D <code>im2col</code> 中，通过 <code>as_strided</code> 构造形状 $(N, H_{\text{out}}, W_{\text{out}}, K_h, K_w, C_{\text{in}})$ 的重叠滑窗视图时，多个滑窗逻辑坐标指向同一批输入像素（此时底层 <code>handle.size</code> 远小于 6D 视图的 <code>prod(shape)</code>，<code>is_compact()</code> 必为 <code>False</code>）。对该 6D 视图调用 <code>.compact()</code> 会触发 C++/CUDA 端按 6 维顺序将每个卷积核感受野的像素显式物化（materialize）拷贝为一块连续内存，随后即可零拷贝 <code>.reshape((N * H_out * W_out, K_h * K_w * C_in))</code> 送入高速 GEMM！</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2：在 CPU <code>AlignedDot</code> 中，如果去掉 <code>__restrict__</code> 或把内层循环从 <code>i-k-j</code> 改成 <code>i-j-k</code>，生成的 AVX2 汇编会退化在哪里？</summary><div class="details-body"><p><strong>解答</strong>：</p>
+<ol>
+<li><strong>去掉 <code>__restrict__</code></strong>：编译器无法排除 <code>out</code> 与 <code>a</code> 或 <code>b</code> 内存重叠的可能。在 <code>out[i*8 + j] += a[i*8 + k] * b[k*8 + j]</code> 中，编译器被迫将每次更新立刻写回内存（<code>vmovaps [out], ymm</code>），并在下一轮循环重新从内存加载 <code>a</code> 与 <code>b</code>，甚至不敢将内层循环向量化，彻底丧失寄存器驻留累加器的红利。</li>
+<li><strong>改用 <code>i-j-k</code> 循环序</strong>：内层沿 <code>k</code> 访问 <code>b[k*8 + j]</code> 时，每次步长是 <code>8</code> 个 float（32 字节），不是连续内存！编译器无法用单条 <code>vmovaps</code> 一次性载入 8 个连续元素，要么被迫退化为标量循环，要么生成高延迟的 <code>vgatherdps</code> 聚集指令加上昂贵的水平规约（<code>vhaddps</code>），吞吐率骤降 4–8 倍。而 <code>i-k-j</code> 序内层沿 <code>j</code> 连续访问 <code>b[k*8 + 0..7]</code> 与 <code>out[i*8 + 0..7]</code>，天然匹配 256-bit 对齐向量加载与单周期 FMA。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：在 CUDA GEMM 中，如果盲目把单线程寄存器分块从 $4 \times 4$ 增大到 $8 \times 8$（同时保持 256 线程/Block），对 SM 硬件资源与性能有何反作用？</summary><div class="details-body"><p><strong>解答</strong>：</p>
+<ol>
+<li><strong>寄存器压力暴增与 Register Spilling</strong>：每线程仅 <code>c_reg[8][8]</code> 就独占 64 个 32 位寄存器，加上 <code>a_reg[8]</code>、<code>b_reg[8]</code>、循环计数器和地址指针，单线程寄存器需求会轻松超过 96–128 个。以 NVIDIA T4（Turing SM，每 SM 拥有 65,536 个 32 位寄存器）为例：
+<ul>
+<li>当每线程占用 128 寄存器、每 Block 256 线程时，单个 Block 消耗 $256 \times 128 = 32,768$ 个寄存器，每个 SM 最多仅能驻留 2 个 Block（512 线程，Occupancy 降至 50%，延迟隐藏能力变弱）。</li>
+<li>若寄存器需求进一步突破编译器或硬件单线程上限（255 寄存器），或超过启动配置配额，NVCC 会触发 <strong>Register Spilling（寄存器溢出）</strong>——把本该在 1 周期寄存器中的累加器溢写到高延迟的 Local Memory（物理上位于 L1/L2/Global Memory），导致性能断崖式下跌！</li>
+</ul>
+</li>
+<li><strong>Shared Memory 容量倍增</strong>：若保持 256 线程且 $V = 8$，Block 块尺寸变为 $L = 128$，<code>sA</code> + <code>sB</code> 翻倍至 16 KB，同时还会降低小矩阵上的 Grid 并行度（例如 $M=N=P=256$ 时全卡仅启动 $2 \times 2 = 4$ 个 Block，无法填满 T4 的 40 个 SM）。因此 $L=64, V=4$ 是在寄存器占用、Shared Memory 容量、算术强度与跨尺寸 Grid 并行度之间的最佳工程甜点。</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../hw2/"><span class="pager-dir">← 上一节 (HW 2)</span><span class="pager-title">HW2 神经网络库与优化器</span></a>
+        <a class="pager-card next" href="../hw4/"><span class="pager-dir">下一节 (HW 4) →</span><span class="pager-title">HW4 CNN/RNN/Transformer</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#全局架构为什么现代深度学习框架严格分离视图层与紧凑算子核">全局架构：为什么现代深度学习框架严格分离“视图层”与“紧凑算子核”</a></li><li class="toc-h2"><a href="#一stride-offset-视图数学引擎与交互实验part-1">一、Stride / Offset 视图数学引擎与交互实验（Part 1）</a></li><li class="toc-h3"><a href="#11-仿射寻址公式与-compact-充要条件">1.1 仿射寻址公式与 Compact 充要条件</a></li><li class="toc-h3"><a href="#12-四大零拷贝视图算子的严格推导">1.2 四大零拷贝视图算子的严格推导</a></li><li class="toc-h2"><a href="#二cpu-后端里程表进位算法模板化算子与归约parts-24">二、CPU 后端：里程表进位算法、模板化算子与归约（Parts 2–4）</a></li><li class="toc-h3"><a href="#21-compact-与-setitem-的-cpu-硬件访存与-o1-均摊步进">2.1 Compact 与 Setitem 的 CPU 硬件访存与 $O(1)$ 均摊步进</a></li><li class="toc-h3"><a href="#22-逐元素标量算子与归约的工程细节parts-34">2.2 逐元素、标量算子与归约的工程细节（Parts 3–4）</a></li><li class="toc-h2"><a href="#三cpu-矩阵乘法4d-分块内存布局对齐与-simd-向量化part-5">三、CPU 矩阵乘法：4D 分块内存布局、对齐与 SIMD 向量化（Part 5）</a></li><li class="toc-h3"><a href="#31-为什么-4d-分块布局-aligneddot-能带来-2040-倍加速">3.1 为什么 4D 分块布局 + AlignedDot 能带来 20–40 倍加速？</a></li><li class="toc-h3"><a href="#32-aligneddot-的三大编译器微架构协同机制">3.2 AlignedDot 的三大编译器/微架构协同机制</a></li><li class="toc-h3"><a href="#33-matmultiled-的-4d-块基址与输出清零陷阱">3.3 MatmulTiled 的 4D 块基址与输出清零陷阱</a></li><li class="toc-h2"><a href="#四cuda-后端无状态坐标反解cudavec-与并行原语parts-68">四、CUDA 后端：无状态坐标反解、CudaVec 与并行原语（Parts 6–8）</a></li><li class="toc-h3"><a href="#41-simt-架构下的无状态跨步寻址compactkernel-setitem">4.1 SIMT 架构下的无状态跨步寻址（CompactKernel / Setitem）</a></li><li class="toc-h3"><a href="#42-为什么-cudavec-比-cudamalloc-快几个数量级">4.2 为什么 CudaVec 比 cudaMalloc 快几个数量级？</a></li><li class="toc-h3"><a href="#43-parts-78cuda-逐元素核函数与归约性能剖析">4.3 Parts 7–8：CUDA 逐元素核函数与归约性能剖析</a></li><li class="toc-h2"><a href="#五cuda-高性能-gemm共享内存分块协作搬运与-2d-寄存器分块part-9">五、CUDA 高性能 GEMM：共享内存分块、协作搬运与 2D 寄存器分块（Part 9）</a></li><li class="toc-h3"><a href="#51-roofline-算术强度推导为什么必须三级内存层次协同">5.1 Roofline 算术强度推导：为什么必须三级内存层次协同？</a></li><li class="toc-h3"><a href="#52-三级数据流合并访存与零-bank-conflict-布局">5.2 三级数据流、合并访存与零 Bank Conflict 布局</a></li><li class="toc-h3"><a href="#53-任意矩阵尺寸非整除-m-n-p的无分支计算技巧">5.3 任意矩阵尺寸（非整除 $M, N, P$）的无分支计算技巧</a></li><li class="toc-h2"><a href="#六深度思考与工程自测题">六、深度思考与工程自测题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

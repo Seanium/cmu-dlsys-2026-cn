@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 07：深度学习框架与神经网络库模块化抽象 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="Module / Parameter / Optimizer / Dataset / DataLoader 架构解耦设计" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec07/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link active" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 07 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 07：深度学习框架与神经网络库模块化抽象</h1>
+        <p class="chapter-subtitle">Module / Parameter / Optimizer / Dataset / DataLoader 架构解耦设计</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec07/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲为 CMU 10-414/714《Deep Learning Systems: Algorithms and Implementation》（2026 年秋季学期，9 月 15 日，主讲人：Tianqi Chen，联合授课：Tim Dettmers）第 7 讲的完整中文讲义。本讲围绕<strong>神经网络库抽象（Neural Network Library Abstractions）</strong>展开，分为两大核心部分：第一部分回顾深度学习框架<strong>编程抽象</strong>的演进脉络；第二部分系统拆解现代深度学习库的<strong>高层模块化组件</strong>，并最终回到双层抽象解耦的系统架构视角。</p>
+<hr>
+<h2 id="一编程抽象programming-abstractions">一、编程抽象（Programming Abstractions）</h2>
+<h3 id="11-为什么研究编程抽象">1.1 为什么研究编程抽象？</h3>
+<p>深度学习框架的<strong>编程抽象（Programming Abstraction）</strong>定义了开发者实现（implement）、扩展（extend）与执行（execute）模型计算的通用方式。</p>
+<p>很多设计决策在事后看来似乎理所当然，但回顾并理解其背后的思考过程具有重要的工程价值：</p>
+<ul>
+<li>理解现有主流框架的抽象<strong>为何如此设计</strong>；</li>
+<li>汲取架构演进的经验教训，为未来<strong>设计新的抽象</strong>奠定基础。</li>
+</ul>
+<h3 id="12-案例研究与演进时间线">1.2 案例研究与演进时间线</h3>
+<p>在深度学习系统的发展历程中，先后涌现了众多框架（除重点剖析的三个代表外，还有 Theano、Torch7、MXNet、Caffe2、Chainer、JAX 等，本讲因篇幅所限不逐一展开）。本讲选取三个具有里程碑意义的典型范式作为案例研究：</p>
+<ul>
+<li><strong>2014 年</strong>：Caffe 1.0（前向/反向层接口范式）</li>
+<li><strong>2015 年</strong>：TensorFlow 1.0（计算图与声明式编程范式）</li>
+<li><strong>2016 年</strong>：PyTorch（命令式自动微分范式）</li>
+</ul>
+<figure class="book-figure"><img src="../assets/images/lec07_s05.png" alt="Lecture 7 Slide 5：深度学习框架案例研究时间线——Caffe 1.0（2014）、TensorFlow 1.0（2015）与 PyTorch（2016），以及同期发展的 Theano、Torch7、MXNet、Caffe2、Chainer、JAX 等框架" loading="lazy" /><figcaption>Lecture 7 Slide 5：深度学习框架案例研究时间线——Caffe 1.0（2014）、TensorFlow 1.0（2015）与 PyTorch（2016），以及同期发展的 Theano、Torch7、MXNet、Caffe2、Chainer、JAX 等框架</figcaption></figure>
+<hr>
+<h3 id="13-范式一前向与反向层接口caffe-10">1.3 范式一：前向与反向层接口（Caffe 1.0）</h3>
+<ul>
+<li><strong>代表框架</strong>：Caffe 1.0</li>
+<li><strong>早期先驱</strong>：<code>cuda-convnet</code>（用于训练 AlexNet 的经典框架）</li>
+</ul>
+<p>考虑一个包含如下运算链的计算示例：
+\[v_2 = \exp(v_1), \qquad v_3 = v_2 + 1, \qquad v_4 = v_2 \times v_3\]</p>
+<p>在 Caffe 1.0 的抽象中，核心接口是 <code>Layer</code> 类，开发者需要为每一类层显式定义<strong>前向计算（<code>forward</code>）</strong>与<strong>反向梯度传播（<code>backward</code>）</strong>两个操作：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Layer</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">bottom, top</span>):
+        <span class="hljs-keyword">pass</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">backward</span>(<span class="hljs-params">top,
+                 propagate_down,
+                 bottom</span>):
+        <span class="hljs-keyword">pass</span>
+</code></pre>
+<p>其中：</p>
+<ul>
+<li><code>bottom</code> 表示该层的输入张量（Blob），<code>top</code> 表示该层的输出张量；</li>
+<li><code>propagate_down</code> 指示是否需要将梯度继续向下传播到对应的输入 <code>bottom</code>；</li>
+<li>每个层必须同时手写前向逻辑和对应的反向梯度求导逻辑。</li>
+</ul>
+<hr>
+<h3 id="14-范式二计算图与声明式编程tensorflow-10">1.4 范式二：计算图与声明式编程（TensorFlow 1.0）</h3>
+<ul>
+<li><strong>代表框架</strong>：TensorFlow 1.0</li>
+<li><strong>早期先驱</strong>：Theano</li>
+</ul>
+<p>同样实现上述计算图（$v_2 = \exp(v_1)$，$v_3 = v_2 + 1$，$v_4 = v_2 \times v_3$），声明式编程（Declarative Programming）将<strong>图的构建</strong>与<strong>图的执行</strong>严格分离：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> tensorflow <span class="hljs-keyword">as</span> tf
+
+v1 = tf.Variable()
+v2 = tf.exp(v1)
+v3 = v2 + <span class="hljs-number">1</span>
+v4 = v2 * v3
+
+sess = tf.Session()
+value4 = sess.run(v4, feed_dict={v1: numpy.array([<span class="hljs-number">1</span>])})
+</code></pre>
+<p>核心工作流程为两阶段：</p>
+<ol>
+<li><strong>声明阶段</strong>：首先使用符号变量与算子声明完整的计算图（此时并不执行真实数值计算）；</li>
+<li><strong>执行阶段</strong>：创建会话（<code>tf.Session</code>），通过 <code>feed_dict</code> 喂入具体输入数值并触发图执行（同时框架可基于完整计算图自动构造反向求导子图）。</li>
+</ol>
+<hr>
+<h3 id="15-范式三命令式自动微分pytorch-needle">1.5 范式三：命令式自动微分（PyTorch / Needle）</h3>
+<ul>
+<li><strong>代表框架</strong>：PyTorch（以及本课程构建的 <code>needle</code> 框架）</li>
+<li><strong>早期先驱</strong>：Chainer</li>
+</ul>
+<p>同样以 $v_1 \to v_2 \to v_3 \to v_4$ 为基础，并引入依赖中间张量数值的动态条件分支：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+
+v1 = ndl.Tensor([<span class="hljs-number">1</span>])
+v2 = ndl.exp(v1)
+v3 = v2 + <span class="hljs-number">1</span>
+v4 = v2 * v3
+
+<span class="hljs-keyword">if</span> v4.numpy() &gt; <span class="hljs-number">0.5</span>:
+    v5 = v4 * <span class="hljs-number">2</span>
+<span class="hljs-keyword">else</span>:
+    v5 = v4
+
+v5.backward()
+</code></pre>
+<p>命令式自动微分（Imperative Automatic Differentiation）的核心特性：</p>
+<ul>
+<li><strong>边构图边执行</strong>：在构建计算图节点的同时立即执行数值计算；</li>
+<li><strong>原生融合宿主语言控制流</strong>：允许轻松混合 Python 原生控制流（如 <code>if</code>/<code>else</code>、循环）与计算图构建，随后直接调用 <code>v5.backward()</code> 沿本次动态执行生成的计算图反向求导。</li>
+</ul>
+<hr>
+<h3 id="16-课堂讨论三种编程抽象的权衡">1.6 课堂讨论：三种编程抽象的权衡</h3>
+<p><strong>讨论问题</strong>：上述三种编程抽象（层接口、声明式计算图、命令式自动微分）各自的优点和缺点是什么？</p>
+<p>从系统工程角度概括：</p>
+<ul>
+<li><strong>前向/反向层接口（Caffe 1.0）</strong>：结构直观，早期针对特定粗粒度层易于手写极致优化的底层内核；但每新增一个层都必须手动推导并实现反向传播，难以灵活组合细粒度算子。</li>
+<li><strong>声明式计算图（TensorFlow 1.0）</strong>：在执行前即可获得全局静态图，便于执行图级优化（算子融合、常量折叠、内存静态复用）与跨语言/跨端部署；但难以自然表达动态控制流，且图构建与运行时分离导致调试困难。</li>
+<li><strong>命令式自动微分（PyTorch / Needle）</strong>：与 Python 原生控制流无缝结合，所见即所得、极易调试和科研迭代；但在纯即时执行（Eager）模式下难以提前洞察全局图结构，图级全局优化与部署需要借助额外的追踪/编译机制。</li>
+</ul>
+<hr>
+<h2 id="二高层模块化库组件high-level-modular-library-components">二、高层模块化库组件（High-Level Modular Library Components）</h2>
+<h3 id="21-机器学习三要素到代码组件的映射">2.1 机器学习三要素到代码组件的映射</h3>
+<p>回顾机器学习的三大基本要素：</p>
+<ol>
+<li><strong>假设类（The hypothesis class）</strong>：将输入 $x$ 映射为预测输出 $h_\theta(x)$（例如卷积神经网络接收图像 $x$ 并输出类别打分向量 $h_\theta(x)$）；</li>
+<li><strong>损失函数（The loss function）</strong>：以 Softmax 交叉熵损失为例，
+\[\ell(h_\theta(x), y) = -h_y(x) + \log \sum_{j=1}^{k} \exp\big(h_j(x)\big)\]</li>
+<li><strong>优化方法（An optimization method）</strong>：以小批量随机梯度下降为例，
+\[\theta := \theta - \frac{\alpha}{B} \sum_{i=1}^{B} \nabla_\theta \ell\big(h_\theta(x^{(i)}), y^{(i)}\big)\]</li>
+</ol>
+<figure class="book-figure"><img src="../assets/images/lec07_s11.png" alt="Lecture 7 Slide 11：机器学习的三大基本要素——假设类 $h_\theta(x)$、交叉熵损失函数 $\ell(h_\theta(x), y)$ 与小批量梯度下降优化方法" loading="lazy" /><figcaption>Lecture 7 Slide 11：机器学习的三大基本要素——假设类 $h_\theta(x)$、交叉熵损失函数 $\ell(h_\theta(x), y)$ 与小批量梯度下降优化方法</figcaption></figure>
+<p><strong>核心问题</strong>：这三个数学要素应当如何转化为代码中的模块化组件？</p>
+<hr>
+<h3 id="22-深度学习天然的模块化特性">2.2 深度学习天然的模块化特性</h3>
+<p>现代深度神经网络呈现出清晰的多级层次化组合结构：</p>
+<ul>
+<li><strong>顶层网络（Multi-layer Residual Net）</strong>：输入 $x$ 依次经过多个 <code>Residual Block</code>、最后的 <code>Linear</code> 层与 <code>Softmax CrossEntropy</code> 损失模块；</li>
+<li><strong>中层子模块（Residual Block）</strong>：输入 $h_1$ 经过 <code>Linear -&gt; ReLU -&gt; Linear</code>，并与来自 $h_1$ 的恒等跳跃连接（Skip Connection）相加得到输出 $h_2$；</li>
+<li><strong>基础算子模块（Primitive Modules）</strong>：
+<ul>
+<li><code>Linear</code> 模块：包含输入 $h_1$ 与可训练权重参数 $w_1$，先对 $w_1$ 执行 <code>transpose</code> 得到 $h_2$，再将 $h_1$ 与 $h_2$ 执行 <code>matmul</code> 得到输出 $h_3$；</li>
+<li><code>ReLU</code> 模块：对输入 $h_1$ 与常量 $0$ 执行逐元素 <code>max</code> 运算得到输出 $h_2$。</li>
+</ul>
+</li>
+</ul>
+<figure class="book-figure"><img src="../assets/images/lec07_s12.png" alt="Lecture 7 Slide 12：深度学习的层次化模块化分解——从多层残差网络，展开至 Residual Block，再到 Linear（含权重 $w_1$、transpose 与 matmul）与 ReLU（max 运算）的底层计算图" loading="lazy" /><figcaption>Lecture 7 Slide 12：深度学习的层次化模块化分解——从多层残差网络，展开至 Residual Block，再到 Linear（含权重 $w_1$、transpose 与 matmul）与 ReLU（max 运算）的底层计算图</figcaption></figure>
+<p>本讲以<strong>残差连接（Residual Connections）</strong>为例，展示了深度学习领域被引用最广泛的经典文献：</p>
+<ul>
+<li><strong>ResNet（2015）</strong>：Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun (Microsoft Research), <em>Deep Residual Learning for Image Recognition</em>（arXiv:1512.03385v1）。论文揭示了随着网络加深（如 CIFAR-10 上 56 层普通网络相较 20 层网络训练误差与测试误差均更高）出现的退化问题，并提出残差学习框架。</li>
+<li><strong>ResNetV2（2016）</strong>：Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun (Microsoft Research), <em>Identity Mappings in Deep Residual Networks</em>（arXiv:1603.05027v3）。论文进一步分析残差单元的前向与反向信号传播公式，提出以恒等映射作为跳跃连接的改进残差块（成功训练 1001 层网络）。</li>
+</ul>
+<figure class="book-figure"><img src="../assets/images/lec07_s13.png" alt="Lecture 7 Slide 13：残差连接的两篇奠基性论文——左侧为 ResNet 原论文（2015，含 20 层与 56 层普通网络退化对比图），右侧为 ResNetV2 论文《Identity Mappings in Deep Residual Networks》（2016）" loading="lazy" /><figcaption>Lecture 7 Slide 13：残差连接的两篇奠基性论文——左侧为 ResNet 原论文（2015，含 20 层与 56 层普通网络退化对比图），右侧为 ResNetV2 论文《Identity Mappings in Deep Residual Networks》（2016）</figcaption></figure>
+<hr>
+<h3 id="23-nnmodule将组件组合在一起">2.3 <code>nn.Module</code>：将组件组合在一起</h3>
+<p><code>nn.Module</code> 是用于组合神经网络各层次组件的核心抽象，其外部接口契约是<strong>张量输入、张量输出（Tensor in, tensor out）</strong>。</p>
+<p>设计 <code>nn.Module</code> 时需要考虑三个关键问题：</p>
+<ol>
+<li><strong>前向计算</strong>：对于给定的输入张量，如何计算输出张量（例如 <code>Linear</code> 执行矩阵乘法，<code>ResidualBlock</code> 组合内部多个子模块并执行残差相加）；</li>
+<li><strong>参数收集</strong>：如何递归获取模块及其所有子模块中的<strong>可训练参数列表（trainable parameters）</strong>；</li>
+<li><strong>参数初始化</strong>：如何管理与触发模块内部参数的初始化方式。</li>
+</ol>
+<hr>
+<h3 id="24-损失函数作为特殊模块">2.4 损失函数作为特殊模块</h3>
+<p>损失函数同样可以抽象为一种特殊的 <code>nn.Module</code>，其接口契约是<strong>张量输入、标量输出（Tensor in, scalar out）</strong>。</p>
+<p>以 <code>Softmax CrossEntropy</code> 为例，它接收模型预测输出 $h(x)$ 与真实标签 $y$，输出单个标量损失值 $\ell$：
+\[\ell(h_\theta(x), y) = -h_y(x) + \log \sum_{j=1}^{k} \exp\big(h_j(x)\big)\]</p>
+<p><strong>需要思考的设计问题</strong>：</p>
+<ul>
+<li>如何将多个目标函数（多任务损失、辅助损失等）组合在一起？</li>
+<li>训练完成后进入<strong>推理阶段（inference time）</strong>时会发生什么？（推理阶段往往不再需要计算交叉熵损失模块，只需执行模型前向输出 $h_\theta(x)$，有时也需将模型切换至评估模式。）</li>
+</ul>
+<hr>
+<h3 id="25-优化器optimizer">2.5 优化器（Optimizer）</h3>
+<p><strong>优化器（Optimizer）</strong>负责驱动模型参数的迭代更新，其核心职责包括：</p>
+<ol>
+<li>从模型中接收一组待优化的参数（权重列表 $w_1, w_2, w_3, w_4, \dots$），依据对应的梯度 $g_i$ 执行单步参数更新；</li>
+<li>维护跨迭代步的<strong>辅助状态（auxiliary states）</strong>，例如动量缓冲区（momentum）和二阶矩估计。</li>
+</ol>
+<p>以下是三类典型优化器的更新规则（其中 $\alpha$ 为学习率，$g_i$ 为参数 $w_i$ 的当前梯度）：</p>
+<ul>
+<li>
+<p><strong>SGD（随机梯度下降）</strong>：
+\[w_i \leftarrow w_i - \alpha g_i\]</p>
+</li>
+<li>
+<p><strong>SGD with Momentum（带动量的随机梯度下降）</strong>：
+\[u_i \leftarrow \beta u_i + (1 - \beta) g_i\]
+\[w_i \leftarrow w_i - \alpha u_i\]</p>
+</li>
+<li>
+<p><strong>Adam（自适应矩估计）</strong>：
+\[u_i \leftarrow \beta_1 u_i + (1 - \beta_1) g_i\]
+\[v_i \leftarrow \beta_2 v_i + (1 - \beta_2) g_i^2\]
+\[w_i \leftarrow w_i - \frac{\alpha u_i}{v_i^{1/2} + \epsilon}\]</p>
+</li>
+</ul>
+<hr>
+<h3 id="26-正则化与优化器">2.6 正则化与优化器</h3>
+<p>在深度学习库中，将<strong>正则化（Regularization）</strong>引入训练流程主要有两种实现途径：</p>
+<ol>
+<li><strong>作为损失函数的一部分实现</strong>：在目标函数中显式加上正则项（如 $\frac{\lambda}{2}\sum_i \|w_i\|_2^2$），再经由自动微分求导进入梯度；</li>
+<li><strong>直接集成到优化器更新规则中</strong>：在优化器执行 <code>step()</code> 时直接对权重施加衰减项。</li>
+</ol>
+<p>以带权重衰减（Weight Decay / $\ell_2$ 正则化）的 SGD 为例，其参数更新公式为：
+\[w_i \leftarrow (1 - \alpha \lambda) w_i - \alpha g_i\]</p>
+<hr>
+<h3 id="27-参数初始化initialization">2.7 参数初始化（Initialization）</h3>
+<p>参数初始化策略取决于<strong>所涉及的具体模块</strong>以及<strong>参数的角色类型</strong>。绝大多数神经网络库都会提供一组通用的初始化例程（initialization routines）：</p>
+<ul>
+<li><strong>权重（weights）</strong>：例如均匀分布（uniform）等随机初始化，其数值量级取决于层的输入维度与输出维度（fan-in / fan-out）；</li>
+<li><strong>偏置（bias）</strong>：通常初始化为零（zero）；</li>
+<li><strong>方差滑动统计量（running sum / estimate of variance）</strong>：通常初始化为一（one，例如归一化层中的 <code>running_var</code>）。</li>
+</ul>
+<p>在工程组织上，<strong>参数初始化可以直接折叠进 <code>nn.Module</code> 的构造阶段（<code>__init__</code>）中完成</strong>。</p>
+<hr>
+<h3 id="28-数据加载与预处理data-loader-and-preprocessing">2.8 数据加载与预处理（Data Loader and Preprocessing）</h3>
+<p>深度学习的数据输入同样构成一条清晰的<strong>数据加载与增强流水线（Data loading and augmentation pipeline）</strong>：
+\[\text{Dataset} \longrightarrow \text{Random Rotate} \longrightarrow \text{Random Resize and Crop} \longrightarrow \text{Model}\]</p>
+<p>核心要点：</p>
+<ul>
+<li>训练前通常会对数据集进行<strong>随机打乱（shuffle）</strong>与<strong>随机变换（transform / data augmentation）</strong>；</li>
+<li>在深度学习实践中，<strong>数据增强（Data Augmentation）</strong>往往对模型预测精度的提升贡献了相当大的比例；</li>
+<li>与神经网络层类似，<strong>数据加载与数据增强同样天然具有可组合性（compositional in nature）</strong>，可以通过串联多个独立的变换算子来灵活构建复杂预处理管线。</li>
+</ul>
+<hr>
+<h3 id="29-深度学习模块化架构全景与讨论">2.9 深度学习模块化架构全景与讨论</h3>
+<p>综合上述所有组件，一个完整的深度学习训练系统由相互解耦、接口清晰的模块化组件协作而成：</p>
+<pre><code class="hljs language-text">  [ Initialization ]
+          |
+          v
+[ Data loader &amp; preprocessing ] --(data)--&gt; [ nn.Module: 组合模型 ] --(hypothesis)--&gt; [ nn.Module: 损失函数 ] --(loss)
+                                                    ^    |
+                                                    |    | Parameters &amp; Gradients
+                                                    |    v
+                                                [ Optimizer ]
+</code></pre>
+<ul>
+<li><strong>数据加载与预处理</strong>产出批次数据（<code>data</code>），送入由 <code>nn.Module</code> 组合构建的<strong>模型</strong>；</li>
+<li><strong>初始化例程</strong>在构造期为模型参数赋初值；</li>
+<li>模型输出预测假设（<code>hypothesis</code>），传入由 <code>nn.Module</code> 构建的<strong>损失函数</strong>，得到标量损失（<code>loss</code>）并触发反向传播；</li>
+<li>模型将<strong>参数与梯度（Parameters and gradients）</strong>暴露给<strong>优化器（Optimizer）</strong>，由优化器更新权重。</li>
+</ul>
+<p><strong>课堂讨论（Slide 21）</strong>：除了上述组件外，深度学习系统中还有哪些可能的模块化组件示例？
+（例如：学习率调度器 <code>LRScheduler</code>、评估指标 <code>Metric</code>、分布式通信封装 <code>DistributedDataParallel</code>、混合精度缩放器 <code>GradScaler</code>、模型序列化与检查点管理器 <code>Checkpoint</code> / <code>state_dict</code> 等。）</p>
+<hr>
+<h2 id="三重新审视编程抽象双层解耦设计">三、重新审视编程抽象：双层解耦设计</h2>
+<p>在理解了高层模块化库组件之后，我们可以重新审视本讲开篇提出的编程抽象问题，看清为何现代框架最终收敛于双层抽象架构。</p>
+<h3 id="31-回顾-caffe-10-的耦合设计">3.1 回顾 Caffe 1.0 的耦合设计</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Layer</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">bottom, top</span>):
+        <span class="hljs-keyword">pass</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">backward</span>(<span class="hljs-params">top,
+                 propagate_down,
+                 bottom</span>):
+        <span class="hljs-keyword">pass</span>
+</code></pre>
+<p>在 Caffe 1.0 的设计中，<code>Layer</code> 将<strong>梯度计算（反向传播实现）</strong>与<strong>模块组合（高层网络结构构建）</strong>强耦合在同一个抽象层级里。每当用户想要定义一个新的复合模块（哪怕只是几个基本运算的简单组合），都必须同时操心其反向梯度逻辑。</p>
+<h3 id="32-pytorch-与-needle-的双层抽象解耦">3.2 PyTorch 与 Needle 的双层抽象解耦</h3>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+
+v1 = ndl.Tensor([<span class="hljs-number">0</span>])
+v2 = ndl.exp(v1)
+v3 = v2 + <span class="hljs-number">1</span>
+v4 = v2 * v3
+</code></pre>
+<p>PyTorch 与 <code>needle</code> 将深度学习框架明确拆分为<strong>两个正交的抽象层级（Two levels of abstractions）</strong>：</p>
+<ol>
+<li><strong>底层——张量上的计算图抽象（Computational graph abstraction on <code>Tensor</code>s）</strong>：在细粒度张量算子层面自动记录依赖关系，<strong>统一负责自动微分（AD）</strong>；</li>
+<li><strong>高层——模块化组合抽象（High-level <code>nn.Module</code> abstraction）</strong>：基于底层可微张量，专注于<strong>参数管理、初始化与层级结构组合</strong>，开发者在编写新的 <code>nn.Module</code> 时无需再手动编写 <code>backward()</code>。</li>
+</ol>
+<hr>
+<h2 id="本讲小结">本讲小结</h2>
+<ol>
+<li><strong>编程抽象</strong>：对比了 Caffe 1.0（显式前向/反向层接口）、TensorFlow 1.0（声明式静态计算图）与 PyTorch / Needle（命令式动态自动微分）三种范式的设计动机与权衡。</li>
+<li><strong>高层模块化库组件</strong>：将机器学习三要素（假设类、损失函数、优化方法）连同参数初始化与数据增强管线，系统拆解为 <code>nn.Module</code>、Loss Module、<code>Optimizer</code>、<code>Initialization</code> 与 <code>DataLoader</code>/<code>Transform</code> 等正交可组合组件。</li>
+<li><strong>双层抽象原则</strong>：现代深度学习框架成功的关键在于将<strong>底层自动微分（Tensor DAG）</strong>与<strong>高层模块组合（<code>nn.Module</code>）</strong>解耦，兼顾了极高的开发表达力与清晰的底层执行边界。</li>
+</ol>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec06/"><span class="pager-dir">← 上一节 (Lec 06)</span><span class="pager-title">L06 优化算法与初始化</span></a>
+        <a class="pager-card next" href="../lec08/"><span class="pager-dir">下一节 (Lec 08) →</span><span class="pager-title">L08 归一化与 Dropout</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一编程抽象programming-abstractions">一、编程抽象（Programming Abstractions）</a></li><li class="toc-h3"><a href="#11-为什么研究编程抽象">1.1 为什么研究编程抽象？</a></li><li class="toc-h3"><a href="#12-案例研究与演进时间线">1.2 案例研究与演进时间线</a></li><li class="toc-h3"><a href="#13-范式一前向与反向层接口caffe-10">1.3 范式一：前向与反向层接口（Caffe 1.0）</a></li><li class="toc-h3"><a href="#14-范式二计算图与声明式编程tensorflow-10">1.4 范式二：计算图与声明式编程（TensorFlow 1.0）</a></li><li class="toc-h3"><a href="#15-范式三命令式自动微分pytorch-needle">1.5 范式三：命令式自动微分（PyTorch / Needle）</a></li><li class="toc-h3"><a href="#16-课堂讨论三种编程抽象的权衡">1.6 课堂讨论：三种编程抽象的权衡</a></li><li class="toc-h2"><a href="#二高层模块化库组件high-level-modular-library-components">二、高层模块化库组件（High-Level Modular Library Components）</a></li><li class="toc-h3"><a href="#21-机器学习三要素到代码组件的映射">2.1 机器学习三要素到代码组件的映射</a></li><li class="toc-h3"><a href="#22-深度学习天然的模块化特性">2.2 深度学习天然的模块化特性</a></li><li class="toc-h3"><a href="#23-nnmodule将组件组合在一起">2.3 nn.Module：将组件组合在一起</a></li><li class="toc-h3"><a href="#24-损失函数作为特殊模块">2.4 损失函数作为特殊模块</a></li><li class="toc-h3"><a href="#25-优化器optimizer">2.5 优化器（Optimizer）</a></li><li class="toc-h3"><a href="#26-正则化与优化器">2.6 正则化与优化器</a></li><li class="toc-h3"><a href="#27-参数初始化initialization">2.7 参数初始化（Initialization）</a></li><li class="toc-h3"><a href="#28-数据加载与预处理data-loader-and-preprocessing">2.8 数据加载与预处理（Data Loader and Preprocessing）</a></li><li class="toc-h3"><a href="#29-深度学习模块化架构全景与讨论">2.9 深度学习模块化架构全景与讨论</a></li><li class="toc-h2"><a href="#三重新审视编程抽象双层解耦设计">三、重新审视编程抽象：双层解耦设计</a></li><li class="toc-h3"><a href="#31-回顾-caffe-10-的耦合设计">3.1 回顾 Caffe 1.0 的耦合设计</a></li><li class="toc-h3"><a href="#32-pytorch-与-needle-的双层抽象解耦">3.2 PyTorch 与 Needle 的双层抽象解耦</a></li><li class="toc-h2"><a href="#本讲小结">本讲小结</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

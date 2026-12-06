@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 09：神经网络库现场实现（Needle `nn` 模块 Notebook） · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="手写 Module 参数递归收集、Linear/ReLU/Sequential 与端到端训练循环" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec09/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link active" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 09 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 09：神经网络库现场实现（Needle `nn` 模块 Notebook）</h1>
+        <p class="chapter-subtitle">手写 Module 参数递归收集、Linear/ReLU/Sequential 与端到端训练循环</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec09/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲是 <strong>CMU 10-414 / 10-714</strong> 从“底层自动微分引擎（HW1）”跃迁至“高层神经网络库（HW2）”的关键工程桥梁。如果说第 4–5 讲搭建了微分计算图的“发动机”，第 6–8 讲确立了初始化、优化器与归一化的数学规范，那么第 9 讲（Live Coding）则展示了如何用极简、正交的 Python 抽象（不到百行核心代码）将自动微分、参数管理、数值稳定损失函数、优化器与多输出融合算子装配为完整的 <strong>Needle <code>nn</code> 框架</strong>。</p>
+<h2 id="全局定位needle-神经网络库分层架构">全局定位：Needle 神经网络库分层架构</h2>
+<p>在工业级深度学习框架（PyTorch / JAX+Flax / Needle）中，将底层张量计算与高层网络建模严格解耦是避免复杂度失控的核心原则。本讲实现的各个组件在 Needle 技术栈中的精确位置与数据/控制流如下：</p>
+<pre><code class="hljs language-text">+=============================================================================+
+|  Layer 4: Training Loop (应用层训练闭环)                                       |
+|    opt.reset_grad() -&gt; h = model(x) -&gt; loss = loss_fn(h, y)                 |
+|                     -&gt; loss.backward() -&gt; opt.step()                        |
++=============================================================================+
+          |                          |                            |
+          v                          v                            v
++---------------------+  +-----------------------+  +-------------------------+
+| Layer 3A: nn.Module |  | Layer 3B: optim       |  | Layer 3C: init / data   |
+| - Parameter(Tensor) |  | - Optimizer           |  | - kaiming_normal/uniform|
+| - _unpack_params()  |  | - SGD / Adam          |  | - xavier_normal/uniform |
+| - _child_modules()  |  | - w.data = w.data ... |  | - Dataset / DataLoader  |
+| - Linear/ReLU/Loss  |  |   (严禁挂载计算图!)     |  |                         |
++---------------------+  +-----------------------+  +-------------------------+
+          \                          |                           /
+           \                         v                          /
++=============================================================================+
+|  Layer 2: Autograd Engine (自动微分引擎: autograd.py &amp; ops/)                  |
+|    Value -&gt; { Tensor, TensorTuple }    Op -&gt; { TensorOp, TensorTupleOp }    |
+|    反向拓扑排序 (compute_gradient_of_variables) &amp; 融合算子 Tuple 拆包/打包      |
++=============================================================================+
+                                     |
+                                     v
++=============================================================================+
+|  Layer 1: Array Backend (数值存储与算子后端: NumPy -&gt; HW3 C++/CUDA NDArray)    |
++=============================================================================+
+</code></pre>
+<div class="callout"><p><strong>本讲核心工程主线（4 大系统瓶颈与解法）</strong></p>
+<ol>
+<li><strong>显存泄漏瓶颈</strong>：在优化器更新权重时误用计算图算子导致无界 DAG 链条 $\implies$ 用 <code>Tensor.data</code> 分离视图实现 $O(1)$ 内存原地替换。</li>
+<li><strong>FP32 数值崩溃瓶颈</strong>：<code>exp</code> 在输入超过 $88.72$ 时上溢为 <code>inf</code>，而朴素 <code>log(softmax)</code> 在极端 logit 下因下溢触发 <code>log(0) = -inf</code> $\implies$ 融合 <strong>LogSumExp</strong> 实现无溢出前向与稳定反向梯度。</li>
+<li><strong>参数与模式管理瓶颈</strong>：深层嵌套模型包含数百层权重与训练/推理态模块 $\implies$ 基于 Python <code>__dict__</code> 反射的递归 <code>parameters()</code> 与 <code>_child_modules()</code> 树遍历架构。</li>
+<li><strong>单输出 DAG 限制</strong>：标准 <code>Op -&gt; Tensor</code> 模型无法表达多输出融合算子 $\implies$ 引入 <code>TensorTuple</code>、<code>MakeTensorTuple</code> 与 <code>TupleGetItem</code> 维持单节点 DAG 不变式。</li>
+</ol>
+</div>
+<hr>
+<h2 id="深度剖析一tensordata-分离机制与优化器图泄漏陷阱">深度剖析一：<code>Tensor.data</code> 分离机制与优化器图泄漏陷阱</h2>
+<h3 id="11-为什么-w-w--lr-grad-会引发致命内存泄漏">1.1 为什么 <code>w = w + (-lr) * grad</code> 会引发致命内存泄漏？</h3>
+<p>在 Needle 中，新创建的 <code>Tensor</code> 默认 <code>requires_grad = True</code>。当我们在循环中执行：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">5</span>):
+    w = w + (-lr) * grad
+</code></pre>
+<p>每一次迭代并没有释放旧的权重节点，而是构建了如下的<strong>有向无环图链条（Unbounded DAG Chain）</strong>：</p>
+<pre><code class="hljs language-text">Step 0: w_0 (cached_data=[1, 2, 3], op=None)
+         |
+         +--&gt; [EWiseAdd] &lt;--- [MulScalar(-0.1)] &lt;--- grad
+                  |
+Step 1:          w_1 (cached_data=[0.9, 1.9, 2.9], op=EWiseAdd, inputs=[w_0, ...])
+                  |
+                  +--&gt; [EWiseAdd] &lt;--- [MulScalar(-0.1)] &lt;--- grad
+                           |
+Step 5:                   w_5 (w_5.op = EWiseAdd, w_5.inputs[0].op = EWiseAdd, ...)
+</code></pre>
+<p>从 Python 垃圾回收（GC）与硬件内存视角审视，这会造成三重灾难：</p>
+<ul>
+<li><strong>空间复杂度从 $O(P)$ 退化为 $O(T \cdot P)$</strong>：其中 $P$ 是模型参数量，$T$ 是训练总步数。只要当前权重 <code>w_T</code> 存活，其 <code>inputs</code> 引用链就会把过去 $T$ 步的所有历史权重副本、历史梯度张量以及中间前向激活图全部钉死在显存中无法释放，几十个 Step 内就会 OOM。</li>
+<li><strong>反向传播语义错误</strong>：若下一个 Step 对 <code>loss</code> 调用 <code>backward()</code>，反传梯度会沿着 <code>w_T -&gt; w_{T-1} -&gt; ... -&gt; w_0</code> 一路穿越整个历史训练轨迹，既耗时又算出跨步耦合的错误梯度。</li>
+<li><strong>参数对象身份（Object Identity）断裂</strong>：<code>w = ...</code> 将局部或属性变量绑定到了一个<strong>全新的 <code>Tensor</code> 实例</strong>，优化器 <code>opt.params</code> 中原本持有的仍是旧的 <code>w_0</code> 引用，导致模型参数与优化器脱节！</li>
+</ul>
+<h3 id="12-wdata-的底层实现与现场代码的隐蔽细节">1.2 <code>w.data</code> 的底层实现与现场代码的隐蔽细节</h3>
+<p>Needle 通过 <code>Tensor.data</code> 属性（getter / setter）彻底解决上述问题：</p>
+<ul>
+<li><strong>读取 <code>w.data</code>（getter）</strong>：调用 <code>self.detach()</code>，返回一个<strong>新的 <code>Tensor</code> 包装壳</strong>，它与 <code>w</code> <strong>零拷贝共享同一个底层 <code>cached_data</code> 数组</strong>，但 <code>op = None</code>、<code>inputs = []</code>、<code>requires_grad = False</code>。</li>
+<li><strong>写入 <code>w.data = new_tensor</code>（setter）</strong>：保持 <code>w</code> 对象自身的引用地址与 <code>requires_grad = True</code> 属性不变，仅将其底层 <code>w.cached_data</code> 替换为 <code>new_tensor.realize_cached_data()</code>。</li>
+</ul>
+<div class="callout"><p><strong>工程陷阱警告：对比 Lecture 9 现场代码中的两处写法</strong></p>
+<p>仔细观察原 Notebook 中的两处更新语句：</p>
+<ul>
+<li>第 2 节演示：<code>w.data = w.data + (-lr) * grad.data</code>（两侧均使用 <code>.data</code>）</li>
+<li>第 3 节 <code>SGD.step()</code>：<code>w.data = w.data + (-self.lr) * w.grad</code>（<strong>右侧直接用了 <code>w.grad</code> 而非 <code>w.grad.data</code>！</strong>）</li>
+</ul>
+<p>在 Needle 的高阶自动微分架构（HW1）中，<code>loss.backward()</code> 填充的 <code>w.grad</code> 本身是一个 <strong><code>requires_grad = True</code> 的 <code>Tensor</code></strong>（为了支持对梯度再次求导，即二阶导数）。如果写成 <code>(-self.lr) * w.grad</code>：</p>
+<ol>
+<li><code>MulScalar</code> 会构造一个带计算图追踪的新 <code>Tensor</code>，其 <code>inputs</code> 持有完整的反向传播子图引用；</li>
+<li>尽管 <code>w.data = ...</code> 的 setter 最终会调用 <code>realize_cached_data()</code> 剥离底层数组、避免长期挂在 <code>w</code> 上，但在 <code>SGD.step()</code> / <code>Adam.step()</code> 内部（特别是 Adam 维护动量状态 <code>self.m[w]</code>、<code>self.v[w]</code> 时），如果忘了取 <code>.data</code>，<strong>动量字典 <code>self.m[w]</code> 就会把整个历史反向图永久保留下来导致 OOM！</strong></li>
+<li><strong>黄金准则</strong>：在所有优化器更新公式中，<strong>一律显式使用 <code>w.grad.data</code>（或 <code>w.grad.detach()</code>）</strong>，并且注意防止 Python 标量（默认为 <code>float64</code>）与 <code>float32</code> 张量混合运算时在 NumPy 后端触发意外的 <code>float64</code> 类型提升（在 HW2 中常通过 <code>dtype=&quot;float32&quot;</code> 或保证标量算子保持原 <code>dtype</code> 来防御）。</li>
+</ol>
+</div>
+<h3 id="13-课堂-10-轮-sgd-收敛轨迹的精确解析验证">1.3 课堂 10 轮 SGD 收敛轨迹的精确解析验证</h3>
+<p>在 Notebook 的端到端训练示例中，模型为：
+\[
+h(x) = (x \cdot s_0 + b_0) + (x \cdot s_1 + b_1)
+\]
+输入 $x = 2$，目标 $y = 2$，初始参数 $s_0 = s_1 = 1,\; b_0 = b_1 = 0$，损失 $L = (h - y)^2$，学习率 $\eta = 0.01$。记残差 $z_t = h_t - y$：</p>
+<ul>
+<li>初始时刻 $h_0 = 2(1)+0 + 2(1)+0 = 4$，故 $z_0 = 2$，$L_0 = z_0^2 = 4.0$。</li>
+<li>各参数梯度：$\frac{\partial L}{\partial s_0} = \frac{\partial L}{\partial s_1} = 2 z_t \cdot x = 4 z_t$；$\frac{\partial L}{\partial b_0} = \frac{\partial L}{\partial b_1} = 2 z_t$。</li>
+<li>单步 SGD 更新后的预测值变化量：
+\[
+\Delta h_t = x \Delta s_0 + \Delta b_0 + x \Delta s_1 + \Delta b_1 = -\eta \left(2 \cdot 4 z_t + 2 z_t + 2 \cdot 4 z_t + 2 z_t\right) = -20 \eta z_t
+\]
+代入 $\eta = 0.01$，得到精确的线性递推关系：
+\[
+z_{t+1} = (1 - 20 \eta) z_t = 0.8 \, z_t \implies L_{t+1} = z_{t+1}^2 = 0.64 \, L_t
+\]
+核对 Notebook 实际运行输出：$L_0 = 4.0$，$L_1 = 4 \times 0.64 = 2.56$，$L_2 = 2.56 \times 0.64 = 1.6384$，$\dots$，$L_9 = 4 \times 0.64^9 \approx 0.07205759$，与实验输出的 <code>0.07205748</code>（FP32 舍入误差级别）完全吻合！同时可立即看出收敛稳定性边界：当 $1 - 20\eta < -1$ 即 $\eta > 0.1$ 时，SGD 将发生震荡发散。</li>
+</ul>
+<hr>
+<h2 id="深度剖析二softmaxloss-与-logsumexp-的数值稳定性全推导">深度剖析二：<code>SoftmaxLoss</code> 与 <code>LogSumExp</code> 的数值稳定性全推导</h2>
+<h3 id="21-ieee-754-fp32-边界与-exp-上溢下溢物理极限">2.1 IEEE 754 FP32 边界与 <code>exp</code> 上溢/下溢物理极限</h3>
+<p>现代深度学习主力训练格式 <strong>IEEE 754 binary32（FP32）</strong> 由 1 位符号位、8 位指数位（偏置 127）和 23 位尾数位构成：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">指标</th>
+<th style="text-align:left">FP32 精确值</th>
+<th style="text-align:left">FP16 (IEEE) 对比</th>
+<th style="text-align:left">BF16 对比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">最大有限正数 $\text{FLT\_MAX}$</td>
+<td style="text-align:left">$(2 - 2^{-23}) \times 2^{127} \approx 3.4028 \times 10^{38}$</td>
+<td style="text-align:left">$65504$</td>
+<td style="text-align:left">$\approx 3.3895 \times 10^{38}$</td>
+</tr>
+<tr>
+<td style="text-align:left">最小正规正数 $\text{FLT\_MIN}$</td>
+<td style="text-align:left">$2^{-126} \approx 1.1755 \times 10^{-38}$</td>
+<td style="text-align:left">$6.1035 \times 10^{-5}$</td>
+<td style="text-align:left">$1.1755 \times 10^{-38}$</td>
+</tr>
+<tr>
+<td style="text-align:left">最小次正规正数（Subnormal）</td>
+<td style="text-align:left">$2^{-149} \approx 1.4013 \times 10^{-45}$</td>
+<td style="text-align:left">$5.9605 \times 10^{-8}$</td>
+<td style="text-align:left">$9.1835 \times 10^{-41}$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>$\exp(x)$ 上溢阈值 $\ln(\text{MAX})$</strong></td>
+<td style="text-align:left"><strong>$88.7228$</strong></td>
+<td style="text-align:left"><strong>$11.0899$</strong></td>
+<td style="text-align:left"><strong>$88.7228$</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>$\exp(x)$ 下溢至 $0$ 阈值</strong></td>
+<td style="text-align:left"><strong>$-103.2789$</strong></td>
+<td style="text-align:left"><strong>$-16.6355$</strong></td>
+<td style="text-align:left"><strong>$-92.1886$</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>因此，当 <code>softmax_naive</code> 遇到 <code>[100, 100, 101]</code> 时：</p>
+<ul>
+<li>$100 > 88.7228 \implies \exp(100) = +\infty$；</li>
+<li>分子与分母均为 $+\infty$，执行 $\infty / \infty$ 在 IEEE 754 中触发无效运算异常，返回 <code>NaN</code>。</li>
+</ul>
+<p>利用平移不变性令 $m = \max_k x_k$，将输入平移为 $\tilde{x}_i = x_i - m \le 0$：</p>
+<ol>
+<li><strong>上溢彻底消除</strong>：所有 $\tilde{x}_i \le 0 \implies \exp(\tilde{x}_i) \in [0, 1]$，绝不可能上溢。</li>
+<li><strong>分母下溢彻底消除</strong>：至少存在一个最大值索引 $i^*$ 满足 $\tilde{x}_{i^*} = 0 \implies \exp(\tilde{x}_{i^*}) = 1$，因此分母 $\sum_k \exp(\tilde{x}_k) \ge 1.0$，绝不可能出现 $0/0$。</li>
+<li><strong>非最大项下溢是无害的</strong>：对于极小的 $\tilde{x}_i < -103.28$，$\exp(\tilde{x}_i)$ 下溢为 <code>0.0</code>，对应的真实概率本就小于 $10^{-45}$，在 FP32 精度下精确等价于 <code>0.0</code>。</li>
+</ol>
+<h3 id="22-为什么-logsoftmaxstablex-在交叉熵损失中依然会崩溃">2.2 为什么 <code>log(softmax_stable(x))</code> 在交叉熵损失中依然会崩溃？</h3>
+<p>这是初学者在实现 HW2 <code>SoftmaxLoss</code> 时<strong>最高频的数值陷阱</strong>。假设某样本在训练初期预测极不准确，真实类别 $y$ 的 logit 为 $z_y = -20$，而某个错误类别的 logit 为 $z_j = 100$（此时 $m = 100$）：</p>
+<ul>
+<li>如果你分两步计算 <code>p = softmax_stable(z)</code> 再计算 <code>-log(p[y])</code>：
+<ol>
+<li>$z_y - m = -120 < -103.28$；</li>
+<li>$\exp(z_y - m)$ 在 FP32 中下溢为精确的 <code>0.0</code>，于是 $p_y = 0.0$；</li>
+<li>取对数 $-\log(p_y) = -\log(0.0) = +\infty$！损失直接爆炸，随后的反向传播梯度乘以 $\frac{1}{p_y} = \frac{1}{0}$ 瞬间变成 <strong><code>NaN</code></strong>，整个网络权重一步崩盘。</li>
+</ol>
+</li>
+</ul>
+<h3 id="23-融合-logsumexp-与-softmaxloss-的前向与反向全推导">2.3 融合 <code>LogSumExp</code> 与 <code>SoftmaxLoss</code> 的前向与反向全推导</h3>
+<p>将交叉熵损失（Softmax + Negative Log-Likelihood）代数合并，消除对真实类别 $z_y$ 的“先 $\exp$ 后 $\log$”操作：</p>
+<p>\[
+\ell_{\text{CE}}(z, y) = -\log \frac{\exp(z_y)}{\sum_{k=1}^{K} \exp(z_k)} = \underbrace{\log \sum_{k=1}^{K} \exp(z_k)}_{\operatorname{LogSumExp}(z)} - z_y
+\]</p>
+<p>对 $\operatorname{LogSumExp}(z)$ 应用最大值平移 $m = \max_k z_k$：</p>
+<p>\[
+\operatorname{LogSumExp}(z) = \log \left( \exp(m) \sum_{k=1}^{K} \exp(z_k - m) \right) = \log \sum_{k=1}^{K} \exp(z_k - m) + m
+\]</p>
+<p>因此，数值完全稳定的单样本与批量 <code>SoftmaxLoss</code> 公式为（设批大小为 $N$，类别数为 $K$，logits 矩阵 $Z \in \mathbb{R}^{N \times K}$，标签向量 $y \in \{0, \dots, K-1\}^N$）：</p>
+<p>\[
+\mathcal{L}(Z, y) = \frac{1}{N} \sum_{n=1}^{N} \left[ \operatorname{LogSumExp}(Z_{n,:}) - Z_{n, y_n} \right]
+\]</p>
+<p>验证上面的极端案例（$z_y = -20,\; m = 100$）：</p>
+<ul>
+<li>$\sum_k \exp(z_k - m) \approx \exp(0) = 1.0 \implies \log(1.0) + m = 100.0$；</li>
+<li>$\ell_{\text{CE}}(z, y) = 100.0 - (-20.0) = 120.0$，完全有限、无上溢、无下溢、无 <code>NaN</code>！</li>
+</ul>
+<h4><code>LogSumExp</code> 算子反向传播与 Needle 广播形状对齐</h4>
+<p>设 $L = \operatorname{LogSumExp}(Z)$ 沿指定轴 <code>axes</code> 归约。逐元素求偏导：</p>
+<p>\[
+\frac{\partial \operatorname{LogSumExp}(Z)}{\partial Z_i} = \frac{1}{\sum_k \exp(Z_k)} \cdot \exp(Z_i) = \frac{\exp(Z_i - m)}{\sum_k \exp(Z_k - m)} = \operatorname{softmax}(Z)_i
+\]</p>
+<p>结合上游伴随梯度 $\bar{L} = \text{out\_grad}$（形状为归约后的张量，例如当 <code>Z.shape = (N, K)</code>、<code>axes = (1,)</code> 时，<code>out_grad.shape = (N,)</code>），由链式法则：</p>
+<p>\[
+\bar{Z} = \operatorname{broadcast\_to}\!\left(\operatorname{reshape}(\bar{L},\; S_{\text{keepdim}}),\; Z.\text{shape}\right) \odot \frac{\exp(Z - m)}{\operatorname{broadcast\_to}\!\left(\operatorname{reshape}(\sum \exp(Z - m),\; S_{\text{keepdim}}),\; Z.\text{shape}\right)}
+\]</p>
+<blockquote>
+<p><strong>Needle 工程实现细节</strong>：</p>
+<ol>
+<li>在 <code>LogSumExp.compute(Z)</code> 中，<code>max_z</code> 必须使用 <code>keepdims=True</code> 参与 <code>Z - max_z</code> 广播，而最终外层加上的是与输出同形状的 <code>max_z_reduced</code>（<code>keepdims=False</code>）。</li>
+<li>在 <code>LogSumExp.gradient(out_grad, node)</code> 中，因为 Needle 的 <code>summation</code> 不保留被归约维度（即无 <code>keepdims</code> 参数），必须构造目标形状 <code>shape = [1 if i in axes else Z.shape[i] for i in range(len(Z.shape))]</code>，先 <code>reshape</code> 再 <code>broadcast_to(Z.shape)</code>，否则自动微分反向传播会因维度不匹配直接报错！</li>
+<li><code>SoftmaxLoss.forward(logits, y)</code> 的梯度在组合上述 <code>LogSumExp</code> 与 <code>one_hot</code> 点乘后由 Autograd 自动推导出经典形式：
+\[\frac{\partial \mathcal{L}}{\partial Z_{n, k}} = \frac{1}{N} \left( \operatorname{softmax}(Z_{n,:})_k - \mathbb{I}[k = y_n] \right)\]</li>
+</ol>
+</blockquote>
+<pre><code class="hljs language-python"><span class="hljs-comment"># HW2 SoftmaxLoss 标准实现模式（全部经由 Needle 可微算子组合）</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">SoftmaxLoss</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, logits: Tensor, y: Tensor</span>) -&gt; Tensor:
+        batch_size, num_classes = logits.shape
+        y_one_hot = init.one_hot(num_classes, y, device=logits.device, dtype=logits.dtype)
+        <span class="hljs-comment"># z_y = sum_k logits_{n,k} * one_hot(y_n)_k，再对 batch 求和</span>
+        z_y = ops.summation(logits * y_one_hot, axes=(<span class="hljs-number">1</span>,))
+        lse = ops.logsumexp(logits, axes=(<span class="hljs-number">1</span>,))
+        <span class="hljs-keyword">return</span> ops.summation(lse - z_y) / batch_size
+</code></pre>
+<hr>
+<h2 id="深度剖析三递归-parameters-发现机制与-needle-nnmodule-架构模式">深度剖析三：递归 <code>parameters()</code> 发现机制与 Needle <code>nn.Module</code> 架构模式</h2>
+<h3 id="31-python-dict-反射与递归参数树遍历">3.1 Python <code>__dict__</code> 反射与递归参数树遍历</h3>
+<p>当用户构建包含数十层嵌套模块的神经网络时，无需手动维护全局参数表。Needle 借鉴 PyTorch 的核心元编程技巧：<strong>以 <code>Parameter</code> 作为 <code>Tensor</code> 的空标记子类（Marker Subclass）</strong>，通过遍历对象属性字典 <code>self.__dict__</code> 自动发现整棵模块树中的所有可训练参数。</p>
+<p>追踪本讲 <code>MultiPathScaleAdd</code> 的递归调用树：</p>
+<pre><code class="hljs language-text">mpath.parameters()
+  └─ _get_params(mpath.__dict__)
+       │  {&#x27;path0&#x27;: ScaleAdd(...), &#x27;path1&#x27;: ScaleAdd(...)}
+       ├─ key=&#x27;path0&#x27;: isinstance(v, Module) -&gt; path0.parameters()
+       │    └─ _get_params(path0.__dict__)
+       │         │  {&#x27;s&#x27;: Parameter([1.]), &#x27;b&#x27;: Parameter([0.])}
+       │         ├─ key=&#x27;s&#x27;: isinstance(v, Parameter) -&gt; [Parameter([1.])]
+       │         └─ key=&#x27;b&#x27;: isinstance(v, Parameter) -&gt; [Parameter([0.])]
+       └─ key=&#x27;path1&#x27;: isinstance(v, Module) -&gt; path1.parameters()
+            └─ _get_params(path1.__dict__)
+                 │  {&#x27;s&#x27;: Parameter([1.]), &#x27;b&#x27;: Parameter([0.])}
+                 ├─ key=&#x27;s&#x27;: isinstance(v, Parameter) -&gt; [Parameter([1.])]
+                 └─ key=&#x27;b&#x27;: isinstance(v, Parameter) -&gt; [Parameter([0.])]
+
+返回扁平列表: [path0.s, path0.b, path1.s, path1.b]
+</code></pre>
+<h3 id="32-现场简化版-getparams-vs-hw2-生产版-unpackparams-与-childmodules">3.2 现场简化版 <code>_get_params</code> vs HW2 生产版 <code>_unpack_params</code> 与 <code>_child_modules</code></h3>
+<p>对比 Lecture 9 课堂演示与 HW2 正式代码库（<code>needle/nn/nn_basic.py</code>），可以看到三个关键的系统演进：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">维度</th>
+<th style="text-align:left">Lecture 9 课堂简化版</th>
+<th style="text-align:left">HW2 生产版 (<code>nn_basic.py</code>)</th>
+<th style="text-align:left">解决的核心架构问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>容器支持</strong></td>
+<td style="text-align:left">仅支持 <code>Parameter</code>、<code>dict</code>、<code>Module</code></td>
+<td style="text-align:left">新增 <code>(list, tuple)</code> 递归解包</td>
+<td style="text-align:left">支撑 <code>Sequential(*modules)</code>（其 <code>self.modules</code> 是 <strong><code>tuple</code></strong>！）以及用户自定义层列表 <code>self.layers = [...]</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>状态切换</strong></td>
+<td style="text-align:left">无 <code>training</code> 标志</td>
+<td style="text-align:left"><code>self.training = True</code> + <code>_child_modules()</code> + <code>train()</code>/<code>eval()</code></td>
+<td style="text-align:left"><code>BatchNorm</code> 与 <code>Dropout</code> 在训练与推理时计算图截然不同，需要一键递归切换整棵子模块树</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>子类构造约定</strong></td>
+<td style="text-align:left">未显式调用 <code>super().__init__()</code></td>
+<td style="text-align:left">子类必须调用 <code>super().__init__()</code></td>
+<td style="text-align:left">确保每个模块实例都正确初始化 <code>self.training = True</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>生产版的核心递归框架如下：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">_unpack_params</span>(<span class="hljs-params">value: <span class="hljs-built_in">object</span></span>) -&gt; <span class="hljs-built_in">list</span>[Tensor]:
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, Parameter):
+        <span class="hljs-keyword">return</span> [value]
+    <span class="hljs-keyword">elif</span> <span class="hljs-built_in">isinstance</span>(value, Module):
+        <span class="hljs-keyword">return</span> value.parameters()
+    <span class="hljs-keyword">elif</span> <span class="hljs-built_in">isinstance</span>(value, <span class="hljs-built_in">dict</span>):
+        params = []
+        <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> value.items():
+            params += _unpack_params(v)
+        <span class="hljs-keyword">return</span> params
+    <span class="hljs-keyword">elif</span> <span class="hljs-built_in">isinstance</span>(value, (<span class="hljs-built_in">list</span>, <span class="hljs-built_in">tuple</span>)):
+        params = []
+        <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> value:
+            params += _unpack_params(v)
+        <span class="hljs-keyword">return</span> params
+    <span class="hljs-keyword">else</span>:
+        <span class="hljs-keyword">return</span> []
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">_child_modules</span>(<span class="hljs-params">value: <span class="hljs-built_in">object</span></span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-string">&quot;Module&quot;</span>]:
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, Module):
+        modules = [value]
+        modules.extend(_child_modules(value.__dict__))
+        <span class="hljs-keyword">return</span> modules
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, <span class="hljs-built_in">dict</span>):
+        modules = []
+        <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> value.items():
+            modules += _child_modules(v)
+        <span class="hljs-keyword">return</span> modules
+    <span class="hljs-keyword">elif</span> <span class="hljs-built_in">isinstance</span>(value, (<span class="hljs-built_in">list</span>, <span class="hljs-built_in">tuple</span>)):
+        modules = []
+        <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> value:
+            modules += _child_modules(v)
+        <span class="hljs-keyword">return</span> modules
+    <span class="hljs-keyword">else</span>:
+        <span class="hljs-keyword">return</span> []
+</code></pre>
+<h3 id="33-nnmodule-工程设计的四大核心模式">3.3 <code>nn.Module</code> 工程设计的四大核心模式</h3>
+<ol>
+<li><strong>可训练参数（<code>Parameter</code>）与不可训练缓冲区（Plain <code>Tensor</code>）的严格区分</strong>：
+<ul>
+<li>在 <code>BatchNorm1d</code> 中，<code>weight</code>（$\gamma$）与 <code>bias</code>（$\beta$）必须包装为 <code>Parameter(...)</code>，这样它们会被 <code>parameters()</code> 收集并交由 <code>Optimizer</code> 按梯度更新；</li>
+<li>而 <code>running_mean</code> 与 <code>running_var</code> 必须是<strong>普通的 <code>Tensor</code>（而非 <code>Parameter</code>）</strong>！因为 <code>_unpack_params</code> 只匹配 <code>isinstance(value, Parameter)</code>，所以普通 <code>Tensor</code> 不会被优化器错误地做梯度下降，而是仅在 <code>forward()</code> 的训练分支中通过指数滑动平均（EMA）使用 <code>.data</code> 原地更新。</li>
+</ul>
+</li>
+<li><strong>统一可调用约定（<code>__call__</code> 分派至 <code>forward</code>）</strong>：
+<ul>
+<li>用户代码始终调用 <code>model(x)</code> 而非 <code>model.forward(x)</code>。这种模板方法模式（Template Method Pattern）为框架预留了统一的钩子（Hooks）挂载点——例如 PyTorch 的 <code>register_forward_pre_hook</code> / <code>register_forward_hook</code>、AMP 自动混合精度上下文、性能 Profiler 埋点均注入在 <code>__call__</code> 中。</li>
+</ul>
+</li>
+<li><strong>损失函数作为 <code>Module</code>（Loss-as-Module）</strong>：
+<ul>
+<li>将 <code>L2Loss</code>、<code>SoftmaxLoss</code> 同样设计为 <code>Module</code> 的子类，使“网络层”与“目标函数”共享统一的接口契约；对于包含可学习参数的复杂损失（如度量学习中的 ArcFace / CenterLoss），也能无缝通过 <code>loss_fn.parameters()</code> 纳入同一个优化器。</li>
+</ul>
+</li>
+<li><strong>参数初始化的方差保持定律（Kaiming vs Xavier 完整推导）</strong>：
+考虑无偏置线性层 $y_i^{(l)} = \sum_{j=1}^{n_{\text{in}}} x_j^{(l-1)} W_{i,j}$，其中权重各元素 $W_{i,j}$ 独立同分布，满足 $\mathbb{E}[W_{i,j}] = 0$、$\operatorname{Var}[W_{i,j}] = \sigma^2$，且与输入 $x^{(l-1)}$ 相互独立。利用独立随机变量乘积的方差恒等式：
+\[\operatorname{Var}[x_j W_{i,j}] = \mathbb{E}[x_j^2]\mathbb{E}[W_{i,j}^2] - (\mathbb{E}[x_j]\mathbb{E}[W_{i,j}])^2 = \mathbb{E}[x_j^2]\operatorname{Var}[W_{i,j}]\]
+（<strong>关键细节</strong>：这里绝不能误写为 $\operatorname{Var}[x_j]\operatorname{Var}[W_{i,j}]$，因为经过 ReLU 后的 $x_j = \max(y_j^{(l-1)}, 0) \ge 0$ 均值<strong>不为零</strong>！必须保留二阶原点矩 $\mathbb{E}[x_j^2]$。）
+对 $n_{\text{in}}$ 个相互独立的加项求和：
+\[\operatorname{Var}[y_i^{(l)}] = n_{\text{in}} \cdot \mathbb{E}\!\left[\left(x_0^{(l-1)}\right)^2\right] \cdot \sigma^2\]
+若上一层线性输出 $y_0^{(l-1)}$ 零均值且概率密度关于 0 对称（$p(u) = p(-u)$），则 ReLU 截断负半轴后二阶矩恰好折半：
+\[\mathbb{E}\!\left[\left(\max(y_0^{(l-1)}, 0)\right)^2\right] = \int_0^{+\infty} u^2 p(u)\,\mathrm{d}u = \frac{1}{2} \int_{-\infty}^{+\infty} u^2 p(u)\,\mathrm{d}u = \frac{1}{2}\operatorname{Var}\!\left[y_0^{(l-1)}\right]\]
+令 $\operatorname{Var}[y^{(l)}] = \operatorname{Var}[y^{(l-1)}]$，立得 $\frac{1}{2} n_{\text{in}} \sigma^2 = 1 \implies \sigma = \sqrt{\frac{2}{n_{\text{in}}}}$。对于均匀分布 $\mathcal{U}(-b, b)$，由方差公式 $\operatorname{Var}[\mathcal{U}(-b, b)] = \frac{b^2}{3} = \sigma^2$，即得半宽 $b = \sqrt{3}\sigma = \sqrt{\frac{6}{n_{\text{in}}}}$。</li>
+</ol>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">初始化方法</th>
+<th style="text-align:left">适用激活函数</th>
+<th style="text-align:left">分布类型</th>
+<th style="text-align:left">关键参数（$\text{fan\_in}=n_{\text{in}},\;\text{fan\_out}=n_{\text{out}}$）</th>
+<th style="text-align:left">方差保持目标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Xavier Normal</strong></td>
+<td style="text-align:left">Linear / Tanh / Sigmoid</td>
+<td style="text-align:left">$\mathcal{N}(0, \sigma^2)$</td>
+<td style="text-align:left">$\sigma = \text{gain} \times \sqrt{\frac{2}{n_{\text{in}} + n_{\text{out}}}}$</td>
+<td style="text-align:left">前向与反向方差折衷</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Xavier Uniform</strong></td>
+<td style="text-align:left">Linear / Tanh / Sigmoid</td>
+<td style="text-align:left">$\mathcal{U}(-a, a)$</td>
+<td style="text-align:left">$a = \text{gain} \times \sqrt{\frac{6}{n_{\text{in}} + n_{\text{out}}}}$</td>
+<td style="text-align:left">前向与反向方差折衷</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Kaiming Normal</strong></td>
+<td style="text-align:left">ReLU</td>
+<td style="text-align:left">$\mathcal{N}(0, \sigma^2)$</td>
+<td style="text-align:left">$\sigma = \sqrt{\frac{2}{n_{\text{in}}}}$（<code>fan_in</code> 模式）</td>
+<td style="text-align:left">前向 ReLU 激活方差恒定</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Kaiming Uniform</strong></td>
+<td style="text-align:left">ReLU</td>
+<td style="text-align:left">$\mathcal{U}(-b, b)$</td>
+<td style="text-align:left">$b = \sqrt{\frac{6}{n_{\text{in}}}}$（<code>fan_in</code> 模式）</td>
+<td style="text-align:left">前向 ReLU 激活方差恒定</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="深度剖析四多输出融合算子与-tensortuple-自动微分架构">深度剖析四：多输出融合算子与 <code>TensorTuple</code> 自动微分架构</h2>
+<h3 id="41-为什么多输出融合算子需要引入-tensortuple">4.1 为什么多输出融合算子需要引入 <code>TensorTuple</code>？</h3>
+<p>在硬件系统优化中，<strong>算子融合（Operator Fusion）</strong> 往往会在单次内核扫描（Single-Pass Kernel）中同时产出多个结果，以节省 HBM 访存带宽：</p>
+<ul>
+<li><code>split</code> / <code>chunk</code>：将单个大张量沿某维切分为 $k$ 个子张量（如 Transformer 将融合 QKV 投影输出切分为 $Q, K, V$ 三个张量）；</li>
+<li><code>fused_add_scalars(x, c0, c1)</code>：一次读取 <code>x</code> 同时输出 <code>(x + c0, x + c1)</code>；</li>
+<li>融合归一化 / RNN 单元：单次内核同时返回 <code>(output, mean, rstd)</code> 或 <code>(h_t, c_t)</code>。</li>
+</ul>
+<p>然而，Needle 的自动微分拓扑排序引擎建立在一个简洁的不变式之上：<strong>计算图中的每个算子节点（<code>Op</code>）恰好产生唯一一个 <code>Value</code> 输出节点</strong>。如果强行允许 <code>Op</code> 返回多个独立节点，拓扑排序、<code>node_to_output_grads_list</code> 字典与反向图构建将全面复杂化。</p>
+<p>Needle 采用了与 TVM / Relay 编译器一脉相承的优雅设计——<strong>将元组提升为计算图中的一等公民 <code>TensorTuple(Value)</code></strong>：</p>
+<pre><code class="hljs language-text">               前向计算图 (Forward DAG)                   反向伴随流 (Backward Adjoints)
+              ========================                  ==============================
+
+                    x (Tensor)                             bar_x = bar_v0 + bar_v1
+                        |                                             ^
+                        v                                             | FusedAddScalars.gradient:
+              [FusedAddScalars(1,2)]                                  |   out_grad[0] + out_grad[1]
+                        |                                             |
+                        v                                    bar_z (TensorTuple)
+                 z (TensorTuple)                         = MakeTensorTuple(bar_v0, bar_v1)
+                  /           \                                 ^                ^
+                 v             v                                |                |
+       [TupleGetItem(0)] [TupleGetItem(1)]         TupleGetItem(0).grad    TupleGetItem(1).grad
+               |               |                     (bar_v0, zeros)         (zeros, bar_v1)
+               v               v                                |                |
+          v0 (Tensor)     v1 (Tensor)                        bar_v0           bar_v1
+</code></pre>
+<h3 id="42-maketensortuple-与-tuplegetitem-的对偶性与常量折叠">4.2 <code>MakeTensorTuple</code> 与 <code>TupleGetItem</code> 的对偶性与常量折叠</h3>
+<p>剖析 <code>ops/ops_tuple.py</code> 中的核心实现，可以发现一对极其工整的数学对偶（Projection vs Injection）：</p>
+<ol>
+<li><strong><code>TupleGetItem(index)</code>（投影解包算子）</strong>：
+<ul>
+<li><strong>前向</strong>：<code>compute(a)</code> 返回 <code>a[index]</code>；</li>
+<li><strong>常量折叠优化</strong>：若输入 <code>a</code> 本身恰好由 <code>MakeTensorTuple</code> 构造（<code>isinstance(a.op, MakeTensorTuple)</code>），则直接返回原始输入 <code>a.inputs[index]</code>，避免无意义的打包再拆包节点！</li>
+<li><strong>反向</strong>：将标量/张量梯度 <code>out_grad</code> 注入到第 <code>index</code> 个槽位，其余槽位填充 <code>zeros_like</code>，并用 <code>MakeTensorTuple</code> 打包为 <code>TensorTuple</code> 传回上游。</li>
+</ul>
+</li>
+<li><strong><code>MakeTensorTuple</code>（打包算子）</strong>：
+<ul>
+<li><strong>前向</strong>：<code>compute(*args)</code> 返回 <code>tuple(args)</code>；</li>
+<li><strong>反向</strong>：从上游传来的 <code>out_grad</code>（是一个 <code>TensorTuple</code>）中依次提取每个槽位 <code>[out_grad[i] for i in range(len(out_grad))]</code> 分发给各个输入分支。</li>
+</ul>
+</li>
+<li><strong>多分支伴随累加</strong>：当上游 <code>z</code> 同时被 <code>v0 = z[0]</code> 和 <code>v1 = z[1]</code> 使用时，自动微分引擎对来自两条支路的 <code>TensorTuple</code> 梯度执行逐槽相加：
+<code>MakeTensorTuple(bar_v0, 0) + MakeTensorTuple(0, bar_v1) = MakeTensorTuple(bar_v0, bar_v1)</code>，
+最终送入 <code>FusedAddScalars.gradient</code> 汇合为 <code>bar_x = out_grad[0] + out_grad[1]</code>。</li>
+</ol>
+<p>通过下面的交互模拟器，你可以直观验证反向模式自动微分中<strong>双分支汇合节点的伴随梯度累加机制</strong>（这与 <code>FusedAddScalars</code> 反向传播时 <code>out_grad[0] + out_grad[1]</code> 遵循完全相同的图论法则）：</p>
+<div data-widget="dlsys-autograd-sim"></div>
+<hr>
+<h2 id="深度推导与工程自测题">深度推导与工程自测题</h2>
+<details class="problem-details"><summary>深度推导 1：验证极端 Logit 下 <code>log(softmax_stable)</code> 的崩溃与 <code>LogSumExp</code> 的反向梯度稳定性</summary><div class="details-body"><p><strong>问题</strong>：假设二分类样本的 logits 为 $z = [120.0,\; 0.0]$（FP32），真实标签为 $y = 1$（即真实类 logit 为 $0.0$）。</p>
+<ol>
+<li>分别计算 <code>softmax_stable(z)</code>、<code>-log(softmax_stable(z)[1])</code> 以及融合 <code>SoftmaxLoss(z, y) = LogSumExp(z) - z[1]</code> 在 FP32 下的数值结果。</li>
+<li>推导并计算融合 <code>SoftmaxLoss</code> 对 $z_0$ 与 $z_1$ 的反向传播梯度，说明反向传播过程中为何不会出现 <code>NaN</code> 或 <code>inf</code>。</li>
+</ol>
+<p><strong>完整解答</strong>：</p>
+<ol>
+<li><strong>前向数值对比</strong>：
+<ul>
+<li>最大值 $m = \max(120.0, 0.0) = 120.0$。</li>
+<li>平移后 $\tilde{z} = [0.0,\; -120.0]$。</li>
+<li>在 FP32 下，$\exp(0.0) = 1.0$；由于 $-120.0 < -103.2789$（FP32 次正规数下溢阈值），$\exp(-120.0)$ 精确下溢为 <code>0.0</code>。</li>
+<li>因此 <code>softmax_stable(z)</code> 输出 <code>[1.0, 0.0]</code>。</li>
+<li>若直接计算 <code>-log(softmax_stable(z)[1]) = -log(0.0)</code>，结果为 <strong><code>+inf</code></strong>，梯度计算中出现 <code>1/0.0</code> 直接污染为 <strong><code>NaN</code></strong>。</li>
+<li>若使用融合公式：<code>LogSumExp(z) = log(exp(0.0) + exp(-120.0)) + 120.0 = log(1.0 + 0.0) + 120.0 = 120.0</code>，再减去 $z_1 = 0.0$，得到精确有限损失 $\mathcal{L} = 120.0$！</li>
+</ul>
+</li>
+<li><strong>反向传播梯度分析</strong>：
+<ul>
+<li>对 $\mathcal{L} = \operatorname{LogSumExp}(z) - z_1$ 求偏导：
+\[\frac{\partial \mathcal{L}}{\partial z_0} = \operatorname{softmax}(z)_0 - 0 = 1.0 - 0 = 1.0\]
+\[\frac{\partial \mathcal{L}}{\partial z_1} = \operatorname{softmax}(z)_1 - 1 = 0.0 - 1 = -1.0\]</li>
+<li>注意到 <code>LogSumExp</code> 的梯度直接等于稳定 Softmax 概率（值域严格位于 $[0, 1]$），<strong>完全不存在除以 $p_y$ 的操作</strong>！因此即使预测错得离谱，梯度依然有界（$\nabla_z \mathcal{L} = [1.0, -1.0]$），推动 $z_0$ 下降、$z_1$ 上升，训练过程完全稳定。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>工程自测 2：递归 <code>parameters()</code> 的边界陷阱（<code>Sequential</code>、权重共享与循环引用）</summary><div class="details-body"><p><strong>问题</strong>：观察 Lecture 9 课堂代码中的 <code>_get_params(value)</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">_get_params</span>(<span class="hljs-params">value</span>):
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, Parameter):
+        <span class="hljs-keyword">return</span> [value]
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, <span class="hljs-built_in">dict</span>):
+        params = []
+        <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> value.items():
+            params += _get_params(v)
+        <span class="hljs-keyword">return</span> params
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, Module):
+        <span class="hljs-keyword">return</span> value.parameters()
+    <span class="hljs-keyword">return</span> []
+</code></pre>
+<p>请指出该实现面对以下三种真实深度学习架构时会发生什么问题，并给出修复方案：</p>
+<ol>
+<li><code>nn.Sequential(Linear(10, 20), ReLU(), Linear(20, 5))</code>（内部以 <code>self.modules = modules</code> 保存元组）；</li>
+<li>语言模型中的 <strong>Weight Tying</strong>（输入 Embedding 矩阵与输出 LM Head 共享同一个 <code>Parameter</code> 对象 <code>self.emb.weight = self.head.weight</code>）；</li>
+<li>某模块意外保留了指向父模块的引用 <code>child.parent = self</code>。</li>
+</ol>
+<p><strong>完整解答</strong>：</p>
+<ol>
+<li><strong><code>Sequential</code> 参数全部丢失</strong>：<code>self.modules</code> 是 Python <code>tuple</code>，原 <code>_get_params</code> 没有 <code>isinstance(value, (list, tuple))</code> 分支，导致直接落入 <code>return []</code>，优化器拿到的参数列表为空，网络完全无法训练！修复方式：增加 <code>(list, tuple)</code> 递归分支（即 HW2 <code>_unpack_params</code> 的做法）。</li>
+<li><strong>Weight Tying 导致单步双倍梯度更新</strong>：若两个子模块指向同一个 <code>Parameter</code> 实例 <code>W</code>，无去重的列表拼接会返回 <code>[W, W]</code>。在 <code>SGD.step()</code> 中循环遍历 <code>self.params</code> 时，同一份 <code>W.grad</code> 会对 <code>W.data</code> <strong>连续扣减两次</strong>（等价于学习率翻倍，且在 Adam 中会造成一阶/二阶动量状态错乱与重复步进！）。修复方式：在递归遍历中维护一个 <code>visited: set[int]</code>（基于 <code>id(param)</code>）进行对象级去重（与 PyTorch <code>Module.named_parameters(remove_duplicate=True)</code> 机制一致）。</li>
+<li><strong>循环引用触发 <code>RecursionError</code></strong>：如果 <code>child.parent = self</code> 形成对象引用环，无状态 DFS 会无限递归直至栈溢出。同样可以通过在递归参数中传递 <code>seen_modules: set[int]</code>（记录已访问模块的 <code>id</code>）彻底消除循环递归风险。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>深度推导 3：将 Kaiming 初始化推广至 LeakyReLU 激活函数</summary><div class="details-body"><p><strong>问题</strong>：本讲推导了 ReLU 激活函数下的 Kaiming Normal 初始化标准差 $\sigma = \sqrt{\frac{2}{n_{\text{in}}}}$。现将激活函数替换为斜率为 $a \ge 0$ 的 <strong>LeakyReLU</strong>：
+\[
+\operatorname{LeakyReLU}_a(u) = \begin{cases} u, & u \ge 0 \\ a u, & u < 0 \end{cases}
+\]
+假设前一层线性输出 $y^{(l-1)}$ 零均值且分布关于 0 对称，请从头推导保持前向方差恒定（$\operatorname{Var}[y^{(l)}] = \operatorname{Var}[y^{(l-1)}]$）的权重标准差 $\sigma$，并检验 $a = 0$ 与 $a = 1$ 两个特例。</p>
+<p><strong>完整解答</strong>：</p>
+<ol>
+<li>计算经过 $\operatorname{LeakyReLU}_a$ 后的输入二阶原点矩 $\mathbb{E}[x^2]$：
+\[\mathbb{E}\!\left[\left(\operatorname{LeakyReLU}_a(y)\right)^2\right] = \int_{0}^{+\infty} u^2 p(u)\,\mathrm{d}u + \int_{-\infty}^{0} (a u)^2 p(u)\,\mathrm{d}u\]</li>
+<li>利用 $p(u) = p(-u)$（对称性）以及 $\mathbb{E}[y] = 0 \implies \operatorname{Var}[y] = \int_{-\infty}^{+\infty} u^2 p(u)\,\mathrm{d}u$，正负半轴各贡献一半积分：
+\[\int_{0}^{+\infty} u^2 p(u)\,\mathrm{d}u = \int_{-\infty}^{0} u^2 p(u)\,\mathrm{d}u = \frac{1}{2}\operatorname{Var}[y]\]
+代入上式得：
+\[\mathbb{E}[x^2] = \frac{1}{2}\operatorname{Var}\!\left[y^{(l-1)}\right] + \frac{a^2}{2}\operatorname{Var}\!\left[y^{(l-1)}\right] = \frac{1 + a^2}{2}\operatorname{Var}\!\left[y^{(l-1)}\right]\]</li>
+<li>代入线性层方差传播方程 $\operatorname{Var}[y^{(l)}] = n_{\text{in}} \cdot \mathbb{E}[x^2] \cdot \sigma^2$：
+\[\operatorname{Var}[y^{(l)}] = n_{\text{in}} \cdot \frac{1 + a^2}{2} \sigma^2 \cdot \operatorname{Var}\!\left[y^{(l-1)}\right]\]</li>
+<li>令增益系数等于 $1$，解得广义 Kaiming Normal 标准差（对应 PyTorch <code>torch.nn.init.kaiming_normal_(w, a=a)</code> 的精确公式）：
+\[\sigma = \sqrt{\frac{2}{(1 + a^2)\, n_{\text{in}}}}\]</li>
+<li><strong>特例校验</strong>：
+<ul>
+<li>当 $a = 0$（标准 ReLU）时，$\sigma = \sqrt{\frac{2}{n_{\text{in}}}}$，与本讲公式完全一致；</li>
+<li>当 $a = 1$（纯线性恒等映射）时，$\sigma = \sqrt{\frac{1}{n_{\text{in}}}}$，退化为 LeCun / 单向 Xavier 初始化标准差。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec08/"><span class="pager-dir">← 上一节 (Lec 08)</span><span class="pager-title">L08 归一化与 Dropout</span></a>
+        <a class="pager-card next" href="../lec10/"><span class="pager-dir">下一节 (Lec 10) →</span><span class="pager-title">L10 硬件加速与线性代数</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#全局定位needle-神经网络库分层架构">全局定位：Needle 神经网络库分层架构</a></li><li class="toc-h2"><a href="#深度剖析一tensordata-分离机制与优化器图泄漏陷阱">深度剖析一：Tensor.data 分离机制与优化器图泄漏陷阱</a></li><li class="toc-h3"><a href="#11-为什么-w-w--lr-grad-会引发致命内存泄漏">1.1 为什么 w = w + (-lr) * grad 会引发致命内存泄漏？</a></li><li class="toc-h3"><a href="#12-wdata-的底层实现与现场代码的隐蔽细节">1.2 w.data 的底层实现与现场代码的隐蔽细节</a></li><li class="toc-h3"><a href="#13-课堂-10-轮-sgd-收敛轨迹的精确解析验证">1.3 课堂 10 轮 SGD 收敛轨迹的精确解析验证</a></li><li class="toc-h2"><a href="#深度剖析二softmaxloss-与-logsumexp-的数值稳定性全推导">深度剖析二：SoftmaxLoss 与 LogSumExp 的数值稳定性全推导</a></li><li class="toc-h3"><a href="#21-ieee-754-fp32-边界与-exp-上溢下溢物理极限">2.1 IEEE 754 FP32 边界与 exp 上溢/下溢物理极限</a></li><li class="toc-h3"><a href="#22-为什么-logsoftmaxstablex-在交叉熵损失中依然会崩溃">2.2 为什么 log(softmax_stable(x)) 在交叉熵损失中依然会崩溃？</a></li><li class="toc-h3"><a href="#23-融合-logsumexp-与-softmaxloss-的前向与反向全推导">2.3 融合 LogSumExp 与 SoftmaxLoss 的前向与反向全推导</a></li><li class="toc-h2"><a href="#深度剖析三递归-parameters-发现机制与-needle-nnmodule-架构模式">深度剖析三：递归 parameters() 发现机制与 Needle nn.Module 架构模式</a></li><li class="toc-h3"><a href="#31-python-dict-反射与递归参数树遍历">3.1 Python __dict__ 反射与递归参数树遍历</a></li><li class="toc-h3"><a href="#32-现场简化版-getparams-vs-hw2-生产版-unpackparams-与-childmodules">3.2 现场简化版 _get_params vs HW2 生产版 _unpack_params 与 _child_modules</a></li><li class="toc-h3"><a href="#33-nnmodule-工程设计的四大核心模式">3.3 nn.Module 工程设计的四大核心模式</a></li><li class="toc-h2"><a href="#深度剖析四多输出融合算子与-tensortuple-自动微分架构">深度剖析四：多输出融合算子与 TensorTuple 自动微分架构</a></li><li class="toc-h3"><a href="#41-为什么多输出融合算子需要引入-tensortuple">4.1 为什么多输出融合算子需要引入 TensorTuple？</a></li><li class="toc-h3"><a href="#42-maketensortuple-与-tuplegetitem-的对偶性与常量折叠">4.2 MakeTensorTuple 与 TupleGetItem 的对偶性与常量折叠</a></li><li class="toc-h2"><a href="#深度推导与工程自测题">深度推导与工程自测题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

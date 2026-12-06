@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 13：硬件加速与 NDArray 后端现场实现（Notebook） · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="Stride 视图零拷贝（transpose/reshape/broadcast）、Compact 与 C++/CUDA 绑定" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec13/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link active" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 13 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 13：硬件加速与 NDArray 后端现场实现（Notebook）</h1>
+        <p class="chapter-subtitle">Stride 视图零拷贝（transpose/reshape/broadcast）、Compact 与 C++/CUDA 绑定</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec13/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲（10/6，Fall 2026，主讲：陈天奇 / Chen）基于实战编程笔记本 <code>L13_ipynb.ipynb</code>（对应课程仓库中的 <code>14_hardware_acceleration_architecture_overview.ipynb</code>），完整演示如何为深度学习框架 <strong>Needle</strong> 搭建基于 C++ 与 CUDA 的硬件加速后端脚手架（backend scaffolding），实现独立的加速多维数组库 <code>backend_ndarray</code>，并将其接入上层的 <code>needle.Tensor</code> 自动微分引擎。</p>
+<blockquote>
+<p><strong>实战笔记本（Implementation Notebook）</strong>：<code>L13_ipynb.ipynb</code> — <a href="https://colab.research.google.com/github/dlsyscourse/lecture14/blob/main/14_hardware_acceleration_architecture_overview.ipynb">Open In Colab (<code>14_hardware_acceleration_architecture_overview.ipynb</code>)</a></p>
+</blockquote>
+<hr>
+<h2 id="选择-gpu-运行时环境select-a-gpu-runtime-type">选择 GPU 运行时环境（Select a GPU runtime type）</h2>
+<p>在本讲中，我们将使用 C++ 与 CUDA 构建加速线性代数库。为此，请确保在 Colab 中选择带有 GPU 的运行时类型（runtime type），并在需要时重新运行单元格：</p>
+<ul>
+<li>点击顶部菜单栏中的 <strong>&quot;Runtime&quot;</strong> 选项卡；</li>
+<li>点击 <strong>&quot;Change runtime type&quot;</strong>；</li>
+<li>将硬件加速器选择为 <strong>GPU</strong>。</li>
+</ul>
+<p>启动正确的运行时后，可以运行以下命令检查当前环境是否有可用的 GPU：</p>
+<pre><code class="hljs language-python">!nvidia-smi
+</code></pre>
+<hr>
+<h2 id="准备代码库与构建-cuda-库prepare-the-codebase">准备代码库与构建 CUDA 库（Prepare the codebase）</h2>
+<p>首先从 GitHub 克隆本讲对应的代码仓库，并在 Colab 环境中挂载 Google Drive、创建符号链接 <code>/content/needle</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p 10714f23
+%cd /content/drive/MyDrive/10714f23
+<span class="hljs-comment"># comment out the following line if you run it for the second time</span>
+<span class="hljs-comment"># as you already have a local copy of lecture14</span>
+<span class="hljs-comment"># !git clone https://github.com/dlsyscourse/lecture14</span>
+!rm -rf /content/needle
+!ln -s /content/drive/MyDrive/10714f23/lecture14 /content/needle
+</code></pre>
+<p>安装 <code>pybind11</code>，用于将 C++/CUDA 后端函数绑定并暴露给 Python：</p>
+<pre><code class="hljs language-python">!python3 -m pip install pybind11
+</code></pre>
+<h3 id="编译-needle-cuda-后端库build-the-needle-cuda-library">编译 Needle CUDA 后端库（Build the needle cuda library）</h3>
+<p>我们借助 <code>pybind11</code> 构建用于硬件加速的 C++/CUDA 扩展库。在 <code>/content/needle</code> 目录下执行 <code>make</code> 即可完成清理与编译：</p>
+<pre><code class="hljs language-python">%cd /content/needle
+!make clean
+!make
+</code></pre>
+<p>编译完成后，执行以下命令将 Needle Python 包路径注册到环境变量 <code>PYTHONPATH</code> 及当前 Python 解释器的 <code>sys.path</code> 中：</p>
+<pre><code class="hljs language-python">%set_env PYTHONPATH /content/needle/python:/env/python
+<span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&quot;/content/needle/python&quot;</span>)
+</code></pre>
+<hr>
+<h2 id="代码库结构导览codebase-walkthrough">代码库结构导览（Codebase walkthrough）</h2>
+<p>打开左侧文件面板，可以看到构成硬件加速后端的核心文件分为 <strong>Python 前端接口层</strong> 与 <strong>C++/CUDA 底层内核层</strong> 两部分：</p>
+<p><strong>Python 文件：</strong></p>
+<ul>
+<li><code>needle/backend_ndarray/ndarray.py</code></li>
+<li><code>needle/backend_ndarray/ndarray_backend_numpy.py</code></li>
+</ul>
+<p><strong>C++/CUDA 文件：</strong></p>
+<ul>
+<li><code>src/ndarray_backend_cpu.cc</code></li>
+<li><code>src/ndarray_backend_cuda.cu</code></li>
+</ul>
+<p>本讲的核心目标是构建一个独立的硬件加速多维数组库（<code>ndarray</code>）。因此，我们暂时不需要处理上层的 <code>needle.Tensor</code>，而是专注于 <code>backend_ndarray</code> 的实现。待该多维数组库构建完成后，便可以将其无缝接入 Needle，作为底层数组计算引擎驱动整个自动微分框架。</p>
+<hr>
+<h2 id="创建与操作-cuda-ndarraycreating-a-cuda-ndarray">创建与操作 CUDA NDArray（Creating a CUDA NDArray）</h2>
+<p>导入 <code>backend_ndarray</code> 子模块，并分别在 CPU 与 CUDA 设备上创建 <code>NDArray</code>、执行标量加法与逐元素加法：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> backend_ndarray <span class="hljs-keyword">as</span> nd
+</code></pre>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], device=nd.cpu())
+</code></pre>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], device=nd.cuda())
+</code></pre>
+<pre><code class="hljs language-python">x.device
+</code></pre>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>], device=nd.cuda())
+</code></pre>
+<pre><code class="hljs language-python">y = x + <span class="hljs-number">1</span>
+</code></pre>
+<pre><code class="hljs language-python">y
+</code></pre>
+<pre><code class="hljs language-python">y = x + x
+</code></pre>
+<pre><code class="hljs language-python">y
+</code></pre>
+<p>我们可以通过指定 <code>device</code> 关键字参数，从原始数据直接创建 CUDA 张量，并随时查看其所在设备以及通过 <code>.numpy()</code> 将数据回传至主机端 NumPy 数组：</p>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], device=nd.cuda())
+</code></pre>
+<pre><code class="hljs language-python">y = x + <span class="hljs-number">1</span>
+</code></pre>
+<pre><code class="hljs language-python">x.numpy()
+</code></pre>
+<pre><code class="hljs language-python">x.device
+</code></pre>
+<pre><code class="hljs language-python">y = x + <span class="hljs-number">1</span>
+</code></pre>
+<pre><code class="hljs language-python">y.device
+</code></pre>
+<pre><code class="hljs language-python">y.numpy()
+</code></pre>
+<h3 id="核心数据结构key-data-structures">核心数据结构（Key Data Structures）</h3>
+<p><code>backend_ndarray</code> 中最核心的两个数据结构如下：</p>
+<ul>
+<li><strong><code>NDArray</code></strong>：用于封装特定设备上的多维数组容器；</li>
+<li><strong><code>BackendDevice</code></strong>：后端设备抽象类：
+<ul>
+<li>其内部成员 <code>mod</code> 持有实际实现所有底层算子的后端模块（如 <code>ndarray_backend_cpu</code>、<code>ndarray_backend_cuda</code> 或 <code>ndarray_backend_numpy</code>）；</li>
+<li>可以查阅 <code>ndarray_backend_numpy.py</code> 作为 Python 侧的完整参考实现。</li>
+</ul>
+</li>
+</ul>
+<hr>
+<h2 id="追踪-gpu-执行链路trace-gpu-execution">追踪 GPU 执行链路（Trace GPU execution）</h2>
+<p>接下来，让我们追踪执行下面两行代码时，底层究竟发生了哪些跨层调用：</p>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], device=nd.cuda())
+y = x + <span class="hljs-number">1</span>
+</code></pre>
+<p>分别检查 CUDA 设备与默认设备上的 <code>from_numpy</code> 绑定函数：</p>
+<pre><code class="hljs language-python">x.device.from_numpy
+</code></pre>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>])
+</code></pre>
+<pre><code class="hljs language-python">x.device.from_numpy
+</code></pre>
+<p>当执行 <code>y = x + 1</code> 时，调用栈遵循如下追踪路径（以 CPU/原生后端模块调用链为例，CUDA 后端通过同一 <code>BackendDevice</code> 分发接口进入 <code>ndarray_backend_cuda.cu:ScalarAdd</code>）：</p>
+<ul>
+<li><code>backend_ndarray/ndarray.py</code>：
+<ul>
+<li><code>NDArray.__add__</code></li>
+<li><code>NDArray.ewise_or_scalar</code></li>
+<li><code>ndarray_backend_cpu.cc:ScalarAdd</code>（CUDA 设备下对应 <code>ndarray_backend_cuda.cu:ScalarAdd</code>）</li>
+</ul>
+</li>
+</ul>
+<p>当调用 <code>.numpy()</code> 将数据转换回主机端 NumPy 数组时：</p>
+<pre><code class="hljs language-python">y.numpy()
+</code></pre>
+<p>其调用栈追踪如下：</p>
+<ul>
+<li><code>NDArray.numpy</code></li>
+<li><code>ndarray_backend_cpu.cc:to_numpy</code>（CUDA 设备下对应 <code>ndarray_backend_cuda.cu:to_numpy</code>）</li>
+</ul>
+<hr>
+<h2 id="阅读-ccuda-相关文件的指南guidelines-for-reading-ccuda-related-files">阅读 C++/CUDA 相关文件的指南（Guidelines for Reading C++/CUDA related Files）</h2>
+<p><strong>必读文件（Read）：</strong></p>
+<ul>
+<li><code>src/ndarray_backend_cpu.cc</code></li>
+<li><code>src/ndarray_backend_cuda.cu</code></li>
+</ul>
+<p><strong>可选文件（Optional）：</strong></p>
+<ul>
+<li><code>CMakeLists.txt</code>：用于配置 C++/CUDA 扩展的编译构建流程，通常无需手动修改。</li>
+</ul>
+<hr>
+<h2 id="ndarray-数据结构设计ndarray-data-structure">NDArray 数据结构设计（NDArray Data Structure）</h2>
+<p>打开 <code>python/needle/backend_ndarray/ndarray.py</code>，可以看到一个 <code>NDArray</code> 对象包含以下 5 个核心字段：</p>
+<ul>
+<li><strong><code>handle</code></strong>：后端内存句柄（backend handle），指向一块用于存储实际数据的扁平一维数组（flat array）；</li>
+<li><strong><code>shape</code></strong>：多维数组的形状元组；</li>
+<li><strong><code>strides</code></strong>：步长元组，描述在各个维度上每前进一个索引步长时，在底层一维数组中需要跨越的元素数目；</li>
+<li><strong><code>offset</code></strong>：数组逻辑首元素在底层一维存储中的起始偏移量；</li>
+<li><strong><code>device</code></strong>：承载实际计算的后端设备对象（<code>BackendDevice</code>）。</li>
+</ul>
+<hr>
+<h2 id="基于步长的零拷贝变换transformation-as-strided-computation">基于步长的零拷贝变换（Transformation as Strided Computation）</h2>
+<p>我们可以直接通过修改 <code>strides</code>、<code>shape</code> 与 <code>offset</code> 来实现多种多维数组变换与切片操作，而<strong>完全不需要拷贝底层内存（zero copy）</strong>：</p>
+<ul>
+<li><strong>广播（Broadcast）</strong>：在被广播的维度上插入等于 <code>0</code> 的步长；</li>
+<li><strong>转置（Transpose）</strong>：交换对应维度的步长（以及形状）；</li>
+<li><strong>切片（Slice）</strong>：调整起始偏移量 <code>offset</code> 与形状 <code>shape</code>（以及对应维度的步长）。</li>
+</ul>
+<p>不过，对于大多数数值计算算子（如逐元素运算、矩阵乘法、规约等），我们会先调用 <code>array.compact()</code>，将非连续视图物化为一块连续且内存对齐的扁平缓冲区，然后再执行底层计算内核。</p>
+<p>以下交互演示展示了如何基于同一个底层 <code>_handle</code>，仅通过 <code>NDArray.make</code> 修改 <code>shape</code>、<code>strides</code> 与 <code>offset</code>，零拷贝地构造重塑、广播与切片视图：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+x = nd.NDArray([<span class="hljs-number">0</span>,<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>,<span class="hljs-number">4</span>,<span class="hljs-number">5</span>], device=nd.cpu_numpy())
+</code></pre>
+<pre><code class="hljs language-python">x.numpy()
+</code></pre>
+<p>将长度为 6 的一维数组 <code>[0, 1, 2, 3, 4, 5]</code> 以 <code>shape=(2, 3), strides=(3, 1)</code> 解释为 $2 \times 3$ 矩阵：</p>
+<pre><code class="hljs language-python">z = nd.NDArray.make(shape=(<span class="hljs-number">2</span>, <span class="hljs-number">3</span>),
+                strides=(<span class="hljs-number">3</span>, <span class="hljs-number">1</span>),
+                device=x.device,
+                handle=x._handle,
+                offset=<span class="hljs-number">0</span>)
+z
+</code></pre>
+<p>在最后一维插入步长为 <code>0</code> 的广播维度，构造 <code>shape=(2, 3, 4), strides=(3, 1, 0)</code> 的三维广播视图（零内存拷贝）：</p>
+<pre><code class="hljs language-python">b = nd.NDArray.make(shape=(<span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>),
+                    strides=(<span class="hljs-number">3</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>),
+                    device=z.device,
+                    handle=z._handle,
+                    offset=<span class="hljs-number">0</span>)
+b
+</code></pre>
+<p>同样可以构造 <code>shape=(3, 2, 2), strides=(2, 1, 0)</code> 的三维广播视图：</p>
+<pre><code class="hljs language-python">y = nd.NDArray.make(shape=(<span class="hljs-number">3</span>, <span class="hljs-number">2</span>, <span class="hljs-number">2</span>), strides=(<span class="hljs-number">2</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>), device=x.device, handle=x._handle, offset=<span class="hljs-number">0</span>)
+y.numpy()
+</code></pre>
+<p>再看一组基于 <code>[1, 2, 3, 4]</code> 的视图示例：</p>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>], device=nd.cpu_numpy())
+</code></pre>
+<pre><code class="hljs language-python">x.numpy()
+</code></pre>
+<p>我们可以通过操控步长与形状，为同一份底层数组创建不同的逻辑视图：</p>
+<pre><code class="hljs language-python">y = nd.NDArray.make(shape=(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>), strides=(<span class="hljs-number">2</span>, <span class="hljs-number">1</span>), device=x.device, handle=x._handle, offset=<span class="hljs-number">0</span>)
+</code></pre>
+<pre><code class="hljs language-python">y.numpy()
+</code></pre>
+<p>通过设置 <code>offset=1</code>、<code>shape=(2, 1)</code>、<code>strides=(2, 1)</code>，零拷贝取出该 $2 \times 2$ 矩阵的第 1 列（即元素 <code>[2]</code> 与 <code>[4]</code>）：</p>
+<pre><code class="hljs language-python">z = nd.NDArray.make(shape=(<span class="hljs-number">2</span>, <span class="hljs-number">1</span>), strides=(<span class="hljs-number">2</span>, <span class="hljs-number">1</span>), device=x.device, handle=x._handle, offset=<span class="hljs-number">1</span>)
+</code></pre>
+<pre><code class="hljs language-python">z.numpy()
+</code></pre>
+<hr>
+<h2 id="cuda-加速与新增算子开发流程cuda-acceleration">CUDA 加速与新增算子开发流程（CUDA Acceleration）</h2>
+<p>打开 <code>src/ndarray_backend_cuda.cu</code>（原笔记中写作 <code>src/ndarray_cuda_backend.cu</code>），可以查看当前 GPU 算子的 CUDA 内核与主机启动函数实现。</p>
+<h3 id="添加一个新算子实现的标准步骤steps-for-adding-a-new-operator-implementation">添加一个新算子实现的标准步骤（Steps for adding a new operator implementation）</h3>
+<ol>
+<li>在 <code>ndarray_backend_cuda.cu</code> 中编写 CUDA 内核与封装函数，并通过 <code>pybind11</code> 将其暴露给 Python 模块；</li>
+<li>在 <code>ndarray.py</code> 中调用该底层算子；</li>
+<li>编写对应的测试用例验证正确性与性能。</li>
+</ol>
+<p>完成 C++/CUDA 修改后重新编译：</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<p>如果直接运行下面这段尚未实现乘法算子的代码，将会看到报错，因为逐元素/标量乘法（<code>ewise_mul</code> / <code>scalar_mul</code>）此时尚未实现：</p>
+<pre><code class="hljs language-python">x = nd.NDArray([<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>], device=nd.cuda())
+x * <span class="hljs-number">2</span>
+</code></pre>
+<p>在实现并编译后，可以使用 <code>nvprof</code> 对 CUDA 算子执行进行性能剖析（profiling）：</p>
+<pre><code class="hljs language-python">!nvprof python test_mul.py
+</code></pre>
+<hr>
+<h2 id="接回-needle-tensorconnect-back-to-needle-tensor">接回 Needle Tensor（Connect back to needle Tensor）</h2>
+<p>到目前为止，我们一直只操作自包含的 <code>backend_ndarray</code> 子包。现在可以将构建好的 <code>NDArray</code> 接入上层 <code>needle</code> 作为计算后端，直接驱动 <code>needle.Tensor</code> 在 GPU 上运行：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+</code></pre>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>], device=nd.cuda(), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+y = ndl.Tensor([<span class="hljs-number">2</span>,<span class="hljs-number">3</span>,<span class="hljs-number">5</span>], device=nd.cuda(), dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+z = x + y
+z
+</code></pre>
+<p>验证结果张量所在的设备及其内部缓存的底层数组类型（此时 <code>z.cached_data</code> 已是 <code>needle.backend_ndarray.ndarray.NDArray</code> 实例，而非 NumPy 数组）：</p>
+<pre><code class="hljs language-python">z.device
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-built_in">type</span>(z.cached_data)
+</code></pre>
+<hr>
+<h2 id="编写独立的-python-测试脚本write-standalone-python-test-files">编写独立的 Python 测试脚本（Write Standalone Python Test Files）</h2>
+<p>引入 C++/CUDA 扩展库后，每次修改底层源码都需要重新执行 <code>make</code> 编译生成新的共享库文件：</p>
+<pre><code class="hljs language-python">!make
+</code></pre>
+<p>由于 Colab / IPython 运行环境会在内存中缓存已加载的旧版共享库，直接在 Notebook 单元格中反复调试更新后的 C++/CUDA 扩展非常不便（旧版 <code>.so</code> 不会被自动重新加载）。</p>
+<p>因此，<strong>推荐编写独立的 Python 测试脚本并通过命令行调用执行</strong>。例如新建 <code>tests/mytest.py</code> 编写本地测试，再用子进程方式运行。这也是涉及 Python 与 C++ FFI（外部函数接口）的大型系统工程中的通用开发实践：</p>
+<pre><code class="hljs language-python">!python tests/mytest.py
+</code></pre>
+<p>完成扩展库编译后，如果需要将更新后的改动带入其他 Colab 会话，可以选择彻底重启运行时（factory reset runtime）。请注意在此之前务必将你的代码修改保存至 Google Drive 或私有的 GitHub 仓库中。</p>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec12/"><span class="pager-dir">← 上一节 (Lec 12)</span><span class="pager-title">L12 GPU 架构与并行加速</span></a>
+        <a class="pager-card next" href="../lec14/"><span class="pager-dir">下一节 (Lec 14) →</span><span class="pager-title">L14 卷积网络现场实现</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#选择-gpu-运行时环境select-a-gpu-runtime-type">选择 GPU 运行时环境（Select a GPU runtime type）</a></li><li class="toc-h2"><a href="#准备代码库与构建-cuda-库prepare-the-codebase">准备代码库与构建 CUDA 库（Prepare the codebase）</a></li><li class="toc-h3"><a href="#编译-needle-cuda-后端库build-the-needle-cuda-library">编译 Needle CUDA 后端库（Build the needle cuda library）</a></li><li class="toc-h2"><a href="#代码库结构导览codebase-walkthrough">代码库结构导览（Codebase walkthrough）</a></li><li class="toc-h2"><a href="#创建与操作-cuda-ndarraycreating-a-cuda-ndarray">创建与操作 CUDA NDArray（Creating a CUDA NDArray）</a></li><li class="toc-h3"><a href="#核心数据结构key-data-structures">核心数据结构（Key Data Structures）</a></li><li class="toc-h2"><a href="#追踪-gpu-执行链路trace-gpu-execution">追踪 GPU 执行链路（Trace GPU execution）</a></li><li class="toc-h2"><a href="#阅读-ccuda-相关文件的指南guidelines-for-reading-ccuda-related-files">阅读 C++/CUDA 相关文件的指南（Guidelines for Reading C++/CUDA related Files）</a></li><li class="toc-h2"><a href="#ndarray-数据结构设计ndarray-data-structure">NDArray 数据结构设计（NDArray Data Structure）</a></li><li class="toc-h2"><a href="#基于步长的零拷贝变换transformation-as-strided-computation">基于步长的零拷贝变换（Transformation as Strided Computation）</a></li><li class="toc-h2"><a href="#cuda-加速与新增算子开发流程cuda-acceleration">CUDA 加速与新增算子开发流程（CUDA Acceleration）</a></li><li class="toc-h3"><a href="#添加一个新算子实现的标准步骤steps-for-adding-a-new-operator-implementation">添加一个新算子实现的标准步骤（Steps for adding a new operator implementation）</a></li><li class="toc-h2"><a href="#接回-needle-tensorconnect-back-to-needle-tensor">接回 Needle Tensor（Connect back to needle Tensor）</a></li><li class="toc-h2"><a href="#编写独立的-python-测试脚本write-standalone-python-test-files">编写独立的 Python 测试脚本（Write Standalone Python Test Files）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

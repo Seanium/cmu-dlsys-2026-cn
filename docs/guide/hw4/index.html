@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW4 源码精解：基于自研 CUDA 后端实现 ResNet9、LSTM 与语言模型 · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="Dilate/Conv 算子、RNN/LSTM 序列层、PTB 语言模型与端到端深度网络集成" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../hw4/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link active" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 4 · 交互精学版</div>
+        <h1 class="chapter-title">HW4 源码精解：基于自研 CUDA 后端实现 ResNet9、LSTM 与语言模型</h1>
+        <p class="chapter-subtitle">Dilate/Conv 算子、RNN/LSTM 序列层、PTB 语言模型与端到端深度网络集成</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../hw4/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>HW4 是整个 CMU 10-414/714 课程的<strong>系统大合龙（Capstone Integration）</strong>：此前在 HW1 写的自动微分引擎、HW2 写的 <code>nn</code>/<code>optim</code>/<code>data</code> 框架层，以及 HW3 写的 C++/CUDA <code>NDArray</code> 后端，将在这里通过 <code>NEEDLE_BACKEND=nd</code> 真正串联起来，从底层负步长内存视图一直打通到 <strong>ResNet9（CIFAR-10）</strong> 与 <strong>多层 LSTM 语言模型（Penn Treebank）</strong> 的端到端训练。</p>
+<p>本精学指南不重复平铺题面，而是聚焦于 HW4 中最容易卡壳的<strong>张量维度与内存步长推导</strong>、<strong>卷积反向传播的严格下标证明</strong>、<strong>无切片（No-GetItem）约束下的 RNN/LSTM 张量编排</strong>，并在折叠块内提供与官方 <code>pytest</code> / <code>mugrade</code> 契约完全一致的完整参考实现与避坑清单。</p>
+<hr>
+<h2 id="一全栈架构总览与-needle-底层约束">一、全栈架构总览与 Needle 底层约束</h2>
+<p>理解 HW4 每一部分在 Needle 纵向系统栈中的位置，能帮你迅速定位任何报错发生在哪一层：</p>
+<pre><code class="hljs language-text">┌────────────────────────────────────────────────────────────────────────────┐
+│  应用与模型层 (apps/)                                                       │
+│    ResNet9 (CIFAR-10)                 LanguageModel (PTB)                  │
+│    epoch_general_cifar10 / train      epoch_general_ptb / train / eval     │
+├────────────────────────────────────────────────────────────────────────────┤
+│  神经网络模块层 (python/needle/nn/)                                          │
+│    nn.Conv (NCHW↔NHWC) + BatchNorm2d  Embedding + Sigmoid + RNN / LSTM     │
+├────────────────────────────────────────────────────────────────────────────┤
+│  可微算子层 (python/needle/ops/ops_mathematic.py &amp; ops_logarithmic.py)       │
+│    Conv (Im2col+GEMM / Flip+Dilate)   Tanh / Stack / Split / Flip / Dilate │
+├────────────────────────────────────────────────────────────────────────────┤
+│  张量视图与内存层 (python/needle/backend_ndarray/ndarray.py)                 │
+│    as_strided / compact / pad / flip (negative strides) / matmul / reduce  │
+├────────────────────────────────────────────────────────────────────────────┤
+│  硬件执行内核 (src/ndarray_backend_cpu.cc &amp; src/ndarray_backend_cuda.cu)     │
+│    Signed int32_t Compact / EwiseSetitem / Tiled GEMM / CUDA Kernels       │
+└────────────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<div class="callout"><p><strong>开工前必须牢记的 4 条 Needle 框架铁律（避开 80% 的调试时间）</strong></p>
+<ol>
+<li><strong>没有 <code>Tensor.__rsub__</code> 和 <code>Tensor.__rtruediv__</code></strong>：翻看 <code>autograd.py</code> 会发现 <code>Tensor</code> 只实现了 <code>__radd__</code> 和 <code>__rmul__</code>。写成 <code>1 - node ** 2</code>（<code>Tanh</code> 梯度）或 <code>1 / (1 + ops.exp(-x))</code>（<code>Sigmoid</code> 前向）会直接抛出 <code>TypeError</code>！正确写法必须是 <code>-(node ** 2) + 1</code>（或 <code>ops.add_scalar(-ops.power_scalar(node, 2), 1)</code>）以及 <code>(1 + ops.exp(-x)) ** (-1)</code>。</li>
+<li><strong>没有 <code>Tensor.__getitem__</code> 切片算子</strong>：<code>NDArray</code> 支持切片，但可微的 <code>Tensor</code> 不支持 <code>x[t]</code> 或 <code>gates[:, :H]</code>。序列拆解与门控切分<strong>必须</strong>借助 <code>ops.reshape</code>、<code>ops.split</code> 与 <code>ops.stack</code> 完成。</li>
+<li><strong>Reshape 前必须保证紧凑（Compact）</strong>：自研 <code>NDArray.reshape</code> 仅对 <code>is_compact() == True</code> 的数组零拷贝重排；<code>Transpose</code>、<code>as_strided</code>、<code>Split</code> 切片后的底层数组均非紧凑，在 <code>ops.Reshape.compute</code> 或算子内部 <code>reshape</code> 前务必调用 <code>.compact()</code>。</li>
+<li><strong>C++/CUDA <code>Compact</code> 必须支持负步长</strong>：HW4 已将 <code>Compact</code>、<code>EwiseSetitem</code> 的 <code>strides</code> 签名改为 <code>std::vector&lt;int32_t&gt;</code>（有符号 32 位整型）。检查你从 HW3 拷贝的代码，确保累加源偏移 <code>offset + idx[d] * strides[d]</code> 时不要发生 <code>size_t</code>/<code>uint32_t</code> 无符号下溢！</li>
+</ol>
+</div>
+<hr>
+<h2 id="二nd-后端基础负步长-flippad-与-stacksplitdilate">二、ND 后端基础：负步长 <code>flip</code>、<code>pad</code> 与 <code>Stack</code>/<code>Split</code>/<code>Dilate</code></h2>
+<h3 id="21-ndarrayflip-的负步长与偏移量严格推导">2.1 <code>NDArray.flip</code> 的负步长与偏移量严格推导</h3>
+<p>设原 <code>NDArray</code> 的形状为 $(S_0, S_1, \dots, S_{D-1})$、步长为 $(d_0, d_1, \dots, d_{D-1})$、起始偏移量为 $\text{offset}$。任意逻辑坐标 $(i_0, i_1, \dots, i_{D-1})$ 对应的物理缓冲区地址为：</p>
+<p>\[\text{addr}(i_0, \dots, i_{D-1}) = \text{offset} + \sum_{k=0}^{D-1} i_k \cdot d_k\]</p>
+<p>若沿轴集合 $\mathcal{A} \subseteq \{0, \dots, D-1\}$ 翻转，新视图的逻辑坐标 $i'_k$ 映射到原数组坐标：</p>
+<p>\[i_k = \begin{cases} S_k - 1 - i'_k, & k \in \mathcal{A} \\ i'_k, & k \notin \mathcal{A} \end{cases}\]</p>
+<p>将其代入物理地址公式并整理：</p>
+<p>\[\begin{aligned}
+\text{addr}'(i'_0, \dots, i'_{D-1}) &= \text{offset} + \sum_{k \in \mathcal{A}} (S_k - 1 - i'_k) d_k + \sum_{k \notin \mathcal{A}} i'_k d_k \\
+&= \underbrace{\left(\text{offset} + \sum_{k \in \mathcal{A}} (S_k - 1) d_k\right)}_{\text{offset}'} + \sum_{k \in \mathcal{A}} i'_k \underbrace{(-d_k)}_{d'_k} + \sum_{k \notin \mathcal{A}} i'_k d_k
+\end{aligned}\]</p>
+<p>这一推导直接给出一般化的零拷贝翻转参数：</p>
+<p>\[\text{offset}' = \text{offset} + \sum_{k \in \mathcal{A}} (S_k - 1) \cdot d_k, \qquad d'_k = \begin{cases} -d_k, & k \in \mathcal{A} \\ d_k, & k \notin \mathcal{A} \end{cases}\]</p>
+<p>对照官方 Notebook 中的 <code>A = np.arange(1, 25).reshape(3, 2, 4)</code>（$S=(3,2,4)$，$d=(8,4,1)$，$\text{offset}=0$）逐一验证：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">翻转轴 $\mathcal{A}$</th>
+<th style="text-align:left">$\Delta \text{offset} = \sum_{k \in \mathcal{A}} (S_k - 1) d_k$</th>
+<th style="text-align:center">新 <code>offset'</code></th>
+<th style="text-align:left">新 <code>strides'</code></th>
+<th style="text-align:center">视图首元素 <code>[0,0,0]</code> 对应原值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>(2,)</code></td>
+<td style="text-align:left">$(4-1)\times 1 = 3$</td>
+<td style="text-align:center"><code>3</code></td>
+<td style="text-align:left"><code>(8, 4, -1)</code></td>
+<td style="text-align:center">原索引 <code>3</code>（值 <code>4</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>(1,)</code></td>
+<td style="text-align:left">$(2-1)\times 4 = 4$</td>
+<td style="text-align:center"><code>4</code></td>
+<td style="text-align:left"><code>(8, -4, 1)</code></td>
+<td style="text-align:center">原索引 <code>4</code>（值 <code>5</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>(0,)</code></td>
+<td style="text-align:left">$(3-1)\times 8 = 16$</td>
+<td style="text-align:center"><code>16</code></td>
+<td style="text-align:left"><code>(-8, 4, 1)</code></td>
+<td style="text-align:center">原索引 <code>16</code>（值 <code>17</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>(0, 1)</code></td>
+<td style="text-align:left">$16 + 4 = 20$</td>
+<td style="text-align:center"><code>20</code></td>
+<td style="text-align:left"><code>(-8, -4, 1)</code></td>
+<td style="text-align:center">原索引 <code>20</code>（值 <code>21</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>(0, 1, 2)</code></td>
+<td style="text-align:left">$16 + 4 + 3 = 23$</td>
+<td style="text-align:center"><code>23</code></td>
+<td style="text-align:left"><code>(-8, -4, -1)</code></td>
+<td style="text-align:center">原索引 <code>23</code>（末尾值 <code>24</code>）</td>
+</tr>
+</tbody>
+</table></div>
+<p>最后调用 <code>.compact()</code> 触发底层按负步长拷贝并生成全新正步长紧凑数组，从而隔离后续 <code>__getitem__</code> 等不支持负步长的操作。你可以在下方交互实验室中进一步直观观察 <code>NDArray</code> 步长与偏移量视图机制：</p>
+<div data-widget="dlsys-stride-lab"></div>
+<h3 id="22-stacksplit-与-dilateundilate-的对偶关系">2.2 <code>Stack</code>/<code>Split</code> 与 <code>Dilate</code>/<code>UnDilate</code> 的对偶关系</h3>
+<ul>
+<li><strong><code>Stack</code> 与 <code>Split</code>（经由 <code>TensorTuple</code> 传递）</strong>：
+<ul>
+<li>注意 <code>stack(args, axis)</code> 的包装方式是 <code>Stack(axis)(make_tuple(*args))</code>，因此 <code>Stack</code> 节点在计算图中只有<strong>一个输入节点</strong>（类型为 <code>TensorTuple</code>）。</li>
+<li>反向传播时，<code>Stack.gradient(out_grad, node)</code> 返回 <code>split(out_grad, self.axis)</code>（同样是单个 <code>TensorTuple</code>），随后自动微分引擎调用 <code>MakeTensorTuple.gradient</code> 将该 <code>TensorTuple</code> 逐项分发给原始张量列表中的每一个输入！</li>
+<li>反之，<code>Split.gradient(out_grad, node)</code> 接收的 <code>out_grad</code> 已经是 <code>TensorTuple</code>，直接调用 <code>Stack(self.axis)(out_grad)</code>（或 <code>stack(out_grad, self.axis)</code>）即可拼回原形状。</li>
+</ul>
+</li>
+<li><strong><code>Dilate</code> 与 <code>UnDilate</code> 的线性伴随证明</strong>：
+<ul>
+<li><code>Dilate</code> 本质上是一个零填充的稀疏注入线性算子 $D: \mathbb{R}^{N} \to \mathbb{R}^{N(d+1)}$，将原元素 $x_i$ 映射至输出索引 $i(d+1)$，其余位置填 0。</li>
+<li>其伴随算子 $D^\top$ 满足 $\langle D x, g \rangle = \sum_i x_i \cdot g_{i(d+1)} = \langle x, D^\top g \rangle$，因此 $D^\top$ 恰好就是步长为 $d+1$ 的间隔采样——即 <code>UnDilate</code>！</li>
+<li><strong>极易踩坑的边界测试</strong>：<code>mugrade</code> 测试 <code>DoDilate((2, 2), (2,), 1)</code> 会传入<strong>超出数组维数的轴索引</strong>（<code>ndim=2</code> 却传入 <code>axes=(2,)</code>）。遍历 <code>self.axes</code> 时务必加上 <code>if ax &lt; len(a.shape):</code> 保护，否则会直接 <code>IndexError</code>。</li>
+</ul>
+</li>
+</ul>
+<details class="problem-details"><summary>完整参考实现：NDArray.pad / flip 与 ops_mathematic.py（Tanh / Stack / Split / Flip / Dilate / UnDilate）</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 1. python/needle/backend_ndarray/ndarray.py</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">flip</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+    <span class="hljs-string">&quot;&quot;&quot;
+    Flip this ndarray along the specified axes.
+    Note: compact() before returning.
+    &quot;&quot;&quot;</span>
+    new_offset = <span class="hljs-variable language_">self</span>._offset
+    new_strides = <span class="hljs-built_in">list</span>(<span class="hljs-variable language_">self</span>._strides)
+    <span class="hljs-keyword">for</span> ax <span class="hljs-keyword">in</span> axes:
+        new_offset += (<span class="hljs-variable language_">self</span>._shape[ax] - <span class="hljs-number">1</span>) * <span class="hljs-variable language_">self</span>._strides[ax]
+        new_strides[ax] = -<span class="hljs-variable language_">self</span>._strides[ax]
+    <span class="hljs-keyword">return</span> NDArray.make(
+        <span class="hljs-variable language_">self</span>._shape,
+        strides=<span class="hljs-built_in">tuple</span>(new_strides),
+        device=<span class="hljs-variable language_">self</span>._device,
+        handle=<span class="hljs-variable language_">self</span>._handle,
+        offset=new_offset,
+    ).compact()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">pad</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>], ...]</span>) -&gt; <span class="hljs-string">&quot;NDArray&quot;</span>:
+    <span class="hljs-string">&quot;&quot;&quot;
+    Pad this ndarray by zeros by the specified amount in `axes`.
+    &quot;&quot;&quot;</span>
+    new_shape = <span class="hljs-built_in">tuple</span>(s + l + r <span class="hljs-keyword">for</span> s, (l, r) <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(<span class="hljs-variable language_">self</span>._shape, axes))
+    out = NDArray.make(new_shape, device=<span class="hljs-variable language_">self</span>._device)
+    out.fill(<span class="hljs-number">0</span>)
+    slices = <span class="hljs-built_in">tuple</span>(<span class="hljs-built_in">slice</span>(l, l + s) <span class="hljs-keyword">for</span> s, (l, r) <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(<span class="hljs-variable language_">self</span>._shape, axes))
+    out[slices] = <span class="hljs-variable language_">self</span>
+    <span class="hljs-keyword">return</span> out
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 2. python/needle/ops/ops_mathematic.py（HW4 新增基础算子）</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Tanh</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-keyword">return</span> array_api.tanh(a)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-comment"># 避坑：Tensor 未实现 __rsub__，不可写 1 - node ** 2</span>
+        <span class="hljs-keyword">return</span> out_grad * (-(node ** <span class="hljs-number">2</span>) + <span class="hljs-number">1</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Stack</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.axis = axis
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, args: TensorTuple</span>) -&gt; Tensor:
+        <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(args) &gt; <span class="hljs-number">0</span>, <span class="hljs-string">&quot;Stack needs at least one array&quot;</span>
+        shape = args[<span class="hljs-number">0</span>].shape
+        <span class="hljs-keyword">for</span> arr <span class="hljs-keyword">in</span> args:
+            <span class="hljs-keyword">assert</span> arr.shape == shape, <span class="hljs-string">&quot;All arrays in Stack must have the same shape&quot;</span>
+        new_shape = <span class="hljs-built_in">list</span>(shape)
+        new_shape.insert(<span class="hljs-variable language_">self</span>.axis, <span class="hljs-built_in">len</span>(args))
+        out = array_api.empty(<span class="hljs-built_in">tuple</span>(new_shape), device=args[<span class="hljs-number">0</span>].device)
+        slices = [<span class="hljs-built_in">slice</span>(<span class="hljs-literal">None</span>)] * <span class="hljs-built_in">len</span>(new_shape)
+        <span class="hljs-keyword">for</span> i, arr <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(args):
+            slices[<span class="hljs-variable language_">self</span>.axis] = i
+            out[<span class="hljs-built_in">tuple</span>(slices)] = arr
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-keyword">return</span> split(out_grad, <span class="hljs-variable language_">self</span>.axis)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Split</span>(<span class="hljs-title class_ inherited__">TensorTupleOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axis: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.axis = axis
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, A</span>):
+        n = A.shape[<span class="hljs-variable language_">self</span>.axis]
+        out_shape = <span class="hljs-built_in">tuple</span>(s <span class="hljs-keyword">for</span> i, s <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(A.shape) <span class="hljs-keyword">if</span> i != <span class="hljs-variable language_">self</span>.axis)
+        slices = [<span class="hljs-built_in">slice</span>(<span class="hljs-literal">None</span>)] * <span class="hljs-built_in">len</span>(A.shape)
+        res = []
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n):
+            slices[<span class="hljs-variable language_">self</span>.axis] = i
+            res.append(A[<span class="hljs-built_in">tuple</span>(slices)].compact().reshape(out_shape))
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">tuple</span>(res)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-keyword">return</span> Stack(<span class="hljs-variable language_">self</span>.axis)(out_grad)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Flip</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">tuple</span>] = <span class="hljs-literal">None</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-keyword">return</span> a.flip(<span class="hljs-variable language_">self</span>.axes)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-keyword">return</span> flip(out_grad, <span class="hljs-variable language_">self</span>.axes)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Dilate</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>, dilation: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+        <span class="hljs-variable language_">self</span>.dilation = dilation
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.dilation == <span class="hljs-number">0</span>:
+            <span class="hljs-keyword">return</span> a
+        new_shape = <span class="hljs-built_in">list</span>(a.shape)
+        slices = [<span class="hljs-built_in">slice</span>(<span class="hljs-literal">None</span>)] * <span class="hljs-built_in">len</span>(a.shape)
+        <span class="hljs-keyword">for</span> ax <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.axes:
+            <span class="hljs-keyword">if</span> ax &lt; <span class="hljs-built_in">len</span>(a.shape):  <span class="hljs-comment"># 防御 mugrade 越界 axis 测试，如 shape=(2,2), axes=(2,)</span>
+                new_shape[ax] = a.shape[ax] * (<span class="hljs-variable language_">self</span>.dilation + <span class="hljs-number">1</span>)
+                slices[ax] = <span class="hljs-built_in">slice</span>(<span class="hljs-number">0</span>, new_shape[ax], <span class="hljs-variable language_">self</span>.dilation + <span class="hljs-number">1</span>)
+        out = array_api.full(<span class="hljs-built_in">tuple</span>(new_shape), <span class="hljs-number">0.0</span>, device=a.device)
+        out[<span class="hljs-built_in">tuple</span>(slices)] = a
+        <span class="hljs-keyword">return</span> out
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-keyword">return</span> undilate(out_grad, <span class="hljs-variable language_">self</span>.axes, <span class="hljs-variable language_">self</span>.dilation)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">UnDilate</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, axes: <span class="hljs-built_in">tuple</span>, dilation: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.axes = axes
+        <span class="hljs-variable language_">self</span>.dilation = dilation
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, a</span>):
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.dilation == <span class="hljs-number">0</span>:
+            <span class="hljs-keyword">return</span> a
+        slices = [<span class="hljs-built_in">slice</span>(<span class="hljs-literal">None</span>)] * <span class="hljs-built_in">len</span>(a.shape)
+        <span class="hljs-keyword">for</span> ax <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.axes:
+            <span class="hljs-keyword">if</span> ax &lt; <span class="hljs-built_in">len</span>(a.shape):
+                slices[ax] = <span class="hljs-built_in">slice</span>(<span class="hljs-number">0</span>, a.shape[ax], <span class="hljs-variable language_">self</span>.dilation + <span class="hljs-number">1</span>)
+        <span class="hljs-keyword">return</span> a[<span class="hljs-built_in">tuple</span>(slices)].compact()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        <span class="hljs-keyword">return</span> dilate(out_grad, <span class="hljs-variable language_">self</span>.axes, <span class="hljs-variable language_">self</span>.dilation)
+</code></pre>
+</div></details>
+<hr>
+<h2 id="三卷积核心im2col-前向传播与基于-flipdilate-的反向传播全推导">三、卷积核心：Im2col 前向传播与基于 Flip/Dilate 的反向传播全推导</h2>
+<p>Part 3 是 HW4 分值最高（40 分）、数学密度最大的核心章节。本节给出<strong>零跳跃的维度与下标推导</strong>。</p>
+<h3 id="31-im2col-前向传播6d-asstrided-零复制视图与-gemm-归约">3.1 Im2col 前向传播：6D <code>as_strided</code> 零复制视图与 GEMM 归约</h3>
+<p>已知输入特征图 $A$ 为 <strong>NHWC</strong> 格式，形状 $(N, H, W, C_{in})$；卷积核 $B$ 为 <strong>HWIO</strong> 格式，形状 $(K_H, K_W, C_{in}, C_{out})$（方形核 $K_H = K_W = K$）；步长为 $S$，零填充为 $P$。</p>
+<p><strong>第一步：空间维零填充</strong>
+对空间维 <code>(1, 2)</code> 施加 <code>A_pad = A.pad(((0, 0), (P, P), (P, P), (0, 0)))</code>，得到紧凑张量：</p>
+<ul>
+<li>形状：$(N,\; H + 2P,\; W + 2P,\; C_{in})$</li>
+<li>步长：$(N_s,\; H_s,\; W_s,\; C_s)$</li>
+</ul>
+<p><strong>第二步：输出空间尺寸</strong></p>
+<p>\[H_{out} = \left\lfloor \frac{H + 2P - K}{S} \right\rfloor + 1, \qquad W_{out} = \left\lfloor \frac{W + 2P - K}{S} \right\rfloor + 1\]</p>
+<p><strong>第三步：6D 滑窗视图构建（<code>as_strided</code>）</strong>
+前向卷积的逐元素定义为：</p>
+<p>\[Y[n, h_o, w_o, c_o] = \sum_{k_h=0}^{K-1} \sum_{k_w=0}^{K-1} \sum_{c_i=0}^{C_{in}-1} A_{\text{pad}}[n,\; h_o S + k_h,\; w_o S + k_w,\; c_i] \cdot B[k_h, k_w, c_i, c_o]\]</p>
+<p>展开 $A_{\text{pad}}[n,\; h_o S + k_h,\; w_o S + k_w,\; c_i]$ 的物理内存偏移量：</p>
+<p>\[\text{addr} = n \cdot N_s + (h_o S + k_h) H_s + (w_o S + k_w) W_s + c_i C_s = n \cdot N_s + h_o (H_s S) + w_o (W_s S) + k_h H_s + k_w W_s + c_i C_s\]</p>
+<p>这直接对应一个 6 维跨步视图：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">6D 维度索引</th>
+<th style="text-align:left">逻辑含义</th>
+<th style="text-align:center">形状（Shape）</th>
+<th style="text-align:center">物理步长（Stride）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">0</td>
+<td style="text-align:left">Batch $n$</td>
+<td style="text-align:center">$N$</td>
+<td style="text-align:center">$N_s$</td>
+</tr>
+<tr>
+<td style="text-align:center">1</td>
+<td style="text-align:left">输出行 $h_o$</td>
+<td style="text-align:center">$H_{out}$</td>
+<td style="text-align:center">$H_s \cdot S$</td>
+</tr>
+<tr>
+<td style="text-align:center">2</td>
+<td style="text-align:left">输出列 $w_o$</td>
+<td style="text-align:center">$W_{out}$</td>
+<td style="text-align:center">$W_s \cdot S$</td>
+</tr>
+<tr>
+<td style="text-align:center">3</td>
+<td style="text-align:left">核行偏移 $k_h$</td>
+<td style="text-align:center">$K$</td>
+<td style="text-align:center">$H_s$</td>
+</tr>
+<tr>
+<td style="text-align:center">4</td>
+<td style="text-align:left">核列偏移 $k_w$</td>
+<td style="text-align:center">$K$</td>
+<td style="text-align:center">$W_s$</td>
+</tr>
+<tr>
+<td style="text-align:center">5</td>
+<td style="text-align:left">输入通道 $c_i$</td>
+<td style="text-align:center">$C_{in}$</td>
+<td style="text-align:center">$C_s$</td>
+</tr>
+</tbody>
+</table></div>
+<p>随后执行 <code>.compact()</code> 实体化 Im2col 矩阵并归约为单次 2D GEMM：</p>
+<pre><code class="hljs language-text">A_pad (N, H+2P, W+2P, C_in)
+   │  as_strided((N, H_out, W_out, K, K, C_in), (Ns, Hs*S, Ws*S, Hs, Ws, Cs))
+   ▼  .compact().reshape((N * H_out * W_out, K * K * C_in))
+A_col [ M = N·H_out·W_out ,  Inner = K·K·C_in ]
+                                 @
+B_mat [ Inner = K·K·C_in  ,  C_out ]   ◀── B.compact().reshape((K*K*C_in, C_out))
+   │
+   ▼  reshape((N, H_out, W_out, C_out))
+Y_out (N, H_out, W_out, C_out)
+</code></pre>
+<h3 id="32-卷积反向传播convgradient的严格数学推导">3.2 卷积反向传播（<code>Conv.gradient</code>）的严格数学推导</h3>
+<p>记前向输入为 $X \in \mathbb{R}^{N \times H \times W \times C_{in}}$，卷积核为 $W \in \mathbb{R}^{K \times K \times C_{in} \times C_{out}}$，上游梯度为 $G = \frac{\partial L}{\partial Y} \in \mathbb{R}^{N \times H_{out} \times W_{out} \times C_{out}}$。</p>
+<p>为统一处理任意步长 $S \ge 1$，先将 $G$ 沿空间轴 <code>(1, 2)</code> 以 <code>dilation = S - 1</code> 膨胀，得到：</p>
+<p>\[G_d = \operatorname{Dilate}(G,\; \text{axes}=(1, 2),\; \text{dilation}=S-1) \in \mathbb{R}^{N \times H_d \times W_d \times C_{out}}\]</p>
+<p>其中 $H_d = H_{out} \cdot S$，$W_d = W_{out} \cdot S$，且满足关键恒等式：</p>
+<p>\[G_d[n, u, v, c_o] = \begin{cases} G[n, u/S, v/S, c_o], & S \mid u \text{ 且 } S \mid v \\ 0, & \text{其他} \end{cases}\]</p>
+<p>记带余除法 $H + 2P - K = q S + r$（$0 \le r \le S - 1$），则 $H_{out} = q + 1$，于是：</p>
+<p>\[H_d = (q + 1) S = H + 2P - K + S - r = (H + 2P - K + 1) + (S - 1 - r)\]</p>
+<h4>推导一：输入梯度 $\nabla X = \frac{\partial L}{\partial X}$</h4>
+<p>由链式法则，对 $X_{\text{pad}}[n, i, j, c_i]$ 求导时，所有满足 $h_o S + k_h = i$ 与 $w_o S + k_w = j$ 的项均有贡献：</p>
+<p>\[\frac{\partial L}{\partial X_{\text{pad}}[n, i, j, c_i]} = \sum_{k_h=0}^{K-1} \sum_{k_w=0}^{K-1} \sum_{c_o=0}^{C_{out}-1} G_d[n,\; i - k_h,\; j - k_w,\; c_o] \cdot W[k_h, k_w, c_i, c_o]\]</p>
+<p>做变量替换 $k'_h = K - 1 - k_h$、$k'_w = K - 1 - k_w$（即对 $W$ 沿 <code>(0, 1)</code> 轴翻转！），并令 $i = x + P, j = y + P$（对应未填充原图坐标 $x \in [0, H-1], y \in [0, W-1]$）：</p>
+<p>\[\frac{\partial L}{\partial X[n, x, y, c_i]} = \sum_{k'_h=0}^{K-1} \sum_{k'_w=0}^{K-1} \sum_{c_o=0}^{C_{out}-1} G_d\big[n,\; x + k'_h - (K - 1 - P),\; y + k'_w - (K - 1 - P),\; c_o\big] \cdot W_{\text{flip}}[k'_h, k'_w, c_o, c_i]\]</p>
+<p>观察上式坐标偏移 $x + k'_h - (K - 1 - P)$：它<strong>精确等于</strong>对 $G_d$ 施加 <code>padding = K - 1 - P</code> 后，与翻转并交换通道维的卷积核</p>
+<p>\[W_{\text{flip}} = \operatorname{Flip}(W, (0, 1)).\operatorname{transpose}((2, 3)) \in \mathbb{R}^{K \times K \times C_{out} \times C_{in}}\]</p>
+<p>执行 <code>stride = 1</code> 的标准前向卷积！</p>
+<p>\[\boxed{\nabla X = \operatorname{conv}\!\Big(G_d,\; \operatorname{flip}(W, (0, 1)).\operatorname{transpose}((2, 3)),\; \text{stride}=1,\; \text{padding}=K - 1 - P\Big)}\]</p>
+<p><strong>维度校验</strong>：该卷积输出的空间高度为：</p>
+<p>\[H_{\nabla X} = H_d + 2(K - 1 - P) - K + 1 = H_d + K - 1 - 2P = H + (S - 1 - r)\]</p>
+<p>在 HW4 所有测试用例及 ResNet9 中（如 $H=32, K=7, P=3, S=4 \implies 31 = 7\times 4 + 3, r=3=S-1$；$H=14, K=3, P=1, S=2 \implies 13 = 6\times 2 + 1, r=1=S-1$），均满足 $r = S - 1$，因此 $H_{\nabla X} = H$ 严丝合缝！</p>
+<h4>推导二：权重梯度 $\nabla W = \frac{\partial L}{\partial W}$</h4>
+<p>对权重 $W[k_h, k_w, c_i, c_o]$ 直接求偏导，并用膨胀后的 $G_d$ 替换隔步求和：</p>
+<p>\[\frac{\partial L}{\partial W[k_h, k_w, c_i, c_o]} = \sum_{n=0}^{N-1} \sum_{u=0}^{H_d - 1} \sum_{v=0}^{W_d - 1} X_{\text{pad}}[n,\; k_h + u,\; k_w + v,\; c_i] \cdot G_d[n, u, v, c_o]\]</p>
+<p>注意求和指标 $(u, v, n)$：我们需要在空间维 $(u, v)$ 与 <strong>Batch 维 $n$</strong> 上同时收缩求和，而保留 $(c_i, k_h, k_w, c_o)$！标准 <code>conv(A, B)</code> 恰好是在 $(k_h, k_w, \text{最后一维})$ 上收缩求和，因此只需通过转置将 $n$ 放入两者的“输入通道维”：</p>
+<ol>
+<li>将 $X$ 从 $(N, H, W, C_{in})$ 转置为 $X^\top = X.\operatorname{transpose}((0, 3))$，形状 $(C_{in}, H, W, N)$（此时 $C_{in}$ 扮演新 Batch，$N$ 扮演新输入通道）；</li>
+<li>将 $G_d$ 从 $(N, H_d, W_d, C_{out})$ 经两次转置 $G_d.\operatorname{transpose}((0, 1)).\operatorname{transpose}((1, 2))$ 变为 $(H_d, W_d, N, C_{out})$（扮演空间尺寸 $H_d \times W_d$、输入通道 $N$、输出通道 $C_{out}$ 的“大卷积核”）；</li>
+<li>执行 <code>stride = 1, padding = P</code> 的卷积，输出形状为：
+\[(C_{in},\; H + 2P - H_d + 1,\; W + 2P - W_d + 1,\; C_{out}) = (C_{in},\; K - (S - 1 - r),\; K - (S - 1 - r),\; C_{out})\]
+当 $r = S - 1$ 时精确为 $(C_{in}, K, K, C_{out})$！</li>
+<li>最后经两次转置 <code>.transpose((0, 1)).transpose((1, 2))</code> 将 $(C_{in}, K, K, C_{out}) \to (K, C_{in}, K, C_{out}) \to (K, K, C_{in}, C_{out})$：</li>
+</ol>
+<p>\[\boxed{\nabla W = \operatorname{conv}\!\Big(X.\operatorname{transpose}((0, 3)),\; G_d.\operatorname{transpose}((0, 1)).\operatorname{transpose}((1, 2)),\; \text{stride}=1,\; \text{padding}=P\Big).\operatorname{transpose}((0, 1)).\operatorname{transpose}((1, 2))}\]</p>
+<h3 id="33-kaiminguniform-感受野缩放与-nnconv-布局适配">3.3 <code>kaiming_uniform</code> 感受野缩放与 <code>nn.Conv</code> 布局适配</h3>
+<ul>
+<li><strong>为什么 <code>fan_in</code> 要乘以 $K^2$</strong>：在卷积层中，每个输出神经元由 $C_{in} \times K \times K$ 个加权输入求和得到。为保持 ReLU 激活后方差守恒（$\operatorname{Var}(y) = \operatorname{Var}(x)$），Kaiming 均匀分布的半宽必须为：
+\[\text{bound} = \sqrt{2} \cdot \sqrt{\frac{3}{\text{fan\_in}}} = \sqrt{\frac{6}{C_{in} \cdot K^2}}\]</li>
+<li><strong>NCHW ↔ NHWC 两次转置路径</strong>：
+<ul>
+<li>前向输入：<code>(N, C, H, W)</code> $\xrightarrow{\text{transpose}(1,2)}$ <code>(N, H, C, W)</code> $\xrightarrow{\text{transpose}(2,3)}$ <code>(N, H, W, C)</code>；</li>
+<li>卷积输出：<code>(N, H', W', C')</code> $\xrightarrow{\text{transpose}(2,3)}$ <code>(N, H', C', W')</code> $\xrightarrow{\text{transpose}(1,2)}$ <code>(N, C', H', W')</code>。</li>
+</ul>
+</li>
+<li><strong>偏置广播</strong>：<code>self.bias</code> 形状 <code>(C_out,)</code>，在 NHWC 输出上先 <code>.reshape((1, 1, 1, C_out)).broadcast_to(out.shape)</code> 再相加（注意不可依赖隐式广播，Needle 要求显式 <code>reshape</code> + <code>broadcast_to</code>）。</li>
+</ul>
+<details class="problem-details"><summary>完整参考实现：Im2col Conv（前向与反向）、kaiming_uniform 与 nn.Conv</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 1. python/needle/ops/ops_mathematic.py — Conv 算子</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Conv</span>(<span class="hljs-title class_ inherited__">TensorOp</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, stride: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">1</span>, padding: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">0</span></span>):
+        <span class="hljs-variable language_">self</span>.stride = stride
+        <span class="hljs-variable language_">self</span>.padding = padding
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">compute</span>(<span class="hljs-params">self, A, B</span>):
+        <span class="hljs-comment"># A: (N, H, W, C_in), B: (K, K, C_in, C_out)</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.padding &gt; <span class="hljs-number">0</span>:
+            A_pad = A.pad(((<span class="hljs-number">0</span>, <span class="hljs-number">0</span>), (<span class="hljs-variable language_">self</span>.padding, <span class="hljs-variable language_">self</span>.padding), (<span class="hljs-variable language_">self</span>.padding, <span class="hljs-variable language_">self</span>.padding), (<span class="hljs-number">0</span>, <span class="hljs-number">0</span>)))
+        <span class="hljs-keyword">else</span>:
+            A_pad = A.compact()
+
+        N, H, W, C_in = A_pad.shape
+        K_h, K_w, _, C_out = B.shape
+        Ns, Hs, Ws, Cs = A_pad.strides
+
+        H_out = (H - K_h) // <span class="hljs-variable language_">self</span>.stride + <span class="hljs-number">1</span>
+        W_out = (W - K_w) // <span class="hljs-variable language_">self</span>.stride + <span class="hljs-number">1</span>
+        inner_dim = K_h * K_w * C_in
+
+        <span class="hljs-comment"># 6D Im2col strided view -&gt; compact -&gt; 2D GEMM</span>
+        A_col = A_pad.as_strided(
+            shape=(N, H_out, W_out, K_h, K_w, C_in),
+            strides=(Ns, Hs * <span class="hljs-variable language_">self</span>.stride, Ws * <span class="hljs-variable language_">self</span>.stride, Hs, Ws, Cs),
+        ).compact().reshape((N * H_out * W_out, inner_dim))
+
+        B_mat = B.compact().reshape((inner_dim, C_out))
+        out = A_col @ B_mat
+        <span class="hljs-keyword">return</span> out.reshape((N, H_out, W_out, C_out))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">gradient</span>(<span class="hljs-params">self, out_grad, node</span>):
+        X, W = node.inputs
+        K = W.shape[<span class="hljs-number">0</span>]
+
+        <span class="hljs-comment"># 若 stride &gt; 1，先沿空间维 (1, 2) 膨胀 out_grad，插入 stride-1 圈零</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.stride &gt; <span class="hljs-number">1</span>:
+            out_grad_d = dilate(out_grad, (<span class="hljs-number">1</span>, <span class="hljs-number">2</span>), <span class="hljs-variable language_">self</span>.stride - <span class="hljs-number">1</span>)
+        <span class="hljs-keyword">else</span>:
+            out_grad_d = out_grad
+
+        <span class="hljs-comment"># 1) X_grad: conv(out_grad_d, flip(W, (0,1)).transpose((2,3)), stride=1, padding=K-1-P)</span>
+        W_flip = flip(W, (<span class="hljs-number">0</span>, <span class="hljs-number">1</span>)).transpose((<span class="hljs-number">2</span>, <span class="hljs-number">3</span>))
+        X_grad = conv(out_grad_d, W_flip, stride=<span class="hljs-number">1</span>, padding=K - <span class="hljs-number">1</span> - <span class="hljs-variable language_">self</span>.padding)
+
+        <span class="hljs-comment"># 2) W_grad: X(N,H,W,Cin) -&gt; (Cin,H,W,N); out_grad_d(N,Hd,Wd,Cout) -&gt; (Hd,Wd,N,Cout)</span>
+        X_t = X.transpose((<span class="hljs-number">0</span>, <span class="hljs-number">3</span>))
+        G_t = out_grad_d.transpose((<span class="hljs-number">0</span>, <span class="hljs-number">1</span>)).transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>))
+        W_grad = conv(X_t, G_t, stride=<span class="hljs-number">1</span>, padding=<span class="hljs-variable language_">self</span>.padding)
+        <span class="hljs-comment"># (Cin, K, K, Cout) -&gt; (K, Cin, K, Cout) -&gt; (K, K, Cin, Cout)</span>
+        W_grad = W_grad.transpose((<span class="hljs-number">0</span>, <span class="hljs-number">1</span>)).transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>))
+
+        <span class="hljs-keyword">return</span> X_grad, W_grad
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 2. python/needle/init/init_initializers.py — kaiming_uniform</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">kaiming_uniform</span>(<span class="hljs-params">fan_in, fan_out, shape=<span class="hljs-literal">None</span>, nonlinearity=<span class="hljs-string">&quot;relu&quot;</span>, **kwargs</span>):
+    <span class="hljs-keyword">assert</span> nonlinearity == <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-string">&quot;Only relu supported currently&quot;</span>
+    gain = math.sqrt(<span class="hljs-number">2.0</span>)
+    bound = gain * math.sqrt(<span class="hljs-number">3.0</span> / fan_in)
+    <span class="hljs-keyword">if</span> shape <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">return</span> rand(*shape, low=-bound, high=bound, **kwargs)
+    <span class="hljs-keyword">return</span> rand(fan_in, fan_out, low=-bound, high=bound, **kwargs)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 3. python/needle/nn/nn_conv.py — nn.Conv</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Conv</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, in_channels, out_channels, kernel_size, stride=<span class="hljs-number">1</span>, bias=<span class="hljs-literal">True</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(kernel_size, <span class="hljs-built_in">tuple</span>):
+            kernel_size = kernel_size[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(stride, <span class="hljs-built_in">tuple</span>):
+            stride = stride[<span class="hljs-number">0</span>]
+        <span class="hljs-variable language_">self</span>.in_channels = in_channels
+        <span class="hljs-variable language_">self</span>.out_channels = out_channels
+        <span class="hljs-variable language_">self</span>.kernel_size = kernel_size
+        <span class="hljs-variable language_">self</span>.stride = stride
+        <span class="hljs-variable language_">self</span>.padding = kernel_size // <span class="hljs-number">2</span>
+
+        fan_in = in_channels * kernel_size * kernel_size
+        fan_out = out_channels * kernel_size * kernel_size
+        <span class="hljs-variable language_">self</span>.weight = Parameter(
+            init.kaiming_uniform(
+                fan_in,
+                fan_out,
+                shape=(kernel_size, kernel_size, in_channels, out_channels),
+                device=device,
+                dtype=dtype,
+            )
+        )
+        <span class="hljs-keyword">if</span> bias:
+            bound = <span class="hljs-number">1.0</span> / math.sqrt(fan_in)
+            <span class="hljs-variable language_">self</span>.bias = Parameter(
+                init.rand(out_channels, low=-bound, high=bound, device=device, dtype=dtype)
+            )
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-variable language_">self</span>.bias = <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-comment"># NCHW -&gt; NHWC</span>
+        x_nhwc = x.transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>)).transpose((<span class="hljs-number">2</span>, <span class="hljs-number">3</span>))
+        out = ops.conv(x_nhwc, <span class="hljs-variable language_">self</span>.weight, stride=<span class="hljs-variable language_">self</span>.stride, padding=<span class="hljs-variable language_">self</span>.padding)
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.bias <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            out = out + <span class="hljs-variable language_">self</span>.bias.reshape((<span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.out_channels)).broadcast_to(out.shape)
+        <span class="hljs-comment"># NHWC -&gt; NCHW</span>
+        <span class="hljs-keyword">return</span> out.transpose((<span class="hljs-number">2</span>, <span class="hljs-number">3</span>)).transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>))
+</code></pre>
+</div></details>
+<hr>
+<h2 id="四视觉端到端cifar-10-数据流水线与-resnet9-参数审计">四、视觉端到端：CIFAR-10 数据流水线与 <code>ResNet9</code> 参数审计</h2>
+<h3 id="41-cifar10dataset-格式与-transform-布局陷阱">4.1 <code>CIFAR10Dataset</code> 格式与 Transform 布局陷阱</h3>
+<p>CIFAR-10 的 Python pickle 批次文件（训练集 <code>data_batch_1</code>–<code>data_batch_5</code>，测试集 <code>test_batch</code>）中，<code>b&quot;data&quot;</code> 是形状为 <code>(10000, 3072)</code> 的 <code>uint8</code> 矩阵，其内部字节排布天然是 <strong>CHW 顺序</strong>（前 1024 字节为 R 通道 $32 \times 32$，中间为 G，最后为 B）。因此可以直接 <code>.reshape((-1, 3, 32, 32))</code> 还原为 <code>(N, 3, 32, 32)</code> 并除以 <code>255.0</code>。</p>
+<p><strong>需要注意的布局冲突</strong>：HW2 中实现的 <code>RandomFlipHorizontal</code> 与 <code>RandomCrop</code> 约定输入图像为 <code>H x W x C</code> 格式，而 <code>CIFAR10Dataset.__getitem__</code> 必须返回 <code>(3, 32, 32)</code>（<code>C x H x W</code>）。因此若 <code>self.transforms</code> 非空，应先转置为 <code>(32, 32, 3)</code> 应用数据增强，再转置回 <code>(3, 32, 32)</code>！</p>
+<h3 id="42-resnet9-结构图维度演化与-431946-参数精确核验">4.2 <code>ResNet9</code> 结构图、维度演化与 431,946 参数精确核验</h3>
+<figure class="book-figure"><img src="../../assets/images/hw4_resnet9.png" alt="ResNet9 网络架构图：左侧为 ConvBN(a, b, k, s) 基本块（Conv2D → BatchNorm → ReLU），右侧为 ≈ResNet9 主干拓扑结构" loading="lazy" /><figcaption>ResNet9 网络架构图：左侧为 ConvBN(a, b, k, s) 基本块（Conv2D → BatchNorm → ReLU），右侧为 ≈ResNet9 主干拓扑结构</figcaption></figure>
+<div class="callout"><p><strong>官方图示勘误</strong>：注意原图 <code>ResNet9.png</code> 中第 5 个模块写成了 <code>ConvBN(32, 128, 3, 2)</code>，但它的上一层是输出 64 通道的 <code>ConvBN(32, 64, 3, 2)</code>！实际必须实现为 <strong><code>ConvBN(64, 128, 3, 2)</code></strong>。下表逐层审计张量形状与参数量，可验证修正后的总参数量精确等于 <code>test_resnet9</code> 断言的 <strong><code>431,946</code></strong>！</p>
+</div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">阶段</th>
+<th style="text-align:left">模块配置</th>
+<th style="text-align:center">输出张量形状（NCHW）</th>
+<th style="text-align:center">Conv 参数（含 bias）</th>
+<th style="text-align:center">BN2d 参数（$\gamma, \beta$）</th>
+<th style="text-align:center">本阶段参数小计</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Input</td>
+<td style="text-align:left">CIFAR-10 图像</td>
+<td style="text-align:center"><code>(N, 3, 32, 32)</code></td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">0</td>
+</tr>
+<tr>
+<td style="text-align:left">Stage 1</td>
+<td style="text-align:left"><code>ConvBN(3, 16, k=7, s=4)</code></td>
+<td style="text-align:center"><code>(N, 16, 8, 8)</code></td>
+<td style="text-align:center">$7^2\times 3\times 16 + 16 = 2368$</td>
+<td style="text-align:center">$32$</td>
+<td style="text-align:center">2,400</td>
+</tr>
+<tr>
+<td style="text-align:left">Stage 2</td>
+<td style="text-align:left"><code>ConvBN(16, 32, k=3, s=2)</code></td>
+<td style="text-align:center"><code>(N, 32, 4, 4)</code></td>
+<td style="text-align:center">$3^2\times 16\times 32 + 32 = 4640$</td>
+<td style="text-align:center">$64$</td>
+<td style="text-align:center">4,704</td>
+</tr>
+<tr>
+<td style="text-align:left">ResBlock 1</td>
+<td style="text-align:left"><code>Residual(ConvBN(32,32,3,1) × 2)</code></td>
+<td style="text-align:center"><code>(N, 32, 4, 4)</code></td>
+<td style="text-align:center">$(3^2\times 32^2 + 32)\times 2 = 18496$</td>
+<td style="text-align:center">$128$</td>
+<td style="text-align:center">18,624</td>
+</tr>
+<tr>
+<td style="text-align:left">Stage 3</td>
+<td style="text-align:left"><code>ConvBN(32, 64, k=3, s=2)</code></td>
+<td style="text-align:center"><code>(N, 64, 2, 2)</code></td>
+<td style="text-align:center">$3^2\times 32\times 64 + 64 = 18496$</td>
+<td style="text-align:center">$128$</td>
+<td style="text-align:center">18,624</td>
+</tr>
+<tr>
+<td style="text-align:left">Stage 4</td>
+<td style="text-align:left"><code>ConvBN(64, 128, k=3, s=2)</code></td>
+<td style="text-align:center"><code>(N, 128, 1, 1)</code></td>
+<td style="text-align:center">$3^2\times 64\times 128 + 128 = 73856$</td>
+<td style="text-align:center">$256$</td>
+<td style="text-align:center">74,112</td>
+</tr>
+<tr>
+<td style="text-align:left">ResBlock 2</td>
+<td style="text-align:left"><code>Residual(ConvBN(128,128,3,1) × 2)</code></td>
+<td style="text-align:center"><code>(N, 128, 1, 1)</code></td>
+<td style="text-align:center">$(3^2\times 128^2 + 128)\times 2 = 295168$</td>
+<td style="text-align:center">$512$</td>
+<td style="text-align:center">295,680</td>
+</tr>
+<tr>
+<td style="text-align:left">Head 1</td>
+<td style="text-align:left"><code>Flatten()</code> → <code>Linear(128, 128)</code> → <code>ReLU</code></td>
+<td style="text-align:center"><code>(N, 128)</code></td>
+<td style="text-align:center">$128\times 128 + 128 = 16512$</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">16,512</td>
+</tr>
+<tr>
+<td style="text-align:left">Head 2</td>
+<td style="text-align:left"><code>Linear(128, 10)</code></td>
+<td style="text-align:center"><code>(N, 10)</code></td>
+<td style="text-align:center">$128\times 10 + 10 = 1290$</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">1,290</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>总计</strong></td>
+<td style="text-align:left">—</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center"><strong>430,826</strong></td>
+<td style="text-align:center"><strong>1,120</strong></td>
+<td style="text-align:center"><strong>431,946</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>注意到 <code>Stage 1</code>（$k=7, s=4, p=3$）的尺寸计算为 $\lfloor(32 + 6 - 7)/4\rfloor + 1 = 8$，此后连续三次 $s=2$ 下采样将空间尺寸从 $8 \to 4 \to 2 \to 1$，因此进入 <code>Flatten()</code> 时特征图已恰好缩减为 $1 \times 1$，无需额外的全局平均池化层。</p>
+<details class="problem-details"><summary>完整参考实现：CIFAR10Dataset、ResNet9 与 CIFAR-10 训练/评估循环</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 1. python/needle/data/datasets/cifar10_dataset.py</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">import</span> os
+<span class="hljs-keyword">import</span> pickle
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Optional</span>, <span class="hljs-type">List</span>
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> ..data_basic <span class="hljs-keyword">import</span> Dataset
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">CIFAR10Dataset</span>(<span class="hljs-title class_ inherited__">Dataset</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        base_folder: <span class="hljs-built_in">str</span>,
+        train: <span class="hljs-built_in">bool</span>,
+        p: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-number">0.5</span>,
+        transforms: <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>] = <span class="hljs-literal">None</span>,
+    </span>):
+        <span class="hljs-built_in">super</span>().__init__(transforms)
+        <span class="hljs-keyword">if</span> train:
+            files = [os.path.join(base_folder, <span class="hljs-string">f&quot;data_batch_<span class="hljs-subst">{i}</span>&quot;</span>) <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-number">6</span>)]
+        <span class="hljs-keyword">else</span>:
+            files = [os.path.join(base_folder, <span class="hljs-string">&quot;test_batch&quot;</span>)]
+
+        xs, ys = [], []
+        <span class="hljs-keyword">for</span> path <span class="hljs-keyword">in</span> files:
+            <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(path, <span class="hljs-string">&quot;rb&quot;</span>) <span class="hljs-keyword">as</span> f:
+                batch = pickle.load(f, encoding=<span class="hljs-string">&quot;bytes&quot;</span>)
+                xs.append(batch[<span class="hljs-string">b&quot;data&quot;</span>])
+                ys.append(batch[<span class="hljs-string">b&quot;labels&quot;</span>])
+
+        <span class="hljs-variable language_">self</span>.X = np.concatenate(xs, axis=<span class="hljs-number">0</span>).reshape((-<span class="hljs-number">1</span>, <span class="hljs-number">3</span>, <span class="hljs-number">32</span>, <span class="hljs-number">32</span>)).astype(np.float32) / <span class="hljs-number">255.0</span>
+        <span class="hljs-variable language_">self</span>.y = np.concatenate(ys, axis=<span class="hljs-number">0</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__getitem__</span>(<span class="hljs-params">self, index</span>) -&gt; <span class="hljs-built_in">object</span>:
+        img = <span class="hljs-variable language_">self</span>.X[index]
+        label = <span class="hljs-variable language_">self</span>.y[index]
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.transforms <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-comment"># transforms 预期 HWC，转换后再还原 CHW</span>
+            <span class="hljs-keyword">if</span> img.ndim == <span class="hljs-number">3</span>:
+                img = <span class="hljs-variable language_">self</span>.apply_transforms(img.transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">0</span>))).transpose((<span class="hljs-number">2</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>))
+            <span class="hljs-keyword">else</span>:
+                img = np.stack(
+                    [<span class="hljs-variable language_">self</span>.apply_transforms(x.transpose((<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">0</span>))).transpose((<span class="hljs-number">2</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>)) <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> img],
+                    axis=<span class="hljs-number">0</span>,
+                )
+        <span class="hljs-keyword">return</span> img, label
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__len__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.X)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 2. apps/models.py — ResNet9</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">ConvBN</span>(<span class="hljs-params">a, b, k, s, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    <span class="hljs-keyword">return</span> nn.Sequential(
+        nn.Conv(a, b, k, stride=s, device=device, dtype=dtype),
+        nn.BatchNorm2d(b, device=device, dtype=dtype),
+        nn.ReLU(),
+    )
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ResNet9</span>(ndl.nn.Module):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.model = nn.Sequential(
+            ConvBN(<span class="hljs-number">3</span>, <span class="hljs-number">16</span>, <span class="hljs-number">7</span>, <span class="hljs-number">4</span>, device=device, dtype=dtype),
+            ConvBN(<span class="hljs-number">16</span>, <span class="hljs-number">32</span>, <span class="hljs-number">3</span>, <span class="hljs-number">2</span>, device=device, dtype=dtype),
+            nn.Residual(
+                nn.Sequential(
+                    ConvBN(<span class="hljs-number">32</span>, <span class="hljs-number">32</span>, <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, device=device, dtype=dtype),
+                    ConvBN(<span class="hljs-number">32</span>, <span class="hljs-number">32</span>, <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, device=device, dtype=dtype),
+                )
+            ),
+            ConvBN(<span class="hljs-number">32</span>, <span class="hljs-number">64</span>, <span class="hljs-number">3</span>, <span class="hljs-number">2</span>, device=device, dtype=dtype),
+            ConvBN(<span class="hljs-number">64</span>, <span class="hljs-number">128</span>, <span class="hljs-number">3</span>, <span class="hljs-number">2</span>, device=device, dtype=dtype),
+            nn.Residual(
+                nn.Sequential(
+                    ConvBN(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, device=device, dtype=dtype),
+                    ConvBN(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, device=device, dtype=dtype),
+                )
+            ),
+            nn.Flatten(),
+            nn.Linear(<span class="hljs-number">128</span>, <span class="hljs-number">128</span>, device=device, dtype=dtype),
+            nn.ReLU(),
+            nn.Linear(<span class="hljs-number">128</span>, <span class="hljs-number">10</span>, device=device, dtype=dtype),
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.model(x)
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 3. apps/simple_ml.py — CIFAR-10 训练与评估</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">epoch_general_cifar10</span>(<span class="hljs-params">dataloader, model, loss_fn=nn.SoftmaxLoss(<span class="hljs-params"></span>), opt=<span class="hljs-literal">None</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+        model.train()
+    <span class="hljs-keyword">else</span>:
+        model.<span class="hljs-built_in">eval</span>()
+
+    total_loss, total_correct, total_samples = <span class="hljs-number">0.0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> X, y <span class="hljs-keyword">in</span> dataloader:
+        <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            opt.reset_grad()
+        out = model(X)
+        loss = loss_fn(out, y)
+        <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            loss.backward()
+            opt.step()
+
+        bs = y.shape[<span class="hljs-number">0</span>]
+        total_loss += <span class="hljs-built_in">float</span>(loss.numpy()) * bs
+        total_correct += <span class="hljs-built_in">int</span>(np.<span class="hljs-built_in">sum</span>(np.argmax(out.numpy(), axis=<span class="hljs-number">1</span>) == y.numpy()))
+        total_samples += bs
+
+    <span class="hljs-keyword">return</span> total_correct / total_samples, total_loss / total_samples
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_cifar10</span>(<span class="hljs-params">model, dataloader, n_epochs=<span class="hljs-number">1</span>, optimizer=ndl.optim.Adam,
+                  lr=<span class="hljs-number">0.001</span>, weight_decay=<span class="hljs-number">0.001</span>, loss_fn=nn.SoftmaxLoss</span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    opt = optimizer(model.parameters(), lr=lr, weight_decay=weight_decay)
+    loss_module = loss_fn()
+    avg_acc, avg_loss = <span class="hljs-number">0.0</span>, <span class="hljs-number">0.0</span>
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n_epochs):
+        avg_acc, avg_loss = epoch_general_cifar10(dataloader, model, loss_fn=loss_module, opt=opt)
+    <span class="hljs-keyword">return</span> avg_acc, avg_loss
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">evaluate_cifar10</span>(<span class="hljs-params">model, dataloader, loss_fn=nn.SoftmaxLoss</span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-keyword">return</span> epoch_general_cifar10(dataloader, model, loss_fn=loss_fn(), opt=<span class="hljs-literal">None</span>)
+</code></pre>
+</div></details>
+<hr>
+<h2 id="五序列建模引擎无切片-rnn-与融合门控-lstm">五、序列建模引擎：无切片 <code>RNN</code> 与融合门控 <code>LSTM</code></h2>
+<h3 id="51-多层序列展开的-2d-网格结构与-bptt-内存分析">5.1 多层序列展开的 2D 网格结构与 BPTT 内存分析</h3>
+<p>给定输入序列 $X \in \mathbb{R}^{T \times B \times D_{in}}$ 与初始隐状态 $h_0 \in \mathbb{R}^{L \times B \times H}$，多层 RNN/LSTM 沿时间步 $t \in [0, T-1]$ 与层深度 $l \in [0, L-1]$ 构成一张二维有向无环计算图（DAG）：</p>
+<pre><code class="hljs language-text">                output[0]        output[1]              output[T-1]
+                   ▲                ▲                        ▲
+                   │                │                        │
+Layer L-1: h0[L-1]─┴─►[Cell L-1]───►[Cell L-1]───► ... ───►[Cell L-1]──► h_n[L-1]
+                         ▲            ▲                       ▲
+                         │            │                       │
+Layer 0:   h0[0]  ────►[Cell 0] ────►[Cell 0] ───► ... ───►[Cell 0]  ──► h_n[0]
+                         ▲            ▲                       ▲
+                        X[0]         X[1]                   X[T-1]
+</code></pre>
+<p>由于 Needle 不支持 <code>X[t]</code> 切片，我们采用以下纯算子编排：</p>
+<ol>
+<li>调用 <code>ops.split(X, axis=0)</code> 将 <code>(T, B, D_in)</code> 拆分为长度为 $T$ 的 <code>TensorTuple</code>，每个元素形状 <code>(B, D_in)</code>；</li>
+<li>若提供 <code>h0</code>，调用 <code>ops.split(h0, axis=0)</code> 拆分为长度为 $L$ 的各层初始状态，每个元素形状 <code>(B, H)</code>；</li>
+<li>按层循环（外层 $l=0 \dots L-1$，内层 $t=0 \dots T-1$），第 $l$ 层的全部时间步输出构成列表 <code>next_inputs</code> 并作为第 $l+1$ 层的输入，该层末步状态记入 <code>h_n[l]</code>；</li>
+<li>最后用 <code>ops.stack(cur_inputs, axis=0)</code> 还原顶层输出 <code>(T, B, H)</code>，用 <code>ops.stack(h_n, axis=0)</code> 还原终态 <code>(L, B, H)</code>。</li>
+</ol>
+<p><strong>梯度流对比（为何 LSTM 能缓解长程梯度消失）</strong>：</p>
+<ul>
+<li>在普通 RNN 中，跨 $T$ 步反向传播的雅可比连乘为 $\frac{\partial h_T}{\partial h_0} = \prod_{t=1}^{T} \operatorname{diag}(1 - h_t^2) W_{hh}^\top$。当 $W_{hh}$ 最大奇异值 $< 1$ 时梯度指数衰减，$> 1$ 时梯度爆炸。</li>
+<li>在 LSTM 中，细胞状态采用<strong>加性门控更新</strong> $c_t = f_t \odot c_{t-1} + i_t \odot g_t$，其沿时间轴的梯度通道为：
+\[\frac{\partial c_t}{\partial c_{t-1}} = \operatorname{diag}(f_t) + \text{（经由 } h_{t-1} \text{ 的门控间接项）}\]
+只要遗忘门 $f_t \approx 1$，误差信号就可以近乎无衰减地沿细胞状态“高速公路”跨越数十个时间步回传。</li>
+</ul>
+<h3 id="52-lstm-融合四门-gemm-与无切片拆分技巧">5.2 LSTM 融合四门 GEMM 与无切片拆分技巧</h3>
+<p>为了最大化矩阵乘法的算术强度，PyTorch 与 Needle 都将四个门（<code>i, f, g, o</code>）的参数合并为单一大矩阵 $W_{ih} \in \mathbb{R}^{D_{in} \times 4H}$ 与 $W_{hh} \in \mathbb{R}^{H \times 4H}$：</p>
+<p>\[\text{gates} = X W_{ih} + h W_{hh} + b_{ih} + b_{hh} \in \mathbb{R}^{B \times 4H}\]</p>
+<p>在没有 <code>gates[:, 0:H]</code> 切片算子的情况下，如何高效、可微地将 <code>(B, 4H)</code> 拆分为与 PyTorch 顺序严格一致的 <code>(i, f, g, o)</code> 四个 <code>(B, H)</code> 张量？</p>
+<p><strong>核心技巧：<code>reshape</code> + <code>split</code> 两步法</strong>：</p>
+<pre><code class="hljs language-text">gates: (B, 4·H)  ──►  reshape((B, 4, H))  ──►  ops.split(..., axis=1)
+                                                      │
+                     ┌────────────────────────────────┴────────────────────────────────┐
+                     ▼                 ▼                 ▼                 ▼
+              gates_t[0]: i     gates_t[1]: f     gates_t[2]: g     gates_t[3]: o
+                (B, H)            (B, H)            (B, H)            (B, H)
+</code></pre>
+<p>因为行主序下第 $b$ 行的连续 $4H$ 个元素按 <code>[i_0..i_{H-1}, f_0..f_{H-1}, g_0..g_{H-1}, o_0..o_{H-1}]</code> 排布，<code>.reshape((B, 4, H))</code> 无需任何数据重排即可将四个门对齐到 <code>axis=1</code> 的 0、1、2、3 槽位，随后单次 <code>ops.split(..., axis=1)</code> 即可无痛拿到四个独立门张量！</p>
+<p><strong>命名契约检查</strong>：<code>test_sequence_models.py</code> 在对比 PyTorch 权重时会直接访问以下属性名，务必一字不差：</p>
+<ul>
+<li><code>RNNCell</code> / <code>LSTMCell</code>：<code>self.W_ih</code>、<code>self.W_hh</code>、<code>self.bias_ih</code>、<code>self.bias_hh</code>；</li>
+<li><code>RNN</code>：<code>self.rnn_cells</code>（列表）；</li>
+<li><code>LSTM</code>：<code>self.lstm_cells</code>（列表）。</li>
+</ul>
+<details class="problem-details"><summary>完整参考实现：Sigmoid、RNNCell、RNN、LSTMCell 与 LSTM</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-comment"># python/needle/nn/nn_sequence.py（Sigmoid / RNNCell / RNN / LSTMCell / LSTM）</span>
+<span class="hljs-keyword">import</span> math
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>
+<span class="hljs-keyword">from</span> needle.autograd <span class="hljs-keyword">import</span> Tensor
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> ops
+<span class="hljs-keyword">import</span> needle.init <span class="hljs-keyword">as</span> init
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> .nn_basic <span class="hljs-keyword">import</span> Parameter, Module
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Sigmoid</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-built_in">super</span>().__init__()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        <span class="hljs-comment"># 避坑：Tensor 未定义 __rtruediv__，不可写 1 / (1 + ops.exp(-x))</span>
+        <span class="hljs-keyword">return</span> (<span class="hljs-number">1</span> + ops.exp(-x)) ** (-<span class="hljs-number">1</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RNNCell</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, bias=<span class="hljs-literal">True</span>, nonlinearity=<span class="hljs-string">&#x27;tanh&#x27;</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.input_size = input_size
+        <span class="hljs-variable language_">self</span>.hidden_size = hidden_size
+        <span class="hljs-variable language_">self</span>.bias = bias
+        <span class="hljs-variable language_">self</span>.nonlinearity = nonlinearity
+        <span class="hljs-variable language_">self</span>.device = device
+        <span class="hljs-variable language_">self</span>.dtype = dtype
+
+        bound = <span class="hljs-number">1.0</span> / math.sqrt(hidden_size)
+        <span class="hljs-variable language_">self</span>.W_ih = Parameter(init.rand(input_size, hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+        <span class="hljs-variable language_">self</span>.W_hh = Parameter(init.rand(hidden_size, hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+        <span class="hljs-keyword">if</span> bias:
+            <span class="hljs-variable language_">self</span>.bias_ih = Parameter(init.rand(hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+            <span class="hljs-variable language_">self</span>.bias_hh = Parameter(init.rand(hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-variable language_">self</span>.bias_ih = <span class="hljs-literal">None</span>
+            <span class="hljs-variable language_">self</span>.bias_hh = <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h=<span class="hljs-literal">None</span></span>):
+        bs = X.shape[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">if</span> h <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            h = init.zeros(bs, <span class="hljs-variable language_">self</span>.hidden_size, device=X.device, dtype=X.dtype)
+        out = X @ <span class="hljs-variable language_">self</span>.W_ih + h @ <span class="hljs-variable language_">self</span>.W_hh
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.bias:
+            b = (<span class="hljs-variable language_">self</span>.bias_ih + <span class="hljs-variable language_">self</span>.bias_hh).reshape((<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.hidden_size)).broadcast_to((bs, <span class="hljs-variable language_">self</span>.hidden_size))
+            out = out + b
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.nonlinearity == <span class="hljs-string">&#x27;tanh&#x27;</span>:
+            <span class="hljs-keyword">return</span> ops.tanh(out)
+        <span class="hljs-keyword">elif</span> <span class="hljs-variable language_">self</span>.nonlinearity == <span class="hljs-string">&#x27;relu&#x27;</span>:
+            <span class="hljs-keyword">return</span> ops.relu(out)
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-keyword">raise</span> ValueError(<span class="hljs-string">f&quot;Unsupported nonlinearity: <span class="hljs-subst">{self.nonlinearity}</span>&quot;</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RNN</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, num_layers=<span class="hljs-number">1</span>, bias=<span class="hljs-literal">True</span>, nonlinearity=<span class="hljs-string">&#x27;tanh&#x27;</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.input_size = input_size
+        <span class="hljs-variable language_">self</span>.hidden_size = hidden_size
+        <span class="hljs-variable language_">self</span>.num_layers = num_layers
+        <span class="hljs-variable language_">self</span>.rnn_cells = [
+            RNNCell(
+                input_size <span class="hljs-keyword">if</span> i == <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> hidden_size,
+                hidden_size,
+                bias=bias,
+                nonlinearity=nonlinearity,
+                device=device,
+                dtype=dtype,
+            )
+            <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_layers)
+        ]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h0=<span class="hljs-literal">None</span></span>):
+        seq_len, bs, _ = X.shape
+        <span class="hljs-keyword">if</span> h0 <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            h_init = [init.zeros(bs, <span class="hljs-variable language_">self</span>.hidden_size, device=X.device, dtype=X.dtype) <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.num_layers)]
+        <span class="hljs-keyword">else</span>:
+            h_init = <span class="hljs-built_in">list</span>(ops.split(h0, axis=<span class="hljs-number">0</span>))
+
+        cur_inputs = <span class="hljs-built_in">list</span>(ops.split(X, axis=<span class="hljs-number">0</span>))
+        h_n = []
+        <span class="hljs-keyword">for</span> l <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.num_layers):
+            h_l = h_init[l]
+            next_inputs = []
+            <span class="hljs-keyword">for</span> t <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(seq_len):
+                h_l = <span class="hljs-variable language_">self</span>.rnn_cells[l](cur_inputs[t], h_l)
+                next_inputs.append(h_l)
+            cur_inputs = next_inputs
+            h_n.append(h_l)
+
+        <span class="hljs-keyword">return</span> ops.stack(cur_inputs, axis=<span class="hljs-number">0</span>), ops.stack(h_n, axis=<span class="hljs-number">0</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LSTMCell</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, bias=<span class="hljs-literal">True</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.input_size = input_size
+        <span class="hljs-variable language_">self</span>.hidden_size = hidden_size
+        <span class="hljs-variable language_">self</span>.bias = bias
+        <span class="hljs-variable language_">self</span>.sigmoid = Sigmoid()
+
+        bound = <span class="hljs-number">1.0</span> / math.sqrt(hidden_size)
+        <span class="hljs-variable language_">self</span>.W_ih = Parameter(init.rand(input_size, <span class="hljs-number">4</span> * hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+        <span class="hljs-variable language_">self</span>.W_hh = Parameter(init.rand(hidden_size, <span class="hljs-number">4</span> * hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+        <span class="hljs-keyword">if</span> bias:
+            <span class="hljs-variable language_">self</span>.bias_ih = Parameter(init.rand(<span class="hljs-number">4</span> * hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+            <span class="hljs-variable language_">self</span>.bias_hh = Parameter(init.rand(<span class="hljs-number">4</span> * hidden_size, low=-bound, high=bound, device=device, dtype=dtype))
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-variable language_">self</span>.bias_ih = <span class="hljs-literal">None</span>
+            <span class="hljs-variable language_">self</span>.bias_hh = <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h=<span class="hljs-literal">None</span></span>):
+        bs = X.shape[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">if</span> h <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            h0 = init.zeros(bs, <span class="hljs-variable language_">self</span>.hidden_size, device=X.device, dtype=X.dtype)
+            c0 = init.zeros(bs, <span class="hljs-variable language_">self</span>.hidden_size, device=X.device, dtype=X.dtype)
+        <span class="hljs-keyword">else</span>:
+            h0, c0 = h
+
+        gates = X @ <span class="hljs-variable language_">self</span>.W_ih + h0 @ <span class="hljs-variable language_">self</span>.W_hh
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.bias:
+            b = (<span class="hljs-variable language_">self</span>.bias_ih + <span class="hljs-variable language_">self</span>.bias_hh).reshape((<span class="hljs-number">1</span>, <span class="hljs-number">4</span> * <span class="hljs-variable language_">self</span>.hidden_size)).broadcast_to((bs, <span class="hljs-number">4</span> * <span class="hljs-variable language_">self</span>.hidden_size))
+            gates = gates + b
+
+        <span class="hljs-comment"># 核心无切片分门：(bs, 4*H) -&gt; (bs, 4, H) -&gt; split(axis=1)</span>
+        gates_tuple = ops.split(gates.reshape((bs, <span class="hljs-number">4</span>, <span class="hljs-variable language_">self</span>.hidden_size)), axis=<span class="hljs-number">1</span>)
+        i = <span class="hljs-variable language_">self</span>.sigmoid(gates_tuple[<span class="hljs-number">0</span>])
+        f = <span class="hljs-variable language_">self</span>.sigmoid(gates_tuple[<span class="hljs-number">1</span>])
+        g = ops.tanh(gates_tuple[<span class="hljs-number">2</span>])
+        o = <span class="hljs-variable language_">self</span>.sigmoid(gates_tuple[<span class="hljs-number">3</span>])
+
+        c_out = f * c0 + i * g
+        h_out = o * ops.tanh(c_out)
+        <span class="hljs-keyword">return</span> h_out, c_out
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LSTM</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, input_size, hidden_size, num_layers=<span class="hljs-number">1</span>, bias=<span class="hljs-literal">True</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.input_size = input_size
+        <span class="hljs-variable language_">self</span>.hidden_size = hidden_size
+        <span class="hljs-variable language_">self</span>.num_layers = num_layers
+        <span class="hljs-variable language_">self</span>.lstm_cells = [
+            LSTMCell(
+                input_size <span class="hljs-keyword">if</span> i == <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> hidden_size,
+                hidden_size,
+                bias=bias,
+                device=device,
+                dtype=dtype,
+            )
+            <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_layers)
+        ]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, X, h=<span class="hljs-literal">None</span></span>):
+        seq_len, bs, _ = X.shape
+        <span class="hljs-keyword">if</span> h <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            h_init = [init.zeros(bs, <span class="hljs-variable language_">self</span>.hidden_size, device=X.device, dtype=X.dtype) <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.num_layers)]
+            c_init = [init.zeros(bs, <span class="hljs-variable language_">self</span>.hidden_size, device=X.device, dtype=X.dtype) <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.num_layers)]
+        <span class="hljs-keyword">else</span>:
+            h0, c0 = h
+            h_init = <span class="hljs-built_in">list</span>(ops.split(h0, axis=<span class="hljs-number">0</span>))
+            c_init = <span class="hljs-built_in">list</span>(ops.split(c0, axis=<span class="hljs-number">0</span>))
+
+        cur_inputs = <span class="hljs-built_in">list</span>(ops.split(X, axis=<span class="hljs-number">0</span>))
+        h_n, c_n = [], []
+        <span class="hljs-keyword">for</span> l <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.num_layers):
+            h_l, c_l = h_init[l], c_init[l]
+            next_inputs = []
+            <span class="hljs-keyword">for</span> t <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(seq_len):
+                h_l, c_l = <span class="hljs-variable language_">self</span>.lstm_cells[l](cur_inputs[t], (h_l, c_l))
+                next_inputs.append(h_l)
+            cur_inputs = next_inputs
+            h_n.append(h_l)
+            c_n.append(c_l)
+
+        <span class="hljs-keyword">return</span> ops.stack(cur_inputs, axis=<span class="hljs-number">0</span>), (ops.stack(h_n, axis=<span class="hljs-number">0</span>), ops.stack(c_n, axis=<span class="hljs-number">0</span>))
+</code></pre>
+</div></details>
+<hr>
+<h2 id="六语言建模端到端ptb-数据管线embedding-与-languagemodel">六、语言建模端到端：PTB 数据管线、<code>Embedding</code> 与 <code>LanguageModel</code></h2>
+<h3 id="61-batchify-转置布局与-getbatch-截断反向传播tbptt">6.1 <code>batchify</code> 转置布局与 <code>get_batch</code> 截断反向传播（TBPTT）</h3>
+<p>将长度为 $M$ 的一维语料分成 <code>batch_size</code> 条并行流时，<strong>最常见的错误</strong>是直接写成 <code>data.reshape((nbatch, batch_size))</code>。对比二者的语义差异：</p>
+<ul>
+<li><strong>错误写法 <code>reshape((nbatch, bs))</code></strong>：第 0 行为 <code>[a, b, c, d]</code>，第 1 行为 <code>[e, f, g, h]</code>，同一列相邻时间步的词是 <code>a -&gt; e -&gt; i</code>，完全破坏了自然语言上下文连续性！</li>
+<li><strong>正确写法 <code>reshape((bs, nbatch)).T</code></strong>：先把长语料切成 <code>bs</code> 条长度各为 <code>nbatch</code> 的连续长段（第 0 段 <code>a..f</code>，第 1 段 <code>g..l</code>...），再转置为 <code>(nbatch, bs)</code>，使得<strong>每一列内部严格保持原始语料的连续时间步</strong>！</li>
+</ul>
+<p>随后 <code>get_batch(batches, i, bptt)</code> 沿时间轴（<code>axis=0</code>）切取长度为 <code>seq_len = min(bptt, len(batches) - 1 - i)</code> 的窗口：</p>
+<ul>
+<li>输入 <code>data = batches[i : i + seq_len]</code>，形状 <code>(seq_len, bs)</code>；</li>
+<li>目标 <code>target = batches[i + 1 : i + 1 + seq_len].reshape(-1)</code>，形状 <code>(seq_len * bs,)</code>。</li>
+</ul>
+<p>注意展平顺序的严格对齐：<code>batches[i+1 : i+1+seq_len]</code> 在行主序展平后，顺序是 <code>[t=0 的全部 bs 个词, t=1 的全部 bs 个词, ...]</code>；在 <code>LanguageModel.forward</code> 中，序列模型输出 <code>(seq_len, bs, hidden_size)</code> 经 <code>.reshape((seq_len * bs, hidden_size))</code> 同样保持 <code>[t=0 的 bs 个样本, t=1 的 bs 个样本, ...]</code> 的行主序，二者与 <code>nn.SoftmaxLoss()</code> 逐位对齐！</p>
+<h3 id="62-embedding-实现与工业级稀疏查表对比">6.2 <code>Embedding</code> 实现与工业级稀疏查表对比</h3>
+<p>Needle 中 <code>Embedding</code> 通过 <code>init.one_hot(num_embeddings, x)</code> 构造 <code>(seq_len, bs, |V|)</code> 的稠密独热张量，再与权重矩阵 $W \in \mathbb{R}^{|V| \times D_{emb}}$ 执行矩阵乘法：</p>
+<p>\[\text{Emb}(x) = \operatorname{reshape}\!\Big(\operatorname{one\_hot}(x).\operatorname{reshape}(T \cdot B,\; |V|) \cdot W,\; (T,\; B,\; D_{emb})\Big)\]</p>
+<p>在教学框架中，这种写法的优势是<strong>完全复用已有 <code>MatMul</code> 算子及其自动微分规则</strong>（无需编写独立的 <code>Gather</code> 前向与 <code>ScatterAdd</code> 反向 CUDA 内核）。而在 PTB 数据集上 $|V|=10000$，读者也应当清醒认识到其工程代价（见第七节思考题 3）。</p>
+<details class="problem-details"><summary>完整参考实现：PTB 数据集、Embedding、LanguageModel 与 PTB 训练循环</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 1. python/needle/data/datasets/ptb_dataset.py</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">import</span> os
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> backend_ndarray <span class="hljs-keyword">as</span> nd
+<span class="hljs-keyword">from</span> needle <span class="hljs-keyword">import</span> Tensor
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Dictionary</span>(<span class="hljs-title class_ inherited__">object</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-variable language_">self</span>.word2idx = {}
+        <span class="hljs-variable language_">self</span>.idx2word = []
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">add_word</span>(<span class="hljs-params">self, word</span>):
+        <span class="hljs-keyword">if</span> word <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.word2idx:
+            <span class="hljs-variable language_">self</span>.word2idx[word] = <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.idx2word)
+            <span class="hljs-variable language_">self</span>.idx2word.append(word)
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.word2idx[word]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__len__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.idx2word)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Corpus</span>(<span class="hljs-title class_ inherited__">object</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, base_dir, max_lines=<span class="hljs-literal">None</span></span>):
+        <span class="hljs-variable language_">self</span>.dictionary = Dictionary()
+        <span class="hljs-variable language_">self</span>.train = <span class="hljs-variable language_">self</span>.tokenize(os.path.join(base_dir, <span class="hljs-string">&#x27;train.txt&#x27;</span>), max_lines)
+        <span class="hljs-variable language_">self</span>.test = <span class="hljs-variable language_">self</span>.tokenize(os.path.join(base_dir, <span class="hljs-string">&#x27;test.txt&#x27;</span>), max_lines)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">tokenize</span>(<span class="hljs-params">self, path, max_lines=<span class="hljs-literal">None</span></span>):
+        ids = []
+        <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(path, <span class="hljs-string">&#x27;r&#x27;</span>, encoding=<span class="hljs-string">&#x27;utf-8&#x27;</span>) <span class="hljs-keyword">as</span> f:
+            <span class="hljs-keyword">for</span> line_idx, line <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(f):
+                <span class="hljs-keyword">if</span> max_lines <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> line_idx &gt;= max_lines:
+                    <span class="hljs-keyword">break</span>
+                words = line.split() + [<span class="hljs-string">&#x27;&lt;eos&gt;&#x27;</span>]
+                <span class="hljs-keyword">for</span> w <span class="hljs-keyword">in</span> words:
+                    ids.append(<span class="hljs-variable language_">self</span>.dictionary.add_word(w))
+        <span class="hljs-keyword">return</span> ids
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">batchify</span>(<span class="hljs-params">data, batch_size, device, dtype</span>):
+    nbatch = <span class="hljs-built_in">len</span>(data) // batch_size
+    trimmed = np.array(data[: nbatch * batch_size], dtype=dtype)
+    <span class="hljs-keyword">return</span> trimmed.reshape((batch_size, nbatch)).T
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">get_batch</span>(<span class="hljs-params">batches, i, bptt, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-literal">None</span></span>):
+    seq_len = <span class="hljs-built_in">min</span>(bptt, <span class="hljs-built_in">len</span>(batches) - <span class="hljs-number">1</span> - i)
+    data = Tensor(batches[i : i + seq_len], device=device, dtype=dtype)
+    target = Tensor(batches[i + <span class="hljs-number">1</span> : i + <span class="hljs-number">1</span> + seq_len].reshape(-<span class="hljs-number">1</span>), device=device, dtype=dtype)
+    <span class="hljs-keyword">return</span> data, target
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 2. python/needle/nn/nn_sequence.py — Embedding</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Embedding</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, num_embeddings, embedding_dim, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>().__init__()
+        <span class="hljs-variable language_">self</span>.num_embeddings = num_embeddings
+        <span class="hljs-variable language_">self</span>.embedding_dim = embedding_dim
+        <span class="hljs-variable language_">self</span>.weight = Parameter(
+            init.randn(num_embeddings, embedding_dim, device=device, dtype=dtype)
+        )
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x: Tensor</span>) -&gt; Tensor:
+        seq_len, bs = x.shape
+        x_one_hot = init.one_hot(<span class="hljs-variable language_">self</span>.num_embeddings, x, device=x.device, dtype=x.dtype)
+        out = x_one_hot.reshape((seq_len * bs, <span class="hljs-variable language_">self</span>.num_embeddings)) @ <span class="hljs-variable language_">self</span>.weight
+        <span class="hljs-keyword">return</span> out.reshape((seq_len, bs, <span class="hljs-variable language_">self</span>.embedding_dim))
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 3. apps/models.py — LanguageModel</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LanguageModel</span>(nn.Module):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, embedding_size, output_size, hidden_size, num_layers=<span class="hljs-number">1</span>,
+                 seq_model=<span class="hljs-string">&#x27;rnn&#x27;</span>, seq_len=<span class="hljs-number">40</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+        <span class="hljs-built_in">super</span>(LanguageModel, <span class="hljs-variable language_">self</span>).__init__()
+        <span class="hljs-variable language_">self</span>.embedding_size = embedding_size
+        <span class="hljs-variable language_">self</span>.output_size = output_size
+        <span class="hljs-variable language_">self</span>.hidden_size = hidden_size
+        <span class="hljs-variable language_">self</span>.num_layers = num_layers
+        <span class="hljs-variable language_">self</span>.seq_model_type = seq_model
+
+        <span class="hljs-variable language_">self</span>.embedding = nn.Embedding(output_size, embedding_size, device=device, dtype=dtype)
+        <span class="hljs-keyword">if</span> seq_model == <span class="hljs-string">&#x27;rnn&#x27;</span>:
+            <span class="hljs-variable language_">self</span>.seq_model = nn.RNN(embedding_size, hidden_size, num_layers=num_layers, device=device, dtype=dtype)
+        <span class="hljs-keyword">elif</span> seq_model == <span class="hljs-string">&#x27;lstm&#x27;</span>:
+            <span class="hljs-variable language_">self</span>.seq_model = nn.LSTM(embedding_size, hidden_size, num_layers=num_layers, device=device, dtype=dtype)
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-keyword">raise</span> ValueError(<span class="hljs-string">f&quot;Unsupported seq_model: <span class="hljs-subst">{seq_model}</span>&quot;</span>)
+        <span class="hljs-variable language_">self</span>.linear = nn.Linear(hidden_size, output_size, device=device, dtype=dtype)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x, h=<span class="hljs-literal">None</span></span>):
+        seq_len, bs = x.shape
+        emb = <span class="hljs-variable language_">self</span>.embedding(x)
+        out, h = <span class="hljs-variable language_">self</span>.seq_model(emb, h)
+        out = <span class="hljs-variable language_">self</span>.linear(out.reshape((seq_len * bs, <span class="hljs-variable language_">self</span>.hidden_size)))
+        <span class="hljs-keyword">return</span> out, h
+</code></pre>
+<pre><code class="hljs language-python"><span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 4. apps/simple_ml.py — PTB 训练与评估循环</span>
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">_detach_hidden</span>(<span class="hljs-params">h</span>):
+    <span class="hljs-string">&quot;&quot;&quot;在 TBPTT 跨窗口传递隐状态时切断计算图，防止无限回溯历史梯度。&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">if</span> h <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(h, <span class="hljs-built_in">tuple</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">tuple</span>(x.detach() <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> h)
+    <span class="hljs-keyword">return</span> h.detach()
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">epoch_general_ptb</span>(<span class="hljs-params">data, model, seq_len=<span class="hljs-number">40</span>, loss_fn=nn.SoftmaxLoss(<span class="hljs-params"></span>), opt=<span class="hljs-literal">None</span>,
+                      clip=<span class="hljs-literal">None</span>, device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+        model.train()
+    <span class="hljs-keyword">else</span>:
+        model.<span class="hljs-built_in">eval</span>()
+
+    total_loss, total_correct, total_tokens = <span class="hljs-number">0.0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>
+    nbatch = data.shape[<span class="hljs-number">0</span>]
+    h = <span class="hljs-literal">None</span>
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, nbatch - <span class="hljs-number">1</span>, seq_len):
+        X, y = ndl.data.get_batch(data, i, seq_len, device=device, dtype=dtype)
+        <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            opt.reset_grad()
+        <span class="hljs-comment"># 注：若官方单测采用无状态窗口训练可重置 h = None；若跨窗口传递状态须先 _detach_hidden(h)</span>
+        h = _detach_hidden(h)
+        out, h = model(X, h)
+        loss = loss_fn(out, y)
+        <span class="hljs-keyword">if</span> opt <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            loss.backward()
+            <span class="hljs-keyword">if</span> clip <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+                opt.clip_grad_norm(clip)
+            opt.step()
+
+        n_tok = y.shape[<span class="hljs-number">0</span>]
+        total_loss += <span class="hljs-built_in">float</span>(loss.numpy()) * n_tok
+        total_correct += <span class="hljs-built_in">int</span>(np.<span class="hljs-built_in">sum</span>(np.argmax(out.numpy(), axis=<span class="hljs-number">1</span>) == y.numpy()))
+        total_tokens += n_tok
+
+    <span class="hljs-keyword">return</span> total_correct / total_tokens, total_loss / total_tokens
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">train_ptb</span>(<span class="hljs-params">model, data, seq_len=<span class="hljs-number">40</span>, n_epochs=<span class="hljs-number">1</span>, optimizer=ndl.optim.SGD,
+              lr=<span class="hljs-number">4.0</span>, weight_decay=<span class="hljs-number">0.0</span>, loss_fn=nn.SoftmaxLoss, clip=<span class="hljs-literal">None</span>,
+              device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    opt = optimizer(model.parameters(), lr=lr, weight_decay=weight_decay)
+    loss_module = loss_fn()
+    avg_acc, avg_loss = <span class="hljs-number">0.0</span>, <span class="hljs-number">0.0</span>
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n_epochs):
+        avg_acc, avg_loss = epoch_general_ptb(
+            data, model, seq_len=seq_len, loss_fn=loss_module,
+            opt=opt, clip=clip, device=device, dtype=dtype,
+        )
+    <span class="hljs-keyword">return</span> avg_acc, avg_loss
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">evaluate_ptb</span>(<span class="hljs-params">model, data, seq_len=<span class="hljs-number">40</span>, loss_fn=nn.SoftmaxLoss,
+                 device=<span class="hljs-literal">None</span>, dtype=<span class="hljs-string">&quot;float32&quot;</span></span>):
+    np.random.seed(<span class="hljs-number">4</span>)
+    <span class="hljs-keyword">return</span> epoch_general_ptb(
+        data, model, seq_len=seq_len, loss_fn=loss_fn(),
+        opt=<span class="hljs-literal">None</span>, device=device, dtype=dtype,
+    )
+</code></pre>
+<blockquote>
+<p><strong>提示</strong>：在 <code>test_language_model_training</code> 中，若发现与基准值 <code>5.809671</code> 存在微小差异，需核对 <code>epoch_general_ptb</code> 中是否将每个 <code>bptt</code> 块之间的隐状态重置为 <code>h = None</code>（直接 <code>out, _ = model(X)</code>）——这是 HW4 社区中 <code>train_ptb</code> 精度对齐最常见的差异点。</p>
+</blockquote>
+</div></details>
+<hr>
+<h2 id="七深度自测与系统思考题">七、深度自测与系统思考题</h2>
+<details class="problem-details"><summary>深度自测题 1：当输入尺寸 $H$ 为奇数且步长 $S=2$ 时，上述 Conv 反向传播公式会出现什么现象？如何推广到完全一般情形？</summary><div class="details-body"><p><strong>问题分析</strong>：
+设输入 $H = 15, K = 3, P = 1, S = 2$。</p>
+<ul>
+<li>前向输出尺寸：$H_{out} = \lfloor (15 + 2 - 3)/2 \rfloor + 1 = 7 + 1 = 8$。</li>
+<li>余数 $r = (H + 2P - K) \bmod S = 14 \bmod 2 = 0 \ne S - 1$。</li>
+<li>对 <code>out_grad</code> 执行 <code>Dilate(axes=(1, 2), dilation=1)</code> 后，空间高度为 $H_d = H_{out} \cdot S = 8 \times 2 = 16$。注意第 15 行（索引 15）是 <code>Dilate</code> 自动追加的<strong>尾部全零行</strong>！</li>
+<li>代入 $\nabla X$ 卷积尺寸公式：$H_{\nabla X} = H_d + K - 1 - 2P = 16 + 3 - 1 - 2 = 16 = H + (S - 1 - r) = H + 1$，比原始 $X$ 多出 1 行！</li>
+<li>代入 $\nabla W$ 卷积尺寸公式：$H_{\nabla W} = H + 2P - H_d + 1 = 15 + 2 - 16 + 1 = 2 = K - 1$，比卷积核少 1 行！</li>
+</ul>
+<p><strong>一般化推广方案</strong>：</p>
+<ol>
+<li>根本原因是 <code>Dilate</code> 在每个元素<strong>之后</strong>都补了 $S-1$ 个零，导致最后一个有效元素 $h_o = H_{out} - 1$ 之后多出了 $\Delta = S - 1 - r$ 行无效尾部零；</li>
+<li>只需在膨胀后裁掉末尾这 $\Delta$ 行（使有效膨胀尺寸恰好等于 $H_d^* = (H_{out} - 1)S + 1 + r = H + 2P - K + 1$），即可对任意 $(H, K, P, S)$ 组合同时保证：
+<ul>
+<li>$H_{\nabla X} = H_d^* + K - 1 - 2P = H$；</li>
+<li>$H_{\nabla W} = H + 2P - H_d^* + 1 = K$。
+这与 PyTorch 中 <code>conv_transpose2d</code> 需要显式提供 <code>output_padding</code> 参数的数学根源完全相同！</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>深度自测题 2：为什么 HW4 将 C++/CUDA 后端中 <code>Compact</code> 的 <code>strides</code> 参数由 <code>uint32_t</code> 改为 <code>int32_t</code>？如果在 <code>CompactKernel</code> 中用 <code>size_t</code> 累加地址会发生什么隐蔽 Bug？</summary><div class="details-body"><p><strong>硬件与类型系统剖析</strong>：
+在 <code>NDArray.flip</code> 中，被翻转轴的步长为负值（例如 <code>-8</code>）。假设 <code>Compact</code> 遍历多维索引 <code>idx[d]</code> 并计算源数组偏移量：</p>
+<pre><code class="hljs language-cpp"><span class="hljs-comment">// 正确写法：使用有符号整型（int32_t / int64_t）累加后再转换为指针偏移</span>
+<span class="hljs-type">int64_t</span> in_idx = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(offset);
+<span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> d = <span class="hljs-number">0</span>; d &lt; shape.<span class="hljs-built_in">size</span>(); d++) {
+  in_idx += <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(idx[d]) * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(strides[d]);
+}
+out-&gt;ptr[cnt] = a.ptr[in_idx];
+</code></pre>
+<p>如果 <code>strides</code> 仍是 <code>uint32_t</code>，Python 侧的 <code>-1</code> 经 pybind11 强转会直接抛出类型转换异常（或回绕为 <code>4294967295</code>）。
+而即便 <code>strides</code> 已改为 <code>int32_t</code>，若循环中写为 <code>size_t in_idx = offset; in_idx += idx[d] * strides[d];</code>（且 <code>idx[d]</code> 为 <code>uint32_t</code> 或 <code>size_t</code>）：</p>
+<ul>
+<li>在 C++ 算术转换规则下，32 位有符号 <code>int32_t(-1)</code> 与 64 位无符号 <code>size_t(1)</code> 相乘时，<code>-1</code> 会先符号扩展为 64 位再解释为 <code>size_t</code>（<code>0xFFFFFFFFFFFFFFFF</code>），虽然在补码模 $2^{64}$ 加法下 <code>offset + (-1)</code> 恰好回绕正确，<strong>但若 <code>idx[d]</code> 是 32 位 <code>uint32_t</code></strong>：
+<code>uint32_t(1) * int32_t(-1)</code> 会产生 <strong><code>uint32_t(0xFFFFFFFF)</code>（即 $+4294967295$）</strong>，随后零扩展到 64 位 <code>size_t</code> 加到 <code>in_idx</code> 上，导致 <code>a.ptr[in_idx]</code> 瞬间越界约 16 GB 引发段错误（Segfault）或 CUDA <code>Illegal Memory Access</code>！
+因此，将索引变量与累加器统一声明为有符号 <code>int64_t</code>（或 <code>ssize_t</code>）是避免负步长越界的根本保证。</li>
+</ul>
+</div></details>
+<details class="problem-details"><summary>深度自测题 3：量化对比 Needle 的 <code>one_hot @ W</code> Embedding 与 PyTorch 稀疏 <code>Gather</code> + <code>ScatterAdd</code> 的计算量与显存开销！</summary><div class="details-body"><p>设 PTB 词表大小 $|V| = 10{,}000$，嵌入维度 $D = 256$，单步批量词元数 $M = T \cdot B = 40 \times 16 = 640$（FP32，每元素 4 字节）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">性能指标</th>
+<th style="text-align:left">Needle 方案（<code>one_hot @ W</code>）</th>
+<th style="text-align:left">PyTorch 生产方案（<code>Gather</code> / <code>ScatterAdd</code>）</th>
+<th style="text-align:center">开销倍数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>前向临时显存</strong></td>
+<td style="text-align:left">$M \times |V| \times 4\text{ B} = 640 \times 10000 \times 4 \approx \mathbf{25.6\text{ MB}}$</td>
+<td style="text-align:left">仅存储 <code>int64</code> 索引：$640 \times 8\text{ B} \approx \mathbf{5.1\text{ KB}}$</td>
+<td style="text-align:center"><strong>约 5,000×</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>前向计算量</strong></td>
+<td style="text-align:left">$2 M |V| D \approx \mathbf{3.28 \times 10^9\text{ FLOPs}}$（大量乘 0）</td>
+<td style="text-align:left">$0\text{ FLOPs}$（仅 $M \cdot D \cdot 4\text{ B} = 655\text{ KB}$ 查表拷贝）</td>
+<td style="text-align:center"><strong>纯内存访问</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>反向梯度计算</strong></td>
+<td style="text-align:left"><code>one_hot.T @ out_grad</code>：又一次 $3.28\text{ GFLOPs}$ 稠密 GEMM，且需保留 25.6 MB <code>one_hot</code> 激活直至反向结束</td>
+<td style="text-align:left">仅对命中的 $M$ 行执行 <code>atomicAdd</code> / 排序归约的稀疏 <code>ScatterAdd</code>（$M \cdot D = 1.6 \times 10^5$ 次加法）</td>
+<td style="text-align:center"><strong>约 20,000× FLOPs</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>系统启示</strong>：对于现代大语言模型（$|V| \ge 128{,}000$，$M \ge 32{,}768$），构造稠密 <code>one_hot</code> 矩阵仅单层就需要超过 <strong>16 GB</strong> 显存，完全不可行；因此生产级深度学习框架必须将 <code>Embedding</code> 作为一等原生算子（Primitive Op）实现专门的索引前向与稀疏梯度累加内核。</p>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../hw3/"><span class="pager-dir">← 上一节 (HW 3)</span><span class="pager-title">HW3 C++ &amp; CUDA NDArray</span></a>
+        <div></div>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一全栈架构总览与-needle-底层约束">一、全栈架构总览与 Needle 底层约束</a></li><li class="toc-h2"><a href="#二nd-后端基础负步长-flippad-与-stacksplitdilate">二、ND 后端基础：负步长 flip、pad 与 Stack/Split/Dilate</a></li><li class="toc-h3"><a href="#21-ndarrayflip-的负步长与偏移量严格推导">2.1 NDArray.flip 的负步长与偏移量严格推导</a></li><li class="toc-h3"><a href="#22-stacksplit-与-dilateundilate-的对偶关系">2.2 Stack/Split 与 Dilate/UnDilate 的对偶关系</a></li><li class="toc-h2"><a href="#三卷积核心im2col-前向传播与基于-flipdilate-的反向传播全推导">三、卷积核心：Im2col 前向传播与基于 Flip/Dilate 的反向传播全推导</a></li><li class="toc-h3"><a href="#31-im2col-前向传播6d-asstrided-零复制视图与-gemm-归约">3.1 Im2col 前向传播：6D as_strided 零复制视图与 GEMM 归约</a></li><li class="toc-h3"><a href="#32-卷积反向传播convgradient的严格数学推导">3.2 卷积反向传播（Conv.gradient）的严格数学推导</a></li><li class="toc-h3"><a href="#33-kaiminguniform-感受野缩放与-nnconv-布局适配">3.3 kaiming_uniform 感受野缩放与 nn.Conv 布局适配</a></li><li class="toc-h2"><a href="#四视觉端到端cifar-10-数据流水线与-resnet9-参数审计">四、视觉端到端：CIFAR-10 数据流水线与 ResNet9 参数审计</a></li><li class="toc-h3"><a href="#41-cifar10dataset-格式与-transform-布局陷阱">4.1 CIFAR10Dataset 格式与 Transform 布局陷阱</a></li><li class="toc-h3"><a href="#42-resnet9-结构图维度演化与-431946-参数精确核验">4.2 ResNet9 结构图、维度演化与 431,946 参数精确核验</a></li><li class="toc-h2"><a href="#五序列建模引擎无切片-rnn-与融合门控-lstm">五、序列建模引擎：无切片 RNN 与融合门控 LSTM</a></li><li class="toc-h3"><a href="#51-多层序列展开的-2d-网格结构与-bptt-内存分析">5.1 多层序列展开的 2D 网格结构与 BPTT 内存分析</a></li><li class="toc-h3"><a href="#52-lstm-融合四门-gemm-与无切片拆分技巧">5.2 LSTM 融合四门 GEMM 与无切片拆分技巧</a></li><li class="toc-h2"><a href="#六语言建模端到端ptb-数据管线embedding-与-languagemodel">六、语言建模端到端：PTB 数据管线、Embedding 与 LanguageModel</a></li><li class="toc-h3"><a href="#61-batchify-转置布局与-getbatch-截断反向传播tbptt">6.1 batchify 转置布局与 get_batch 截断反向传播（TBPTT）</a></li><li class="toc-h3"><a href="#62-embedding-实现与工业级稀疏查表对比">6.2 Embedding 实现与工业级稀疏查表对比</a></li><li class="toc-h2"><a href="#七深度自测与系统思考题">七、深度自测与系统思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

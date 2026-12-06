@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HW0 源码精解：NumPy / C++ Softmax 回归与两层 MLP · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="pybind11 绑定、MNIST 二进制解析、数值稳定 Softmax 与 C++ 矩阵梯度实现" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../hw0/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link active" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">HW 0 · 交互精学版</div>
+        <h1 class="chapter-title">HW0 源码精解：NumPy / C++ Softmax 回归与两层 MLP</h1>
+        <p class="chapter-subtitle">pybind11 绑定、MNIST 二进制解析、数值稳定 Softmax 与 C++ 矩阵梯度实现</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../hw0/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p><strong>HW0</strong> 是 CMU 10-714 / 10-414 整套 Needle 深度学习系统课程的<strong>工程基准校准实验</strong>。在正式构建自动微分引擎（HW1）、模块化神经网络库（HW2）与高性能 C++/CUDA 算子后端（HW3）之前，HW0 要求我们亲手打通深度学习系统的四条核心链路：<strong>二进制数据集解析 → 数值稳定损失与矩阵反向传播 → NumPy 向量化 BLAS 调用 → C++ 裸指针内存布局与 <code>pybind11</code> FFI</strong>。</p>
+<p>本精学导读将逐题展开幻灯片与作业说明中省略的<strong>完整矩阵微积分推导、IEEE-754 浮点溢出界、行优先内存与 CPU 缓存命中率分析</strong>，并在可折叠区块内提供<strong>经过逐行校验的完整参考实现与高频 Bug 陷阱剖析</strong>。</p>
+<hr>
+<h2 id="一hw0-在深度学习系统栈中的定位与任务全景">一、HW0 在深度学习系统栈中的定位与任务全景</h2>
+<p>在现代深度学习框架（PyTorch / JAX / Needle）中，用户只需调用 <code>loss.backward()</code> 和 <code>optimizer.step()</code> 即可完成模型训练。HW0 刻意剥离所有高层抽象，迫使我们在“裸机”层面直面深度学习系统的两个本质问题：</p>
+<ol>
+<li><strong>数学可微性与手动求导的复杂性</strong>：两层 MLP 的矩阵反向传播就已需要小心处理维度转置、逐元素掩码与更新顺序——这正是后续 <strong>Lecture 04–05 / HW1 引入自动微分（Autograd）计算图</strong>的直接动机。</li>
+<li><strong>语言表层速度与底层算子性能的错位</strong>：为何原生 C++ 手写的三重循环矩阵乘法反而比 Python/NumPy 慢约 <strong>5 倍</strong>？这直接引出 <strong>Lecture 10–12 / HW3 的核心命题——Cache 分块（Tiling）、SIMD 向量化与 GPU Shared Memory 并行</strong>。</li>
+</ol>
+<pre><code class="hljs language-text">+-----------------------------------------------------------------------------+
+|                         HW0 端到端系统调用栈全景                              |
++-----------------------------------------------------------------------------+
+|  [数据层]  MNIST .gz 二进制文件 (大端序 IDX3 / IDX1)                          |
+|               │  parse_mnist() : gzip + struct.unpack(&quot;&gt;IIII&quot;)              |
+|               ▼                                                             |
+|  [张量层]  X: float32[60000, 784] ∈ [0,1],  y: uint8[60000] ∈ {0..9}        |
+|               │                                                             |
+|       ┌───────┴───────────────────────────────┐                             |
+|       ▼                                       ▼                             |
+|  [Python / NumPy 路径]                  [C++ / pybind11 扩展路径]           |
+|  • softmax_loss(Z, y)                   • py::array_t&lt;float, c_style&gt;       |
+|  • softmax_regression_epoch()             提取裸指针 X*, y*, theta*         |
+|  • nn_epoch() (2-Layer ReLU MLP)        • softmax_regression_epoch_cpp()    |
+|       │  底层委托 BLAS (OpenBLAS/MKL)         │  手写三重循环 GEMM          |
+|       ▼  (AVX2/AVX-512 + Cache Tiling)        ▼  (易受 Cache Miss 拖累)     |
+|  [硬件层]  CPU L1/L2/L3 Cache &amp; 浮点 FMA 单元 (~3s vs ~15s on MNIST)        |
++-----------------------------------------------------------------------------+
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">题号</th>
+<th style="text-align:left">核心函数与文件</th>
+<th style="text-align:left">输入形状与 Dtype</th>
+<th style="text-align:left">输出 / 副作用</th>
+<th style="text-align:left">核心知识点与工程考察点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Q1</strong></td>
+<td style="text-align:left"><code>add(x, y)</code> (<code>simple_ml.py</code>)</td>
+<td style="text-align:left">标量或 <code>np.ndarray</code></td>
+<td style="text-align:left">返回 <code>x + y</code></td>
+<td style="text-align:left"><code>pytest -k/-s</code> 调试、<code>mugrade</code> 本地执行评分机制</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Q2</strong></td>
+<td style="text-align:left"><code>parse_mnist(img, lbl)</code> (<code>simple_ml.py</code>)</td>
+<td style="text-align:left">两个 <code>.gz</code> 文件路径</td>
+<td style="text-align:left"><code>(X: float32[m,784], y: uint8[m])</code></td>
+<td style="text-align:left">大端序（Big-Endian）IDX 协议、<code>float64</code> 隐式提升陷阱</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Q3</strong></td>
+<td style="text-align:left"><code>softmax_loss(Z, y)</code> (<code>simple_ml.py</code>)</td>
+<td style="text-align:left"><code>Z: float32[B,k]</code>, <code>y: uint8[B]</code></td>
+<td style="text-align:left">标量平均交叉熵损失</td>
+<td style="text-align:left">NumPy 花式索引向量化、Log-Sum-Exp 数值稳定性</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Q4</strong></td>
+<td style="text-align:left"><code>softmax_regression_epoch(...)</code></td>
+<td style="text-align:left"><code>X[m,n]</code>, <code>y[m]</code>, <code>theta[n,k]</code></td>
+<td style="text-align:left">原地更新 <code>theta</code>，返回 <code>None</code></td>
+<td style="text-align:left">批矩阵梯度 $\frac{1}{B}X^T(Z-I_y)$、尾批处理与原地修改</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Q5</strong></td>
+<td style="text-align:left"><code>nn_epoch(...)</code> (<code>simple_ml.py</code>)</td>
+<td style="text-align:left"><code>W1[n,d]</code>, <code>W2[d,k]</code></td>
+<td style="text-align:left">原地更新 <code>W1, W2</code>，返回 <code>None</code></td>
+<td style="text-align:left">两层 ReLU 反向传播矩阵链式法则、严禁提前覆写 <code>W2</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Q6</strong></td>
+<td style="text-align:left"><code>softmax_regression_epoch_cpp(...)</code> (<code>simple_ml_ext.cpp</code>)</td>
+<td style="text-align:left">裸指针 <code>X*, y*, theta*</code> + <code>m,n,k</code></td>
+<td style="text-align:left">原地更新 <code>theta*</code></td>
+<td style="text-align:left">Row-Major 线性寻址、<code>pybind11</code> 零拷贝、循环序与缓存局部性</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="二mnist-idx-二进制协议与大端序内存布局解析问题-2">二、MNIST IDX 二进制协议与大端序内存布局解析（问题 2）</h2>
+<p>MNIST 官方数据文件采用极简的 <strong>IDX 二进制格式</strong>（外层再用 <code>gzip</code> 压缩）。在编写解析器之前，必须精确掌握文件头的字节布局与<strong>字节序（Endianness）</strong>。</p>
+<h3 id="1-idx3图像与-idx1标签字节级内存布局">1. IDX3（图像）与 IDX1（标签）字节级内存布局</h3>
+<p>现代主流 x86-64 与 Apple Silicon（ARM64）处理器默认采用<strong>小端序（Little-Endian）</strong>（最低有效字节存放在低地址），而 MNIST 数据集最初生成于 Sun SPARC / Motorola 68k 等大端序工作站，因此协议规定所有 32 位整数头部字段均为<strong>大端序（Big-Endian / MSB first）</strong>。</p>
+<pre><code class="hljs language-text">[图像文件：train-images-idx3-ubyte.gz 解压后的字节流]
+字节偏移:  0       4       8       12      16      17      ...    16 + m*28*28 - 1
+         +-------+-------+-------+-------+-------+-------+------+------------------+
+字段含义: | Magic |  Num  | Rows  | Cols  | px(0) | px(1) | ...  | px(m*784 - 1)    |
+类型:    | &gt;u32  | &gt;u32  | &gt;u32  | &gt;u32  |  u8   |  u8   | ...  | u8               |
+典型值:  | 2051  | 60000 |  28   |  28   | 0..255| 0..255| ...  | 0..255           |
+         +-------+-------+-------+-------+-------+-------+------+------------------+
+         |&lt;---------- 16 字节头部 --------&gt;|&lt;--------- 连续像素缓冲区 --------------&gt;|
+         struct.unpack(&quot;&gt;IIII&quot;, header)     np.frombuffer(buf, dtype=np.uint8)
+
+[标签文件：train-labels-idx1-ubyte.gz 解压后的字节流]
+字节偏移:  0       4       8       9       ...    8 + m - 1
+         +-------+-------+-------+-------+------+------------------+
+字段含义: | Magic |  Num  | y[0]  | y[1]  | ...  | y[m - 1]         |
+类型:    | &gt;u32  | &gt;u32  |  u8   |  u8   | ...  | u8               |
+典型值:  | 2049  | 60000 | 0..9  | 0..9  | ...  | 0..9             |
+         +-------+-------+-------+-------+------+------------------+
+         |&lt;--- 8 字节 ---&gt;|&lt;----------- 连续标签缓冲区 -------------&gt;|
+         struct.unpack(&quot;&gt;II&quot;, header)
+</code></pre>
+<p>关于魔数（Magic Number）的二进制编码含义：</p>
+<ul>
+<li><code>2051 = 0x00000803</code>：第 3 字节 <code>0x08</code> 表示数据类型为 <code>unsigned byte (uint8)</code>，第 4 字节 <code>0x03</code> 表示张量维度数为 3（<code>num_images × rows × cols</code>）。</li>
+<li><code>2049 = 0x00000801</code>：第 3 字节 <code>0x08</code> 表示 <code>uint8</code>，第 4 字节 <code>0x01</code> 表示张量维度数为 1（<code>num_labels</code>）。</li>
+</ul>
+<h3 id="2-三个高频工程陷阱">2. 三个高频工程陷阱</h3>
+<ol>
+<li><strong>字节序错误</strong>：如果误用 <code>struct.unpack(&quot;IIII&quot;, ...)</code>（本机字节序，在小端机上等同于 <code>&lt;IIII</code>），魔数 <code>0x00000803</code> 会被错读为 <code>0x03080000 = 50855936</code>，样本数 <code>60000</code> 会变成数亿，直接触发内存爆炸或 <code>ValueError</code>。必须显式指定 <code>&gt;</code> 前缀（<code>&gt;IIII</code> 与 <code>&gt;II</code>）。</li>
+<li><strong><code>float64</code> 隐式类型提升陷阱</strong>：如果先对 <code>uint8</code> 数组做浮点除法 <code>raw / 255.0</code>，NumPy 会将 <code>uint8 / float</code> 提升为 <strong><code>np.float64</code></strong>（占用 2 倍内存，且无法通过 <code>assert X.dtype == np.float32</code> 断言，传入 C++ <code>py::array_t&lt;float&gt;</code> 时还会触发额外的隐式拷贝！）。正确顺序是<strong>先 <code>.astype(np.float32)</code>，再除以 <code>np.float32(255.0)</code>（或 <code>255.0</code>）</strong>。</li>
+<li><strong>测试集规模硬编码陷阱</strong>：<code>parse_mnist</code> 会同时用于加载训练集（60,000 张）与测试集（10,000 张），甚至任意合成的 IDX 测试文件，因此<strong>绝不能将 <code>60000</code> 或 <code>784</code> 写死</strong>，必须从头部解包出 <code>num_images, num_rows, num_cols</code> 并动态计算 <code>reshape(num_images, num_rows * num_cols)</code>。</li>
+</ol>
+<details class="problem-details"><summary>完整验证参考实现：parse_mnist（含断言校验与零冗余拷贝）</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_mnist</span>(<span class="hljs-params">image_filename, label_filename</span>):
+    <span class="hljs-keyword">with</span> gzip.<span class="hljs-built_in">open</span>(image_filename, <span class="hljs-string">&quot;rb&quot;</span>) <span class="hljs-keyword">as</span> f_img:
+        magic, num_images, num_rows, num_cols = struct.unpack(<span class="hljs-string">&quot;&gt;IIII&quot;</span>, f_img.read(<span class="hljs-number">16</span>))
+        <span class="hljs-keyword">assert</span> magic == <span class="hljs-number">2051</span>, <span class="hljs-string">f&quot;Invalid MNIST image magic number: <span class="hljs-subst">{magic}</span>&quot;</span>
+        raw_images = np.frombuffer(f_img.read(), dtype=np.uint8)
+        X = (
+            raw_images.reshape(num_images, num_rows * num_cols)
+            .astype(np.float32)
+            / np.float32(<span class="hljs-number">255.0</span>)
+        )
+
+    <span class="hljs-keyword">with</span> gzip.<span class="hljs-built_in">open</span>(label_filename, <span class="hljs-string">&quot;rb&quot;</span>) <span class="hljs-keyword">as</span> f_lbl:
+        magic, num_labels = struct.unpack(<span class="hljs-string">&quot;&gt;II&quot;</span>, f_lbl.read(<span class="hljs-number">8</span>))
+        <span class="hljs-keyword">assert</span> magic == <span class="hljs-number">2049</span>, <span class="hljs-string">f&quot;Invalid MNIST label magic number: <span class="hljs-subst">{magic}</span>&quot;</span>
+        <span class="hljs-keyword">assert</span> num_labels == num_images, <span class="hljs-string">&quot;Image/label count mismatch&quot;</span>
+        y = np.frombuffer(f_lbl.read(), dtype=np.uint8).copy()
+
+    <span class="hljs-keyword">return</span> X, y
+</code></pre>
+<p><strong>要点核查：</strong></p>
+<ul>
+<li><code>X.shape == (num_images, num_rows * num_cols)</code>，对 MNIST 为 <code>(60000, 784)</code> 或 <code>(10000, 784)</code>。</li>
+<li><code>X.dtype == np.float32</code>，且像素值严格映射到 <code>[0.0, 1.0]</code>（<code>0 -&gt; 0.0f</code>，<code>255 -&gt; 1.0f</code>）。</li>
+<li><code>y.shape == (num_labels,)</code>，<code>y.dtype == np.uint8</code>；末尾 <code>.copy()</code> 确保返回可写连续缓冲区，避免只读 <code>bytes</code> 视图在下游引发意外异常。</li>
+</ul>
+</div></details>
+<hr>
+<h2 id="三数值稳定的-softmax-交叉熵损失推导与向量化问题-3">三、数值稳定的 Softmax 交叉熵损失推导与向量化（问题 3）</h2>
+<h3 id="1-从概率建模到交叉熵损失公式">1. 从概率建模到交叉熵损失公式</h3>
+<p>给定未归一化的类别打分（logits）向量 $z = (z_1, \dots, z_k)^T \in \mathbb{R}^k$，Softmax 函数将其映射为满足非负性与归一化的离散概率分布：</p>
+<p>\[
+p_j = \mathrm{softmax}(z)_j = \frac{\exp(z_j)}{\sum_{r=1}^k \exp(z_r)}, \quad \sum_{j=1}^k p_j = 1
+\]</p>
+<p>对于真实类别标签 $y \in \{0, \dots, k-1\}$（编码中采用 0-indexed 下标），最大似然估计等价于最小化负对数似然（Negative Log-Likelihood，即 one-hot 目标分布与预测分布之间的交叉熵）：</p>
+<p>\[
+\ell_{\mathrm{softmax}}(z, y) = -\log p_y = -\log\!\left(\frac{\exp(z_y)}{\sum_{r=1}^k \exp(z_r)}\right) = \log\!\left(\sum_{r=1}^k \exp(z_r)\right) - z_y
+\]</p>
+<p>对包含 $B$ 个样本的小批量矩阵 $Z \in \mathbb{R}^{B \times k}$ 与标签向量 $y \in \{0, \dots, k-1\}^B$，批平均损失为：</p>
+<p>\[
+\mathcal{L}(Z, y) = \frac{1}{B} \sum_{i=0}^{B-1} \left( \log \sum_{j=0}^{k-1} \exp(Z_{i,j}) - Z_{i, y_i} \right)
+\]</p>
+<h3 id="2-ieee-754-float32-溢出边界与-log-sum-exp-技巧">2. IEEE-754 <code>float32</code> 溢出边界与 Log-Sum-Exp 技巧</h3>
+<p>尽管 HW0 说明中指出不做数值平移也能通过本题测试，但在真实深度学习系统（包括 HW1–HW4 的 Needle 算子）中，<strong>直接计算 <code>np.exp(Z)</code> 极其危险</strong>：</p>
+<ul>
+<li>IEEE-754 单精度浮点数 <code>float32</code> 的最大有限正数约为 $\mathrm{FLT\_MAX} \approx 3.4028 \times 10^{38}$。</li>
+<li>由于 $\ln(\mathrm{FLT\_MAX}) \approx 88.7228$，只要任意一个 logit $z_j \ge 88.73$，就会立即触发指数上溢：$\exp(89.0\text{f}) = +\infty$，进而产生 $\log(+\infty) - z_y = +\infty$；在 Softmax 概率计算中更会直接导致 $\frac{+\infty}{+\infty} = \mathrm{NaN}$，瞬间污染整个网络参数。</li>
+<li>反之，若所有 logits 均为极大的负数（如 $z_j = -100$），则所有 $\exp(z_j)$ 在 <code>float32</code> 下发生下溢（underflow）归零，产生 $\log(0) = -\infty$。</li>
+</ul>
+<p><strong>Log-Sum-Exp（LSE）平移不变性证明</strong>：对任意实数常数 $c \in \mathbb{R}$，有</p>
+<p>\[
+\log \sum_{j=1}^k \exp(z_j) = \log \left( e^c \sum_{j=1}^k \exp(z_j - c) \right) = c + \log \sum_{j=1}^k \exp(z_j - c)
+\]</p>
+<p>取每一行的最大值 $c_i = \max_{j} Z_{i,j}$，即可同时消除上溢与下溢：</p>
+<ul>
+<li>对所有 $j$，都有 $Z_{i,j} - c_i \le 0 \implies \exp(Z_{i,j} - c_i) \in (0, 1]$，<strong>绝对不会上溢</strong>；</li>
+<li>至少存在一个下标 $j^*$ 使得 $Z_{i,j^*} - c_i = 0 \implies \exp(0) = 1$，因此求和项 $\sum_j \exp(Z_{i,j} - c_i) \ge 1$，取对数后结果 $\ge 0$，<strong>绝对不会出现 $\log(0)$ 下溢</strong>。</li>
+</ul>
+<h3 id="3-numpy-向量化高阶索引细节">3. NumPy 向量化高阶索引细节</h3>
+<p>要从二维矩阵 <code>Z</code>（形状 <code>(B, k)</code>）的第 <code>i</code> 行取出真实类别对应的元素 <code>Z[i, y[i]]</code>，切勿写 <code>Z[:, y]</code>（那会返回一个 <code>(B, B)</code> 的错误二维矩阵！），而应使用成对整数数组索引（Advanced Indexing）：</p>
+<pre><code class="hljs language-python">Z[np.arange(Z.shape[<span class="hljs-number">0</span>]), y]   <span class="hljs-comment"># 形状严格为 (B,)</span>
+</code></pre>
+<details class="problem-details"><summary>完整验证参考实现：softmax_loss（直写版与数值稳定版对比）</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">softmax_loss</span>(<span class="hljs-params">Z, y</span>):
+    <span class="hljs-comment"># 版本 A：直写单行版（满足 HW0 最小要求，但在 max(Z) &gt;= 88.73 时 float32 会溢出）</span>
+    <span class="hljs-comment"># return np.mean(np.log(np.sum(np.exp(Z), axis=1)) - Z[np.arange(Z.shape[0]), y])</span>
+
+    <span class="hljs-comment"># 版本 B：工业级数值稳定 Log-Sum-Exp 向量化实现（推荐，与版本 A 数学完全等价）</span>
+    Z_max = np.<span class="hljs-built_in">max</span>(Z, axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)                      <span class="hljs-comment"># shape: (B, 1)</span>
+    log_sum_exp = Z_max[:, <span class="hljs-number">0</span>] + np.log(np.<span class="hljs-built_in">sum</span>(np.exp(Z - Z_max), axis=<span class="hljs-number">1</span>))  <span class="hljs-comment"># shape: (B,)</span>
+    <span class="hljs-keyword">return</span> np.mean(log_sum_exp - Z[np.arange(Z.shape[<span class="hljs-number">0</span>]), y])
+</code></pre>
+<p><strong>维度与类型核查：</strong></p>
+<ul>
+<li><code>Z_max</code> 形状为 <code>(B, 1)</code>，借助 NumPy 广播机制执行 <code>Z - Z_max</code>（结果形状 <code>(B, k)</code>）；</li>
+<li><code>Z_max[:, 0]</code> 显式取第 0 列得到 <code>(B,)</code>（即使 <code>B == 1</code> 也保持一维，避免裸 <code>np.squeeze()</code> 降成 0 维标量）；</li>
+<li>最终 <code>np.mean(...)</code> 返回整个批次的平均损失标量。</li>
+</ul>
+</div></details>
+<hr>
+<h2 id="四softmax-回归的矩阵微积分推导与原地-sgd问题-4">四、Softmax 回归的矩阵微积分推导与原地 SGD（问题 4）</h2>
+<h3 id="1-逐元素到批矩阵的完整梯度推导">1. 逐元素到批矩阵的完整梯度推导</h3>
+<p><strong>第一步：损失对 logits 向量 $z \in \mathbb{R}^k$ 的偏导</strong>。回顾单样本损失 $\ell(z, y) = \log \sum_{r=1}^k e^{z_r} - z_y$，对第 $j$ 个分量求偏导：</p>
+<p>\[
+\frac{\partial \ell(z, y)}{\partial z_j}
+= \frac{1}{\sum_{r=1}^k e^{z_r}} \cdot e^{z_j} - \mathbb{1}[j = y]
+= p_j - e_{y, j}
+\]</p>
+<p>其中 $p = \operatorname{normalize}(\exp(z)) \in \mathbb{R}^k$ 为 Softmax 概率向量，$e_y \in \mathbb{R}^k$ 为第 $y$ 位为 $1$ 的 one-hot 向量。写成向量形式即：</p>
+<p>\[
+\nabla_z \ell(z, y) = p - e_y \in \mathbb{R}^k
+\]</p>
+<p><strong>第二步：由链式法则求对参数矩阵 $\Theta \in \mathbb{R}^{n \times k}$ 的偏导</strong>。线性假设为 $z = \Theta^T x$，即 $z_b = \sum_{a=1}^n \Theta_{a,b} x_a$。固定任意元素 $\Theta_{a,b}$，它<strong>只</strong>影响第 $b$ 个 logit $z_b$，且 $\frac{\partial z_b}{\partial \Theta_{a,b}} = x_a$。因此：</p>
+<p>\[
+\frac{\partial \ell}{\partial \Theta_{a,b}}
+= \frac{\partial \ell}{\partial z_b} \cdot \frac{\partial z_b}{\partial \Theta_{a,b}}
+= (p_b - e_{y,b}) \cdot x_a
+= \left( x (p - e_y)^T \right)_{a,b}
+\]</p>
+<p>于是单样本梯度为一个秩 1 外积矩阵：$\nabla_\Theta \ell(\Theta^T x, y) = x (p - e_y)^T \in \mathbb{R}^{n \times k}$。</p>
+<p><strong>第三步：扩展至包含 $B$ 个样本的小批量矩阵形式</strong>。设当前小批量输入矩阵 $X_B \in \mathbb{R}^{B \times n}$（第 $i$ 行为 $(x^{(i)})^T$），概率矩阵 $Z_B = \operatorname{normalize}(\exp(X_B \Theta)) \in \mathbb{R}^{B \times k}$（第 $i$ 行为 $(p^{(i)})^T$），one-hot 标签矩阵 $I_y \in \mathbb{R}^{B \times k}$。批平均损失关于 $\Theta$ 的梯度为各样本外积的均值：</p>
+<p>\[
+\nabla_\Theta \mathcal{L}_B(\Theta)
+= \frac{1}{B} \sum_{i=1}^B x^{(i)} \left(p^{(i)} - e_{y^{(i)}}\right)^T
+= \frac{1}{B} X_B^T (Z_B - I_y)
+\]</p>
+<p>通过<strong>维度一致性校验（Shape Check）</strong>可瞬间确认矩阵乘法的排布必然唯一：</p>
+<p>\[
+\underbrace{X_B^T}_{n \times B} \cdot \underbrace{(Z_B - I_y)}_{B \times k} \;\longrightarrow\; \underbrace{\nabla_\Theta \mathcal{L}_B}_{n \times k} \equiv \mathrm{shape}(\Theta)
+\]</p>
+<h3 id="2-实现中的三个隐蔽工程陷阱">2. 实现中的三个隐蔽工程陷阱</h3>
+<ol>
+<li><strong>禁止构造稠密 one-hot 矩阵 <code>I_y</code></strong>：如果用 <code>np.eye(k)[y_b]</code> 构造 <code>I_y</code>，在类别数 $k$ 极大（如语言模型词表 $k = 50257$）时会瞬间消耗巨量显存/内存。由于我们需要的只是 $Z_B - I_y$，直接在概率矩阵 <code>Z</code> 的真实标签位置原地减 $1$ 即可：<code>Z[np.arange(B), y_b] -= 1.0</code>。</li>
+<li><strong>原地更新（In-Place Mutation）陷阱</strong>：<code>train_softmax()</code> 调用 <code>softmax_regression_epoch(X_tr, y_tr, theta, ...)</code> 且不接收返回值。如果写成 <code>theta = theta - lr * grad</code>，这只会将局部变量名 <code>theta</code> 重新绑定到一块新分配的内存上，<strong>调用者持有的原始 <code>theta</code> 保持全零不变</strong>！必须写成 <code>theta -= (lr / B) * (X_b.T @ Z)</code>。</li>
+<li><strong>非整除尾批（Partial Last Batch）陷阱</strong>：当样本总数 $m$ 不能被 <code>batch</code> 整除时（例如单元测试中 <code>m = 53, batch = 10</code>），最后一个 batch 的样本数是 <code>B = X_b.shape[0] = 3</code> 而非 <code>10</code>。梯度平均必须除以<strong>实际当前批大小 <code>B</code></strong>，否则尾批梯度会被错误缩小 $\frac{3}{10}$。</li>
+</ol>
+<details class="problem-details"><summary>完整验证参考实现：softmax_regression_epoch</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">softmax_regression_epoch</span>(<span class="hljs-params">X, y, theta, lr=<span class="hljs-number">0.1</span>, batch=<span class="hljs-number">100</span></span>):
+    m = X.shape[<span class="hljs-number">0</span>]
+    <span class="hljs-keyword">for</span> start <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, m, batch):
+        X_b = X[start : start + batch]               <span class="hljs-comment"># shape: (B, n)</span>
+        y_b = y[start : start + batch]               <span class="hljs-comment"># shape: (B,)</span>
+        B = X_b.shape[<span class="hljs-number">0</span>]
+
+        <span class="hljs-comment"># 1. 前向计算 logits 并按行做数值稳定平移</span>
+        logits = X_b @ theta                         <span class="hljs-comment"># shape: (B, k)</span>
+        logits -= np.<span class="hljs-built_in">max</span>(logits, axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)
+
+        <span class="hljs-comment"># 2. 按行 Softmax 归一化，并原地减去 one-hot 得到 (Z - I_y)</span>
+        exp_logits = np.exp(logits)
+        Z = exp_logits / np.<span class="hljs-built_in">sum</span>(exp_logits, axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)
+        Z[np.arange(B), y_b] -= <span class="hljs-number">1.0</span>                  <span class="hljs-comment"># 原地构造 Z - I_y</span>
+
+        <span class="hljs-comment"># 3. 反向梯度计算并原地更新 theta</span>
+        grad = (X_b.T @ Z) / B                       <span class="hljs-comment"># shape: (n, k)</span>
+        theta -= lr * grad
+</code></pre>
+</div></details>
+<hr>
+<h2 id="五两层-relu-神经网络反向传播矩阵推导问题-5">五、两层 ReLU 神经网络反向传播矩阵推导（问题 5）</h2>
+<h3 id="1-前向计算图与张量形状流">1. 前向计算图与张量形状流</h3>
+<p>两层无偏置 ReLU 网络的批前向计算为：</p>
+<p>\[
+H_1 = X W_1, \qquad Z_1 = \mathrm{ReLU}(H_1) = \max(H_1, 0), \qquad H_2 = Z_1 W_2, \qquad \mathcal{L} = \ell_{\mathrm{softmax}}(H_2, y)
+\]</p>
+<p>前向数据流与反向伴随量（adjoint / 梯度）传播路径如下：</p>
+<pre><code class="hljs language-text">前向传播 (Forward) ──────────────────────────────────────────────────────────►
+  X [B, n] ──(× W1[n,d])──► H1 [B, d] ──(ReLU)──► Z1 [B, d] ──(× W2[d,k])──► H2 [B, k] ──► L (scalar)
+                  │                                    │                         │
+                  ▼                                    ▼                         ▼
+             ∇W1 = X^T G1 / B                 G1 = 1{Z1&gt;0} ⊙ (G2 W2^T)      G2 = softmax(H2) - Iy
+                                                   ▲                         │
+                                                   └──(× W2^T [k,d])─────────┘
+                                                       ∇W2 = Z1^T G2 / B
+◄────────────────────────────────────────────────────────── 反向传播 (Backward)
+</code></pre>
+<h3 id="2-逐层矩阵链式法则严谨证明">2. 逐层矩阵链式法则严谨证明</h3>
+<p>为了记号简洁，定义缩放后的中间梯度（对批总损失 $B \cdot \mathcal{L}$ 求导，最后统一除以 $B$）：</p>
+<ol>
+<li>
+<p><strong>输出层 logits 梯度 $G_2$</strong>：与问题 4 完全相同，直接套用 Softmax 损失对 logits 的梯度结论：</p>
+<p>\[
+   G_2 \triangleq \frac{\partial (B \cdot \mathcal{L})}{\partial H_2} = \operatorname{normalize}(\exp(Z_1 W_2)) - I_y \in \mathbb{R}^{B \times k}
+   \]</p>
+</li>
+<li>
+<p><strong>第二层权重梯度 $\nabla_{W_2} \mathcal{L}$</strong>：由于 $H_2 = Z_1 W_2$ 在形式上与 $H = X \Theta$ 完全同构（仅把 $X \to Z_1, \Theta \to W_2$），故立即得到：</p>
+<p>\[
+   \nabla_{W_2} \mathcal{L} = \frac{1}{B} Z_1^T G_2 \in \mathbb{R}^{d \times k}
+   \]</p>
+</li>
+<li>
+<p><strong>误差反向传播至隐藏层激活 $Z_1$</strong>：考察元素 $(H_2)_{i,c} = \sum_{r=1}^d (Z_1)_{i,r} (W_2)_{r,c}$。每个激活元素 $(Z_1)_{i,r}$ 参与该样本所有 $k$ 个输出类别的线性组合，按多变量链式法则求和：</p>
+<p>\[
+   \frac{\partial (B \cdot \mathcal{L})}{\partial (Z_1)_{i,r}}
+   = \sum_{c=1}^k \frac{\partial (B \cdot \mathcal{L})}{\partial (H_2)_{i,c}} \cdot \frac{\partial (H_2)_{i,c}}{\partial (Z_1)_{i,r}}
+   = \sum_{c=1}^k (G_2)_{i,c} (W_2)_{r,c}
+   = \left( G_2 W_2^T \right)_{i,r}
+   \]</p>
+<p>矩阵形式为 $\frac{\partial (B \cdot \mathcal{L})}{\partial Z_1} = G_2 W_2^T \in \mathbb{R}^{B \times d}$。</p>
+</li>
+<li>
+<p><strong>穿过 ReLU 非线性激活得到 $G_1$</strong>：由于 $Z_1 = \max(H_1, 0)$ 是逐元素映射，其导数（在 $0$ 点取次梯度 $0$）为指示函数 $\frac{\partial (Z_1)_{i,r}}{\partial (H_1)_{i,r}} = \mathbb{1}[(H_1)_{i,r} > 0] = \mathbb{1}[(Z_1)_{i,r} > 0]$（注意 $Z_1 > 0 \iff H_1 > 0$，因此无需额外缓存 $H_1$！）。逐元素应用链式法则得：</p>
+<p>\[
+   G_1 \triangleq \frac{\partial (B \cdot \mathcal{L})}{\partial H_1} = \mathbf{1}\{Z_1 > 0\} \circ \left( G_2 W_2^T \right) \in \mathbb{R}^{B \times d}
+   \]</p>
+</li>
+<li>
+<p><strong>第一层权重梯度 $\nabla_{W_1} \mathcal{L}$</strong>：因为 $H_1 = X W_1$，同理由外积求和得：</p>
+<p>\[
+   \nabla_{W_1} \mathcal{L} = \frac{1}{B} X^T G_1 \in \mathbb{R}^{n \times d}
+   \]</p>
+</li>
+</ol>
+<div class="callout"><p><strong>致命 Bug 警告：绝对不可在计算 <code>G1</code> 之前更新 <code>W2</code>！</strong>
+许多初学者习惯“算完一层梯度就立刻更新该层权重”：先算 <code>grad_W2</code>，紧接着执行 <code>W2 -= lr * grad_W2</code>，然后再用 <code>G2 @ W2.T</code> 计算 <code>G1</code>。这会导致 <code>G1</code> 错误地使用了<strong>更新后的 $W_2^{(t+1)}$</strong> 而非前向传播时对应的 $W_2^{(t)}$，破坏了精确的梯度计算（虽然训练仍可能“勉强下降”，但会彻底无法通过 <code>numdifftools</code> 数值梯度测试和 <code>mugrade</code> 校验！）。正确做法是<strong>先完成所有层的梯度计算（或至少在 <code>G1</code> 算出之后），再统一执行 <code>W1 -= ...</code> 和 <code>W2 -= ...</code></strong>。</p>
+</div>
+<details class="problem-details"><summary>完整验证参考实现：nn_epoch</summary><div class="details-body"><pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">nn_epoch</span>(<span class="hljs-params">X, y, W1, W2, lr=<span class="hljs-number">0.1</span>, batch=<span class="hljs-number">100</span></span>):
+    m = X.shape[<span class="hljs-number">0</span>]
+    <span class="hljs-keyword">for</span> start <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, m, batch):
+        X_b = X[start : start + batch]               <span class="hljs-comment"># shape: (B, n)</span>
+        y_b = y[start : start + batch]               <span class="hljs-comment"># shape: (B,)</span>
+        B = X_b.shape[<span class="hljs-number">0</span>]
+
+        <span class="hljs-comment"># 1. 前向传播</span>
+        Z1 = np.maximum(X_b @ W1, <span class="hljs-number">0</span>)                 <span class="hljs-comment"># shape: (B, d)</span>
+        logits = Z1 @ W2                             <span class="hljs-comment"># shape: (B, k)</span>
+        logits -= np.<span class="hljs-built_in">max</span>(logits, axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)
+
+        <span class="hljs-comment"># 2. 反向传播（必须在修改 W2 之前完成 G1 的计算！）</span>
+        exp_logits = np.exp(logits)
+        G2 = exp_logits / np.<span class="hljs-built_in">sum</span>(exp_logits, axis=<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)
+        G2[np.arange(B), y_b] -= <span class="hljs-number">1.0</span>                 <span class="hljs-comment"># shape: (B, k)</span>
+        G1 = (Z1 &gt; <span class="hljs-number">0</span>) * (G2 @ W2.T)                  <span class="hljs-comment"># shape: (B, d)</span>
+
+        <span class="hljs-comment"># 3. 计算参数梯度并统一原地更新</span>
+        grad_W1 = (X_b.T @ G1) / B                   <span class="hljs-comment"># shape: (n, d)</span>
+        grad_W2 = (Z1.T @ G2) / B                    <span class="hljs-comment"># shape: (d, k)</span>
+        W1 -= lr * grad_W1
+        W2 -= lr * grad_W2
+</code></pre>
+<p><strong>浮点精度说明：</strong> <code>(Z1 &gt; 0)</code> 为 <code>bool</code> 掩码数组，与 <code>float32</code> 数组 <code>G2 @ W2.T</code> 相乘在 NumPy 中保持 <code>float32</code> 类型不变，无需显式转 <code>float64</code>。</p>
+</div></details>
+<hr>
+<h2 id="六c-原始指针内存布局pybind11-ffi-与性能瓶颈解剖问题-6">六、C++ 原始指针内存布局、<code>pybind11</code> FFI 与性能瓶颈解剖（问题 6）</h2>
+<h3 id="1-row-major-行优先线性寻址与-pybind11-零拷贝机制">1. Row-Major 行优先线性寻址与 <code>pybind11</code> 零拷贝机制</h3>
+<p>当 Python 调用 <code>simple_ml_ext.softmax_regression_epoch_cpp(X, y, theta, lr, batch)</code> 时，<code>pybind11</code> 通过 CPython 的 <strong>Buffer Protocol（<code>Py_buffer</code>）</strong> 直接获取 NumPy 数组底层的连续物理内存首地址：</p>
+<ul>
+<li>模板参数 <code>py::array_t&lt;float, py::array::c_style&gt;</code> 确保传入数组既是 <code>float32</code> 又是 <strong>C-contiguous（行优先连续无 padding）</strong>。对于符合条件的 NumPy 数组，该过程是<strong>完全零拷贝（Zero-Copy）</strong>的，因此 C++ 中对 <code>theta</code> 指针的修改会直接反映在 Python 端的 NumPy 数组中。</li>
+</ul>
+<p>在行优先一维线性内存中，矩阵 $X \in \mathbb{R}^{m \times n}$ 与 $\Theta \in \mathbb{R}^{n \times k}$ 的物理排布如下：</p>
+<pre><code class="hljs language-text">逻辑二维矩阵 X (m × n)                 物理连续一维内存 (步长 stride = [n, 1])
++------------------------+             地址偏移 (单位: float = 4 Bytes):
+| x[0,0] x[0,1] ... x[0,n-1] |  ──►    [ 0 .. n-1 ]       第 0 行: X + 0*n
+| x[1,0] x[1,1] ... x[1,n-1] |  ──►    [ n .. 2n-1 ]      第 1 行: X + 1*n
+|   ...                  |             ...
+| x[i,0] ... x[i,p] ...  |  ──►        X[i * n + p]       第 i 行第 p 列
++------------------------+
+
+批偏移技巧：处理第 start 个样本开始的 minibatch 时，无需拷贝子矩阵！
+直接指针平移：const float *X_b = X + start * n;  const unsigned char *y_b = y + start;
+</code></pre>
+<h3 id="2-为什么朴素-c-比-pythonnumpy-慢约-5-倍硬件微架构定量剖析">2. 为什么朴素 C++ 比 Python/NumPy 慢约 5 倍？（硬件微架构定量剖析）</h3>
+<p>这是 HW0 最发人深省的系统现象。让我们从硬件计算量（FLOPs）与内存访问局部性（Cache Locality）两个维度精确解剖：</p>
+<ol>
+<li>
+<p><strong>MNIST 单轮计算量账本</strong>（$m = 60000,\; n = 784,\; k = 10$）：</p>
+<ul>
+<li>前向矩阵乘 $X_B \Theta$：每样本 $2nk$ 次浮点运算（乘 + 加），全数据集 $2mnk = 2 \times 60000 \times 784 \times 10 \approx 9.41 \times 10^8\text{ FLOPs}$；</li>
+<li>反向矩阵乘 $X_B^T G$：同样为 $2mnk \approx 9.41 \times 10^8\text{ FLOPs}$；</li>
+<li>单 epoch 合计 $\approx 1.88\text{ GFLOPs}$，10 个 epoch 合计 $\approx 18.8\text{ GFLOPs}$。</li>
+</ul>
+</li>
+<li>
+<p><strong>朴素三重循环的两大硬件硬伤</strong>：</p>
+<ul>
+<li><strong>硬伤 A：跨行跳跃访存导致严重的 L1/L2 Cache Miss</strong>。在标准教科书式的 <code>i-j-p</code> 循环顺序写 $H = X_B \Theta$ 时，内层循环对 <code>p</code> 递增访问 <code>theta[p * k + j]</code>，每次迭代跨越 $k \times 4 = 40$ 字节（当矩阵更大时跨越数 KB），无法有效利用 64 字节（16 个 <code>float32</code>）的 CPU Cache Line。同理，若在计算 $\text{grad} = X_B^T G$ 时按 <code>p-j-i</code> 顺序遍历，内层 <code>X_b[i * n + p]</code> 每次跳跃 $784 \times 4 = 3136$ 字节（近 50 条 Cache Line！），几乎每次访存都发生 L1 Cache Miss！</li>
+<li><strong>硬伤 B：缺失 SIMD 向量化、寄存器分块与多线程 BLAS 微内核</strong>。NumPy 背后链接的 OpenBLAS / Intel MKL 针对 CPU 架构汇编级手写了 GEMM 微内核（Micro-Kernel）：利用 AVX2（8 路 <code>float32</code> FMA）或 AVX-512（16 路 FMA）、L1/L2/L3 三级 Cache Blocking、软件预取（Prefetching）以及多核线程池。而 <code>Makefile</code> 中若未开启 <code>-O3 -march=native</code> 且循环结构不利于编译器自动向量化，单核标量指令吞吐量与 BLAS 之间相差可达 <strong>10×–50×</strong>。</li>
+</ul>
+</li>
+<li>
+<p><strong>仅通过循环重排（Loop Interchange）即可立竿见影地消除跨步访存</strong>：
+将前向与反向 GEMM 的循环顺序统一调整为 <strong><code>i -&gt; p -&gt; j</code></strong>（最内层永远是列下标 <code>j</code>）：</p>
+<ul>
+<li>前向：<code>z_row[j] += x_ip * theta_row[j]</code> —— <code>z_row</code> 与 <code>theta_row</code> 均为 <strong>stride-1 连续访问</strong>，<code>x_ip</code> 驻留于标量寄存器！</li>
+<li>反向：<code>grad_row[j] += x_ip * g_row[j]</code> —— <code>grad_row</code> 与 <code>g_row</code> 同样均为 <strong>stride-1 连续访问</strong>，彻底消灭 $3136$ 字节大跨步跳读，且极易被编译器自动向量化为 SIMD FMA 指令！</li>
+</ul>
+</li>
+</ol>
+<details class="problem-details"><summary>完整验证参考实现：softmax_regression_epoch_cpp（含缓存友好循环序与零内存泄漏）</summary><div class="details-body"><p>注意：在 <code>src/simple_ml_ext.cpp</code> 顶部添加 <code>#include &lt;algorithm&gt;</code> 与 <code>#include &lt;vector&gt;</code>（如严格不增头文件，亦可用 <code>new float[...]</code> / <code>delete[]</code> 替代 <code>std::vector&lt;float&gt;</code>）。</p>
+<pre><code class="hljs language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/pybind11.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pybind11/numpy.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;algorithm&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cmath&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> py = pybind11;
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">softmax_regression_epoch_cpp</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span> *X, <span class="hljs-type">const</span> <span class="hljs-type">unsigned</span> <span class="hljs-type">char</span> *y,
+                                  <span class="hljs-type">float</span> *theta, <span class="hljs-type">size_t</span> m, <span class="hljs-type">size_t</span> n, <span class="hljs-type">size_t</span> k,
+                                  <span class="hljs-type">float</span> lr, <span class="hljs-type">size_t</span> batch)</span>
+</span>{
+    <span class="hljs-comment">// 在批次循环外一次性分配工作区，避免每个 minibatch 重复 malloc/free</span>
+    <span class="hljs-function">std::vector&lt;<span class="hljs-type">float</span>&gt; <span class="hljs-title">Z</span><span class="hljs-params">(batch * k)</span></span>;
+    <span class="hljs-function">std::vector&lt;<span class="hljs-type">float</span>&gt; <span class="hljs-title">grad</span><span class="hljs-params">(n * k)</span></span>;
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> start = <span class="hljs-number">0</span>; start &lt; m; start += batch) {
+        <span class="hljs-type">size_t</span> cur_batch = std::<span class="hljs-built_in">min</span>(batch, m - start);
+        <span class="hljs-type">const</span> <span class="hljs-type">float</span> *X_b = X + start * n;
+        <span class="hljs-type">const</span> <span class="hljs-type">unsigned</span> <span class="hljs-type">char</span> *y_b = y + start;
+
+        <span class="hljs-comment">// 1. 前向 GEMM: Z = X_b @ theta  (形状: cur_batch × k)</span>
+        <span class="hljs-comment">// 采用 i -&gt; p -&gt; j 循环序，确保内层 theta_row[j] 与 z_row[j] 均为 stride-1 连续访存</span>
+        std::<span class="hljs-built_in">fill</span>(Z.<span class="hljs-built_in">begin</span>(), Z.<span class="hljs-built_in">begin</span>() + cur_batch * k, <span class="hljs-number">0.0f</span>);
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; cur_batch; ++i) {
+            <span class="hljs-type">const</span> <span class="hljs-type">float</span> *x_row = X_b + i * n;
+            <span class="hljs-type">float</span> *z_row = Z.<span class="hljs-built_in">data</span>() + i * k;
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> p = <span class="hljs-number">0</span>; p &lt; n; ++p) {
+                <span class="hljs-type">float</span> x_ip = x_row[p];
+                <span class="hljs-type">const</span> <span class="hljs-type">float</span> *theta_row = theta + p * k;
+                <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; k; ++j) {
+                    z_row[j] += x_ip * theta_row[j];
+                }
+            }
+        }
+
+        <span class="hljs-comment">// 2. 按行数值稳定 Softmax 归一化，并原地减去 one-hot 构造 G = Z - I_y</span>
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; cur_batch; ++i) {
+            <span class="hljs-type">float</span> *z_row = Z.<span class="hljs-built_in">data</span>() + i * k;
+            <span class="hljs-type">float</span> max_val = z_row[<span class="hljs-number">0</span>];
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">1</span>; j &lt; k; ++j) {
+                <span class="hljs-keyword">if</span> (z_row[j] &gt; max_val) {
+                    max_val = z_row[j];
+                }
+            }
+            <span class="hljs-type">float</span> row_sum = <span class="hljs-number">0.0f</span>;
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; k; ++j) {
+                z_row[j] = std::<span class="hljs-built_in">exp</span>(z_row[j] - max_val);
+                row_sum += z_row[j];
+            }
+            <span class="hljs-type">float</span> inv_sum = <span class="hljs-number">1.0f</span> / row_sum;
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; k; ++j) {
+                z_row[j] *= inv_sum;
+            }
+            z_row[y_b[i]] -= <span class="hljs-number">1.0f</span>;
+        }
+
+        <span class="hljs-comment">// 3. 反向 GEMM: grad = X_b^T @ G  (形状: n × k)</span>
+        <span class="hljs-comment">// 同样采用 i -&gt; p -&gt; j 循环序，彻底消除 X_b 的跨行大步长访存</span>
+        std::<span class="hljs-built_in">fill</span>(grad.<span class="hljs-built_in">begin</span>(), grad.<span class="hljs-built_in">end</span>(), <span class="hljs-number">0.0f</span>);
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; cur_batch; ++i) {
+            <span class="hljs-type">const</span> <span class="hljs-type">float</span> *x_row = X_b + i * n;
+            <span class="hljs-type">const</span> <span class="hljs-type">float</span> *g_row = Z.<span class="hljs-built_in">data</span>() + i * k;
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> p = <span class="hljs-number">0</span>; p &lt; n; ++p) {
+                <span class="hljs-type">float</span> x_ip = x_row[p];
+                <span class="hljs-type">float</span> *grad_row = grad.<span class="hljs-built_in">data</span>() + p * k;
+                <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> j = <span class="hljs-number">0</span>; j &lt; k; ++j) {
+                    grad_row[j] += x_ip * g_row[j];
+                }
+            }
+        }
+
+        <span class="hljs-comment">// 4. 原地更新 theta: theta -= (lr / cur_batch) * grad</span>
+        <span class="hljs-type">float</span> step = lr / <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(cur_batch);
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> idx = <span class="hljs-number">0</span>; idx &lt; n * k; ++idx) {
+            theta[idx] -= step * grad[idx];
+        }
+    }
+}
+</code></pre>
+<p><strong>进一步工程优化提示：</strong> 注意到第 3 步开始时 <code>theta</code> 在当前 minibatch 中已不再被读取，因此甚至可以将第 3、4 步融合，省去 <code>grad</code> 缓冲区，直接在 <code>i -&gt; p -&gt; j</code> 内层执行 <code>theta[p * k + j] -= (step * x_ip) * g_row[j]</code>（仅与标准写法存在约 $10^{-7}$ 量级的浮点加法结合律差异）。上述显式 <code>grad</code> 实现更利于精度对齐与清晰调试。</p>
+</div></details>
+<hr>
+<h2 id="七深度推导与自测思考题">七、深度推导与自测思考题</h2>
+<details class="problem-details"><summary>思考题 1：为什么 parse_mnist 中 raw_images / 255.0 与 raw_images.astype(np.float32) / 255.0 会引发跨语言性能与正确性差异？</summary><div class="details-body"><p><strong>解答与剖析：</strong></p>
+<ol>
+<li><strong>类型推导差异</strong>：<code>raw_images</code> 的类型是 <code>np.uint8</code>。在 NumPy 中，<code>uint8</code> 与 Python 浮点标量 <code>255.0</code> 做真除法 <code>/</code> 时，为了保证不丢失精度，运算结果会自动提升为 <strong><code>np.float64</code></strong>（每元素 8 字节）。MNIST 训练集 <code>(60000, 784)</code> 的内存占用会从 $188.16\text{ MB}$（<code>float32</code>）暴涨至 $376.32\text{ MB}$（<code>float64</code>），直接导致 <code>assert X.dtype == np.float32</code> 单元测试失败。</li>
+<li><strong><code>pybind11</code> 隐式拷贝开销</strong>：即使忽略断言直接将该 <code>float64</code> 数组传入 <code>softmax_regression_epoch_cpp</code>，C++ 绑定签名 <code>py::array_t&lt;float, py::array::c_style&gt;</code> 默认带有 <code>py::array::forcecast</code> 语义——<code>pybind11</code> 会被迫在每次函数调用时<strong>重新分配一块新的 <code>float32</code> 缓冲区并逐元素拷贝转换</strong>！更严重的是，若对可写参数 <code>theta</code> 发生隐式类型转换，<code>theta</code> 的修改将全部写进临时副本中，<strong>原地更新彻底失效</strong>，Python 端 <code>theta</code> 纹丝不动。</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 2：在两层网络 nn_epoch 中，若输入特征或权重发生全零初始化（W1 = 0, W2 = 0），训练会发生什么现象？这与 Softmax 回归的零初始化有何本质区别？</summary><div class="details-body"><p><strong>解答与剖析：</strong></p>
+<ol>
+<li><strong>Softmax 回归（凸优化问题）</strong>：在 <code>train_softmax()</code> 中 <code>theta</code> 被初始化为全零矩阵 <code>np.zeros((n, k))</code>。此时所有 logits 均为 $0$，Softmax 概率均匀为 $p_j = 1/k$，但梯度 $\nabla_\Theta \mathcal{L} = \frac{1}{B} X_B^T (Z_B - I_y)$ <strong>并不为零</strong>（真实类别对应项为 $1/k - 1 < 0$，其余类别为 $1/k > 0$）。并且 Softmax 回归目标是严格凸函数（加上正则或固定全局极小值），从全零出发照样能稳定收敛到全局最优解。</li>
+<li><strong>两层 ReLU 神经网络（对称性破缺失效 + 死神经元）</strong>：若将 <code>W1 = 0, W2 = 0</code>，则前向传播有 $Z_1 = \mathrm{ReLU}(X \cdot 0) = 0$。进而反向传播时：
+<ul>
+<li>$\nabla_{W_2} \mathcal{L} = \frac{1}{B} Z_1^T G_2 = 0$；</li>
+<li>$G_1 = \mathbf{1}\{Z_1 > 0\} \circ (G_2 W_2^T) = 0 \circ 0 = 0 \implies \nabla_{W_1} \mathcal{L} = 0$。
+两层权重梯度<strong>恒等于零</strong>，网络将永远停留在初始点无法学习！即便 <code>W1</code> 非零但所有隐藏单元初始权重完全相同，各神经元收到的梯度也完全对称，等价于只有一个隐藏单元。这正是 <code>train_nn()</code> 必须使用高斯随机初始化 <code>randn / sqrt(dim)</code> 打破对称性的根本原因（详见 Lecture 06 Kaiming/Xavier 初始化方差分析）。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>思考题 3：在 C++ 反向 GEMM（grad = X_b^T @ G）中，定量比较 p-j-i 循环序与 i-p-j 循环序的 L1 Cache 访问行为</summary><div class="details-body"><p><strong>解答与剖析：</strong>
+设当前小批量 $B = 100$，MNIST 特征维度 $n = 784$，类别数 $k = 10$，<code>float32</code> 占 4 字节，CPU L1 Data Cache 为 32 KB，Cache Line 大小为 64 字节（可容纳 16 个 <code>float32</code>）。</p>
+<ul>
+<li>
+<p><strong>朴素 <code>p -&gt; j -&gt; i</code> 循环序</strong>（最内层累加 <code>grad[p*k + j] += X_b[i*n + p] * G[i*k + j]</code>）：</p>
+<ul>
+<li><code>X_b</code> 的总大小为 $100 \times 784 \times 4 \approx 313.6\text{ KB} \gg 32\text{ KB}$（远超 L1 容量）；</li>
+<li>内层循环 <code>i</code> 每加 1，<code>X_b[i*n + p]</code> 的访存地址跳跃 $n \times 4 = 3136$ 字节（跨越 49 条 Cache Line），读入一条 64 字节 Cache Line 后仅使用了其中 4 字节（利用率 <strong>6.25%</strong>），在回到同一行的 <code>p+1</code> 列之前该行早已被 L1 Cache 驱逐；</li>
+<li><code>G[i*k + j]</code> 每次也跨越 $k \times 4 = 40$ 字节，无法连续利用 SIMD 向量加载。</li>
+</ul>
+</li>
+<li>
+<p><strong>缓存友好 <code>i -&gt; p -&gt; j</code> 循环序</strong>（最内层累加 <code>grad_row[j] += x_ip * g_row[j]</code>）：</p>
+<ul>
+<li><code>X_b</code> 按内存物理顺序线性扫过一遍，每条 64 字节 Cache Line 载入 16 个连续特征，<strong>100% 满利用率</strong>且硬件流预取器（Hardware Stream Prefetcher）可精准命中；</li>
+<li><code>g_row[0..k-1]</code> 仅占 $10 \times 4 = 40$ 字节（不到 1 条 Cache Line），在整个 <code>p = 0..783</code> 循环期间<strong>常驻 L1 甚至直接驻留于 SIMD 向量寄存器</strong>中；</li>
+<li><code>grad</code> 大小为 $784 \times 10 \times 4 = 31.36\text{ KB}$，恰好几乎完整装入 32 KB L1 Cache，且内层 <code>grad_row[j]</code> 连续 stride-1 读写，极易触发编译器自动向量化（如 AVX2 FMA）。</li>
+</ul>
+</li>
+</ul>
+<p>这一现象将在 <strong>Lecture 10（线性代数硬件加速）与 HW3（C++ Aligned Tiled GEMM）</strong> 中被进一步系统化为 <strong>Register Tiling + L1/L2 Cache Blocking</strong> 的标准方法论。</p>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec25/"><span class="pager-dir">← 上一节 (Lec 25)</span><span class="pager-title">L25 前沿趋势与课程总结</span></a>
+        <a class="pager-card next" href="../hw1/"><span class="pager-dir">下一节 (HW 1) →</span><span class="pager-title">HW1 Needle 自动微分引擎</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一hw0-在深度学习系统栈中的定位与任务全景">一、HW0 在深度学习系统栈中的定位与任务全景</a></li><li class="toc-h2"><a href="#二mnist-idx-二进制协议与大端序内存布局解析问题-2">二、MNIST IDX 二进制协议与大端序内存布局解析（问题 2）</a></li><li class="toc-h3"><a href="#1-idx3图像与-idx1标签字节级内存布局">1. IDX3（图像）与 IDX1（标签）字节级内存布局</a></li><li class="toc-h3"><a href="#2-三个高频工程陷阱">2. 三个高频工程陷阱</a></li><li class="toc-h2"><a href="#三数值稳定的-softmax-交叉熵损失推导与向量化问题-3">三、数值稳定的 Softmax 交叉熵损失推导与向量化（问题 3）</a></li><li class="toc-h3"><a href="#1-从概率建模到交叉熵损失公式">1. 从概率建模到交叉熵损失公式</a></li><li class="toc-h3"><a href="#2-ieee-754-float32-溢出边界与-log-sum-exp-技巧">2. IEEE-754 float32 溢出边界与 Log-Sum-Exp 技巧</a></li><li class="toc-h3"><a href="#3-numpy-向量化高阶索引细节">3. NumPy 向量化高阶索引细节</a></li><li class="toc-h2"><a href="#四softmax-回归的矩阵微积分推导与原地-sgd问题-4">四、Softmax 回归的矩阵微积分推导与原地 SGD（问题 4）</a></li><li class="toc-h3"><a href="#1-逐元素到批矩阵的完整梯度推导">1. 逐元素到批矩阵的完整梯度推导</a></li><li class="toc-h3"><a href="#2-实现中的三个隐蔽工程陷阱">2. 实现中的三个隐蔽工程陷阱</a></li><li class="toc-h2"><a href="#五两层-relu-神经网络反向传播矩阵推导问题-5">五、两层 ReLU 神经网络反向传播矩阵推导（问题 5）</a></li><li class="toc-h3"><a href="#1-前向计算图与张量形状流">1. 前向计算图与张量形状流</a></li><li class="toc-h3"><a href="#2-逐层矩阵链式法则严谨证明">2. 逐层矩阵链式法则严谨证明</a></li><li class="toc-h2"><a href="#六c-原始指针内存布局pybind11-ffi-与性能瓶颈解剖问题-6">六、C++ 原始指针内存布局、pybind11 FFI 与性能瓶颈解剖（问题 6）</a></li><li class="toc-h3"><a href="#1-row-major-行优先线性寻址与-pybind11-零拷贝机制">1. Row-Major 行优先线性寻址与 pybind11 零拷贝机制</a></li><li class="toc-h3"><a href="#2-为什么朴素-c-比-pythonnumpy-慢约-5-倍硬件微架构定量剖析">2. 为什么朴素 C++ 比 Python/NumPy 慢约 5 倍？（硬件微架构定量剖析）</a></li><li class="toc-h2"><a href="#七深度推导与自测思考题">七、深度推导与自测思考题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

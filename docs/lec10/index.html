@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 10：线性代数硬件加速——缓存、向量化与分块矩阵乘 · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="多级 Cache 局部性、SIMD 向量化、寄存器分块与 C++ GEMM 优化阶梯" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec10/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link active" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 10 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 10：线性代数硬件加速——缓存、向量化与分块矩阵乘</h1>
+        <p class="chapter-subtitle">多级 Cache 局部性、SIMD 向量化、寄存器分块与 C++ GEMM 优化阶梯</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec10/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲为 CMU 10-414/714（2026 年秋季）<strong>Lecture 10：线性代数硬件加速（Hardware Acceleration for Linear Algebra）</strong>，由陈天奇（Tianqi Chen）与 Tim Dettmers 共同授课（本讲主讲：陈天奇，授课日期：9 月 24 日）。本讲从深度学习框架的系统分层切入，系统介绍通用硬件加速技术（SIMD 向量化、数据布局与 Stride 步长视图、OpenMP 多线程并行），并以矩阵乘法（GEMM）为核心案例，建立面向现代 CPU 多级存储层次的定量访存代价模型，逐步推导寄存器分块（Register Tiling）、缓存行感知分块（Cache Line Aware Tiling）以及两级联合分块优化，最后提炼出普适的内存加载复用规律并延伸至卷积算子。</p>
+<h2 id="1-课程大纲与机器学习框架系统分层slides-14">1. 课程大纲与机器学习框架系统分层（Slides 1–4）</h2>
+<p>本讲围绕以下两大主题展开：</p>
+<ol>
+<li><strong>通用加速技术（General acceleration techniques）</strong>：向量化（Vectorization）、数据布局与步长（Data layout and strides）、多线程并行化（Parallelization）。</li>
+<li><strong>案例研究：矩阵乘法（Case study: matrix multiplication）</strong>：朴素实现、现代 CPU 存储层次结构、体系结构感知代价分析、寄存器分块、缓存分块、两级整合与数据复用规律。</li>
+</ol>
+<p>在现代机器学习框架的软件栈中，从上至下可分为四个核心层级：</p>
+<ul>
+<li><strong>机器学习模型层（ML Models）</strong>：定义输入数据 $x$ 经由神经网络结构映射到预测输出 $h_\theta(x)$ 的高层模型表示。</li>
+<li><strong>计算图层（Computational graph）</strong>：将模型表达为由张量算子构成的 DAG 计算图，负责自动微分与图级调度优化。</li>
+<li><strong>张量线性代数库层（Tensor linear algebra libraries）</strong>：执行底层核心数值算子（如 GEMM、卷积、归约等），直接决定实际硬件吞吐率——这正是本讲聚焦的抽象层。</li>
+<li><strong>异构硬件层（Hardware targets）</strong>：涵盖多核服务器 CPU（如 Intel Xeon）、独立 GPU（如 NVIDIA Titan 系列）、移动端智能手机、嵌入式开发板（如 Raspberry Pi）以及大规模数据中心加速器集群。</li>
+</ul>
+<figure class="book-figure"><img src="../assets/images/lec10_s04.png" alt="Lecture 10 Slide 4：机器学习框架的四层软件栈架构，自上而下依次为 ML 模型层（输入 x 经神经网络输出 h_θ(x)）、计算图层、张量线性代数库层以及底层异构硬件设备（CPU、GPU、移动端、嵌入式与数据中心集群）" loading="lazy" /><figcaption>Lecture 10 Slide 4：机器学习框架的四层软件栈架构，自上而下依次为 ML 模型层（输入 x 经神经网络输出 h_θ(x)）、计算图层、张量线性代数库层以及底层异构硬件设备（CPU、GPU、移动端、嵌入式与数据中心集群）</figcaption></figure>
+<hr>
+<h2 id="2-通用加速技术slides-58">2. 通用加速技术（Slides 5–8）</h2>
+<h3 id="21-向量化vectorizationslide-5">2.1 向量化（Vectorization，Slide 5）</h3>
+<p>现代 CPU 提供单指令多数据（SIMD）向量指令，能够在一条指令周期内对多个连续浮点元素同时执行算术运算。以两个长度为 $256$ 的单精度浮点数组相加为例，使用 4 路浮点向量指令（<code>float4</code>，宽度 $4 \times 32 = 128\text{ bit}$），可将 $256$ 次标量循环压缩为 $64$ 次向量迭代：</p>
+<pre><code class="hljs language-c"><span class="hljs-type">void</span> <span class="hljs-title function_">vecadd</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">float</span>* C)</span> {
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">64</span>; ++i) {
+    float4 a = load_float4(A + i * <span class="hljs-number">4</span>);
+    float4 b = load_float4(B + i * <span class="hljs-number">4</span>);
+    float4 c = add_float4(a, b);
+    store_float4(C + i * <span class="hljs-number">4</span>, c);
+  }
+}
+</code></pre>
+<ul>
+<li><strong>计算规模</strong>：对两个长度为 $256$ 的数组执行逐元素加法（$64 \times 4 = 256$）。</li>
+<li><strong>额外硬件约束</strong>：向量加载与存储指令通常要求输入和输出指针（<code>A</code>、<code>B</code>、<code>C</code>）满足 <strong>128 位（16 字节）内存对齐</strong>（aligned to 128 bits），以保证单次对齐向量访存不跨越硬件边界而产生额外惩罚或触发异常。</li>
+</ul>
+<h3 id="22-数据布局与步长格式data-layout-and-stridesslides-67">2.2 数据布局与步长格式（Data Layout and Strides，Slides 6–7）</h3>
+<p><strong>核心问题</strong>：如何在连续的一维线性内存中存储二维矩阵（及高维张量）？</p>
+<p>常见的三种内存索引映射方案如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">布局格式</th>
+<th style="text-align:left">逻辑索引到一维物理内存的映射公式</th>
+<th style="text-align:left">典型特征</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>行主序（Row major）</strong></td>
+<td style="text-align:left"><code>A[i, j] =&gt; Adata[i * A.shape[1] + j]</code></td>
+<td style="text-align:left">同一行内相邻元素在内存中连续（C/C++、NumPy、PyTorch 默认）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>列主序（Column major）</strong></td>
+<td style="text-align:left"><code>A[i, j] =&gt; Adata[j * A.shape[0] + i]</code></td>
+<td style="text-align:left">同一列内相邻元素在内存中连续（Fortran、传统 BLAS 默认）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>步长格式（Strides format）</strong></td>
+<td style="text-align:left"><code>A[i, j] =&gt; Adata[i * A.strides[0] + j * A.strides[1]]</code></td>
+<td style="text-align:left">统一泛化行主序、列主序及各类非连续视图</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>关于步长格式（Strides）的权衡讨论（Slide 7）</strong>：</p>
+<ul>
+<li><strong>优势：能够以零拷贝（zero-copy）的方式执行多种张量变换与切片操作</strong>：
+<ul>
+<li><strong>切片（Slice）</strong>：只需修改起始偏移量（begin offset）与逻辑形状（<code>shape</code>），无需复制底层数据缓冲。</li>
+<li><strong>转置（Transpose）</strong>：只需交换各维度的步长（swap <code>strides</code>），例如将 <code>(strides[0], strides[1])</code> 互换为 <code>(strides[1], strides[0])</code>。</li>
+<li><strong>广播（Broadcast）</strong>：在需要扩展的维度上插入一个值为 <code>0</code> 的步长（insert a stride equals <code>0</code>），使不同逻辑索引反复读取同一物理地址。</li>
+</ul>
+</li>
+<li><strong>劣势：导致内存访问不再连续（not continuous）</strong>：
+<ul>
+<li>破坏了 SIMD 向量加载所需的连续地址局部性，<strong>使向量化变得困难</strong>。</li>
+<li>许多高性能线性代数算子在执行前可能必须先对张量执行<strong>紧致化重排（compact）</strong>，将数据拷贝整理为连续内存布局后再计算。</li>
+</ul>
+</li>
+</ul>
+<h3 id="23-多线程并行化parallelizationslide-8">2.3 多线程并行化（Parallelization，Slide 8）</h3>
+<p>在单核 SIMD 向量化的基础上，可以通过 OpenMP 编译制导语句将循环迭代分发到多个 CPU 线程上并发执行：</p>
+<pre><code class="hljs language-c"><span class="hljs-type">void</span> <span class="hljs-title function_">vecadd</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">float</span>* C)</span> {
+  <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> omp parallel for</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">64</span>; ++i) {
+    float4 a = load_float4(A + i * <span class="hljs-number">4</span>);
+    float4 b = load_float4(B + i * <span class="hljs-number">4</span>);
+    float4 c = add_float4(a, b);
+    store_float4(C + i * <span class="hljs-number">4</span>, c); <span class="hljs-comment">// 注：原幻灯片排版简写为 C * 4，实际写回地址为 C + i * 4</span>
+  }
+}
+</code></pre>
+<p>通过在 <code>for</code> 循环前添加 <code>#pragma omp parallel for</code>，运行时将 $64$ 次向量迭代划分到多个物理线程上同时执行，实现指令级数据并行（SIMD）与线程级并行（TLP）的叠加。</p>
+<hr>
+<h2 id="3-案例研究矩阵乘法与-cpu-存储层次slides-912">3. 案例研究：矩阵乘法与 CPU 存储层次（Slides 9–12）</h2>
+<h3 id="31-朴素矩阵乘法vanilla-matrix-multiplicationslide-10">3.1 朴素矩阵乘法（Vanilla Matrix Multiplication，Slide 10）</h3>
+<p>考虑计算 $C = \text{dot}(A, B^T)$，其中 $A, B, C \in \mathbb{R}^{n \times n}$。这里将右矩阵显式按转置形态存储（即代码中读取 <code>B[j][k]</code> 而非 <code>B[k][j]</code>），其朴素三重循环实现如下：</p>
+<pre><code class="hljs language-c"><span class="hljs-type">float</span> A[n][n], B[n][n], C[n][n];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i)
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n; ++j) {
+    C[i][j] = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n; ++k) {
+      C[i][j] += A[i][k] * B[j][k];
+    }
+  }
+</code></pre>
+<ul>
+<li><strong>计算目标</strong>：$C = \text{dot}(A, B^T)$，即 $C_{i,j} = \sum_{k=0}^{n-1} A_{i,k} B_{j,k}$。</li>
+<li><strong>时间复杂度</strong>：$O(n^3)$（共执行 $n^3$ 次乘加运算，即 $2n^3$ 次浮点操作）。</li>
+</ul>
+<h3 id="32-现代-cpu-存储层次结构memory-hierarchy-on-modern-cpusslide-11">3.2 现代 CPU 存储层次结构（Memory Hierarchy on Modern CPUs，Slide 11）</h3>
+<p>现代 CPU 并非平坦的一致性内存机器，而是由容量逐级增大、访问延迟逐级飙升的多级存储层次构成（数据来源：<em>Latency numbers every programmer should know</em>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">存储层级（距 CPU 执行线程由近及远）</th>
+<th style="text-align:left">典型访问延迟</th>
+<th style="text-align:left">相对延迟倍数（幻灯片基准）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>CPU Thread → Registers（寄存器）</strong></td>
+<td style="text-align:left">约 $1$ 周期（$< 0.5\text{ ns}$）</td>
+<td style="text-align:left">最快执行操作数存储</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>L1 Cache（一级缓存）</strong></td>
+<td style="text-align:left">$\approx 0.5\text{ ns}$</td>
+<td style="text-align:left">基准（$1\times$）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>L2 Cache（二级缓存）</strong></td>
+<td style="text-align:left">$\approx 7\text{ ns}$</td>
+<td style="text-align:left">约 L1 缓存的 $14\times$</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>DRAM（主存）</strong></td>
+<td style="text-align:left">$\approx 200\text{ ns}$</td>
+<td style="text-align:left">约 L2 缓存的 $20\times$，约 L1 缓存的 $200\times$（量级对比）</td>
+</tr>
+</tbody>
+</table></div>
+<p>由于主存访问延迟比片上 L1 缓存高出两个数量级以上，决定矩阵乘法实际运行速度的往往不是算术单元（ALU/FMA）的计算次数，而是各级存储之间的数据搬运代价。</p>
+<h3 id="33-面向体系结构的定量访存分析architecture-aware-analysisslide-12">3.3 面向体系结构的定量访存分析（Architecture-Aware Analysis，Slide 12）</h3>
+<p>为了精确刻画各级存储的数据流与占用开销，我们用显式存储空间修饰符（<code>dram</code> 与 <code>register</code>）重写朴素矩阵乘法：</p>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n][n], B[n][n], C[n][n];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i) {
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n; ++j) {
+    <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> c = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n; ++k) {
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> a = A[i][k];
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> b = B[j][k];
+      c += a * b;
+    }
+    C[i][j] = c;
+  }
+}
+</code></pre>
+<p>在不考虑缓存（仅建模 DRAM 与寄存器两级）的基准模型下，各矩阵的访存时间代价与寄存器空间代价如下：</p>
+<ul>
+<li>$A$ 从 <code>dram -&gt; register</code> 的读取次数代价：$n^3$</li>
+<li>$B$ 从 <code>dram -&gt; register</code> 的读取次数代价：$n^3$</li>
+<li>$A$ 的寄存器空间开销：$1$</li>
+<li>$B$ 的寄存器空间开销：$1$</li>
+<li>$C$ 的寄存器空间开销：$1$</li>
+<li><strong>总加载时间代价（Load cost）</strong>：
+\[\text{Load cost} = 2 \cdot \text{dramspeed} \cdot n^3\]</li>
+<li><strong>总寄存器占用（Register cost）</strong>：$3$</li>
+</ul>
+<p>（注：$C$ 的写回仅发生在内层 $k$ 循环之外，总计 $n^2$ 次写回，相较于 $O(n^3)$ 的读取开销属于低阶项。）</p>
+<hr>
+<h2 id="4-寄存器分块矩阵乘法register-tiled-matrix-multiplicationslides-1314">4. 寄存器分块矩阵乘法（Register Tiled Matrix Multiplication，Slides 13–14）</h2>
+<p>为了减少从慢速内存向寄存器的重复加载，可以对矩阵进行<strong>分块（Tiling）</strong>，并将底层数据按分块布局重排。设分块因子分别为 $v_1$（沿 $i$ 维）、$v_2$（沿 $j$ 维）与 $v_3$（沿 $k$ 维），则分块后的内存布局与计算伪代码如下：</p>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n/v1][n/v3][v1][v3];
+dram <span class="hljs-type">float</span> B[n/v2][n/v3][v2][v3];
+dram <span class="hljs-type">float</span> C[n/v1][n/v2][v1][v2];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/v1; ++i) {
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/v2; ++j) {
+    <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> c[v1][v2] = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n/v3; ++k) {
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> a[v1][v3] = A[i][k];
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> b[v2][v3] = B[j][k];
+      c += dot(a, b.T);
+    }
+    C[i][j] = c;
+  }
+}
+</code></pre>
+<figure class="book-figure"><img src="../assets/images/lec10_s13.png" alt="Lecture 10 Slide 13：寄存器分块矩阵乘法示意图。左侧为按四维分块布局重排后的循环代码；右侧几何图示表明：从 A 取高为 v1、宽为 v3 的子块，从 B.T 取高为 v3、宽为 v2 的子块，沿 k 维累加更新输出矩阵 C 中大小为 v1 × v2 的寄存器驻留子块" loading="lazy" /><figcaption>Lecture 10 Slide 13：寄存器分块矩阵乘法示意图。左侧为按四维分块布局重排后的循环代码；右侧几何图示表明：从 A 取高为 v1、宽为 v3 的子块，从 B.T 取高为 v3、宽为 v2 的子块，沿 k 维累加更新输出矩阵 C 中大小为 v1 × v2 的寄存器驻留子块</figcaption></figure>
+<h3 id="寄存器分块的代价分析slide-14">寄存器分块的代价分析（Slide 14）</h3>
+<p>外层三层循环的总迭代次数为 $\frac{n}{v_1} \cdot \frac{n}{v_2} \cdot \frac{n}{v_3} = \frac{n^3}{v_1 v_2 v_3}$。在每次内层 $k$ 迭代中，加载 $A$ 子块搬运 $v_1 v_3$ 个元素，加载 $B$ 子块搬运 $v_2 v_3$ 个元素。因此：</p>
+<ul>
+<li>$A$ 从 <code>dram -&gt; register</code> 的总读取量：
+\[\frac{n}{v_1} \cdot \frac{n}{v_2} \cdot \frac{n}{v_3} \cdot (v_1 v_3) = \frac{n^3}{v_2}\]</li>
+<li>$B$ 从 <code>dram -&gt; register</code> 的总读取量：
+\[\frac{n}{v_1} \cdot \frac{n}{v_2} \cdot \frac{n}{v_3} \cdot (v_2 v_3) = \frac{n^3}{v_1}\]</li>
+<li>各矩阵的寄存器空间占用：
+<ul>
+<li>$A$ 的寄存器开销：$v_1 \cdot v_3$</li>
+<li>$B$ 的寄存器开销：$v_2 \cdot v_3$</li>
+<li>$C$ 的寄存器开销：$v_1 \cdot v_2$</li>
+</ul>
+</li>
+<li><strong>总加载时间代价（Load cost）</strong>：
+\[\text{Load cost} = \text{dramspeed} \cdot \left(\frac{n^3}{v_2} + \frac{n^3}{v_1}\right)\]</li>
+<li><strong>总寄存器占用（Register cost）</strong>：
+\[\text{Register cost} = v_1 v_3 + v_2 v_3 + v_1 v_2\]</li>
+</ul>
+<p>寄存器分块在不增加任何总算术运算量的前提下，将 $A$ 和 $B$ 的加载流量分别压缩至原来的 $1/v_2$ 与 $1/v_1$，但受限于 CPU 物理寄存器数量上限，$v_1, v_2$ 不能无限增大。</p>
+<hr>
+<h2 id="5-缓存行感知分块与两级联合优化slides-1517">5. 缓存行感知分块与两级联合优化（Slides 15–17）</h2>
+<h3 id="51-l1-缓存分块cache-line-aware-tilingslides-1516">5.1 L1 缓存分块（Cache Line Aware Tiling，Slides 15–16）</h3>
+<p>由于寄存器容量极小（无法容纳大尺寸分块），必须充分利用容量更大的片上 <strong>L1 Cache</strong> 来拦截对 DRAM 的重复读取。将 $A$ 沿行方向按块大小 $b_1$ 分条（每条大小为 $b_1 \times n$），将 $B$ 沿行方向（即 $B^T$ 的列方向）按块大小 $b_2$ 分条（每条大小为 $b_2 \times n$）：</p>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n/b1][b1][n];
+dram <span class="hljs-type">float</span> B[n/b2][b2][n];
+dram <span class="hljs-type">float</span> C[n/b1][n/b2][b1][b2];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/b1; ++i) {
+  l1cache <span class="hljs-type">float</span> a[b1][n] = A[i];
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/b2; ++j) {
+    l1cache <span class="hljs-type">float</span> b[b2][n] = B[j];
+    C[i][j] = dot(a, b.T);
+  }
+}
+</code></pre>
+<p>其中内层计算 <code>C[i][j] = dot(a, b.T)</code> 是一个规整的子矩阵乘法子过程（Sub-procedure），可以直接在其内部继续嵌套应用前述的寄存器分块（register tiling）。</p>
+<figure class="book-figure"><img src="../assets/images/lec10_s15.png" alt="Lecture 10 Slide 15：缓存行感知分块（L1 Cache Tiling）示意图。外层循环每次将 A 中大小为 b1 × n 的行条带与 B.T 中大小为 n × b2 的列条带加载进 L1 缓存，随后调用子过程 dot(a, b.T) 计算 C 中大小为 b1 × b2 的子块，并可在该子过程中继续嵌套寄存器分块" loading="lazy" /><figcaption>Lecture 10 Slide 15：缓存行感知分块（L1 Cache Tiling）示意图。外层循环每次将 A 中大小为 b1 × n 的行条带与 B.T 中大小为 n × b2 的列条带加载进 L1 缓存，随后调用子过程 dot(a, b.T) 计算 C 中大小为 b1 × b2 的子块，并可在该子过程中继续嵌套寄存器分块</figcaption></figure>
+<h3 id="缓存分块的代价与约束条件slide-16">缓存分块的代价与约束条件（Slide 16）</h3>
+<ul>
+<li>$A$ 从 <code>dram -&gt; l1</code> 的总加载量：外层循环 $i$ 执行 $n/b_1$ 次，每次加载 $b_1 \cdot n$ 个元素，总计：
+\[\frac{n}{b_1} \cdot (b_1 n) = n^2\]</li>
+<li>$B$ 从 <code>dram -&gt; l1</code> 的总加载量：两层循环 $(i, j)$ 共执行 $(n/b_1)(n/b_2)$ 次，每次加载 $b_2 \cdot n$ 个元素，总计：
+\[\frac{n}{b_1} \cdot \frac{n}{b_2} \cdot (b_2 n) = \frac{n^3}{b_1}\]</li>
+<li><strong>容量与整除约束条件（Constraints）</strong>：
+<ol>
+<li><strong>L1 缓存容量约束</strong>：为了使两个工作条带能同时驻留在 L1 缓存中不被驱逐，须满足：
+\[b_1 \cdot n + b_2 \cdot n < \text{L1 cache size}\]</li>
+<li><strong>嵌套寄存器分块整除约束</strong>：为了能够在子过程 <code>dot(a, b.T)</code> 上干净地施加寄存器分块，须满足：
+\[b_1 \bmod v_1 = 0, \qquad b_2 \bmod v_2 = 0\]</li>
+</ol>
+</li>
+</ul>
+<h3 id="52-两级分块整合putting-it-togetherslide-17">5.2 两级分块整合（Putting It Together，Slide 17）</h3>
+<p>将 L1 缓存分块（块大小 $b_1, b_2$）与寄存器分块（块大小 $v_1, v_2$，此处取 $v_3 = 1$ 的外积微内核形态）有机组合，得到完整的两级分块矩阵乘法架构：</p>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n/b1][b1/v1][n][v1];
+dram <span class="hljs-type">float</span> B[n/b2][b2/v2][n][v2];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/b1; ++i) {
+  l1cache <span class="hljs-type">float</span> a[b1/v1][n][v1] = A[i];
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/b2; ++j) {
+    l1cache <span class="hljs-type">float</span> b[b2/v2][n][v2] = B[j];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> x = <span class="hljs-number">0</span>; x &lt; b1/v1; ++x)
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; b2/v2; ++y) {
+        <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> c[v1][v2] = <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n; ++k) {
+          <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> ar[v1] = a[x][k][:];
+          <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> br[v2] = b[y][k][:];
+          c += dot(ar, br.T); <span class="hljs-comment">// 注：原幻灯片写作 C += dot(ar, br.T)，意为累加至寄存器子块 c 并最终写回 C</span>
+        }
+      }
+  }
+}
+</code></pre>
+<p><strong>两级联合分块的总访存代价</strong>：</p>
+<p>\[\text{load cost} = \text{l1speed} \cdot \left(\frac{n^3}{v_2} + \frac{n^3}{v_1}\right) + \text{dramspeed} \cdot \left(n^2 + \frac{n^3}{b_1}\right)\]</p>
+<p>相比朴素实现的 $2 \cdot \text{dramspeed} \cdot n^3$，两级分块把昂贵的 DRAM 流量从 $2n^3$ 削减为 $n^2 + n^3/b_1$，同时将高频内层加载转移到快两百倍的 L1 缓存上并通过寄存器分块进一步削减 $v_1, v_2$ 倍。</p>
+<hr>
+<h2 id="6-核心洞见内存加载复用与卷积推广slides-1821">6. 核心洞见：内存加载复用与卷积推广（Slides 18–21）</h2>
+<h3 id="61-核心洞见内存加载复用key-insight-memory-load-reuseslide-18">6.1 核心洞见：内存加载复用（Key Insight: Memory Load Reuse，Slide 18）</h3>
+<p>回顾寄存器分块代码：</p>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n/v1][n/v3][v1][v3];
+dram <span class="hljs-type">float</span> B[n/v2][n/v3][v2][v3];
+dram <span class="hljs-type">float</span> C[n/v1][n/v2][v1][v2];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/v1; ++i) {
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/v2; ++j) {
+    <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> c[v1][v2] = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n/v3; ++k) {
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> a[v1][v3] = A[i][k];
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> b[v2][v3] = B[j][k];
+      c += dot(a, b.T);
+    }
+    C[i][j] = c;
+  }
+}
+</code></pre>
+<p>访存代价下降的本质在于<strong>数据复用（Reuse）</strong>：</p>
+<ul>
+<li>寄存器块 <code>a</code>（大小 $v_1 \times v_3$）每加载一次，在计算 $v_1 \times v_2$ 个输出元素时会被<strong>复用 $v_2$ 次</strong>，因此 $A$ 从 DRAM 到寄存器的总读取量降至 $n^3 / v_2$。</li>
+<li>寄存器块 <code>b</code>（大小 $v_2 \times v_3$）每加载一次，会被<strong>复用 $v_1$ 次</strong>，因此 $B$ 从 DRAM 到寄存器的总读取量降至 $n^3 / v_1$。</li>
+</ul>
+<h3 id="62-通用数据复用模式common-reuse-patternsslide-19">6.2 通用数据复用模式（Common Reuse Patterns，Slide 19）</h3>
+<p>以声明式张量归约表达式来审视矩阵乘法：</p>
+<pre><code class="hljs language-c"><span class="hljs-type">float</span> A[n][n];
+<span class="hljs-type">float</span> B[n][n];
+<span class="hljs-type">float</span> C[n][n];
+C[i][j] = sum(A[i][k] * B[j][k], axis=k)
+</code></pre>
+<p>从中可以直接提炼出一条适用于绝大多数张量算子的通用规则：</p>
+<ul>
+<li><strong>索引独立性决定复用维度</strong>：张量 <code>A[i][k]</code> 的访问索引<strong>不依赖于输出维度 <code>j</code></strong>；因此，<strong>对 <code>j</code> 维度按步长 $v$ 进行分块（tiling）</strong>，即可使 <code>A</code> 的每次加载被复用 $v$ 次。</li>
+<li>同理，<code>B[j][k]</code> 的访问索引不依赖于输出维度 <code>i</code>，因此对 <code>i</code> 维度按步长 $v_1$ 分块，即可使 <code>B</code> 的每次加载被复用 $v_1$ 次。</li>
+</ul>
+<h3 id="63-课堂讨论卷积算子中的潜在复用模式slide-20">6.3 课堂讨论：卷积算子中的潜在复用模式（Slide 20）</h3>
+<p>将上述复用分析框架推广到二维卷积（2D Convolution）算子：</p>
+<pre><code class="hljs language-c"><span class="hljs-type">float</span> Input[n][ci][h][w];
+<span class="hljs-type">float</span> Weight[co][ci][K][K];
+<span class="hljs-type">float</span> Output[n][co][h][w];
+Output[b][co][y][x] =
+    sum(Input[b][k][y+ry][x+rx] *
+        Weight[co][k][ry][rx], axis=[k, ry, rx])
+</code></pre>
+<p>请结合索引依赖关系分析其中蕴含的多维复用机会：</p>
+<ol>
+<li><strong>输出通道维 <code>co</code> 分块</strong>：<code>Input[b][k][y+ry][x+rx]</code> 的索引与 <code>co</code> 无关，沿 <code>co</code> 分块可复用输入特征图 <code>Input</code>。</li>
+<li><strong>批大小维 <code>b</code> 与空间维 <code>y, x</code> 分块</strong>：<code>Weight[co][k][ry][rx]</code> 的索引与 <code>b, y, x</code> 均无关，沿这些维度分块可大幅复用卷积核权重 <code>Weight</code>。</li>
+<li><strong>空间滑动窗口重叠复用（Halo / Sliding-window reuse）</strong>：相邻输出像素 $(y, x)$ 与 $(y, x+1)$ 所访问的 <code>Input</code> 坐标 <code>y+ry, x+rx</code> 存在高度重叠区域，沿空间维 $(y, x)$ 分块还可以额外复用相邻卷积窗口共享的输入像素。</li>
+</ol>
+<h3 id="64-本讲总结slide-21">6.4 本讲总结（Slide 21）</h3>
+<p>本讲从机器学习框架底层的线性代数算子层出发，系统梳理了通用硬件加速原语（SIMD 向量化、Stride 内存布局与多线程并行），并通过矩阵乘法案例建立了面向 CPU 存储层次的分块优化与访存复用分析方法论，为后续卷积实现、GPU CUDA 并行加速与 Needle C++/CUDA 后端开发奠定了体系结构基础。</p>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec09/"><span class="pager-dir">← 上一节 (Lec 09)</span><span class="pager-title">L09 NN 库现场实现</span></a>
+        <a class="pager-card next" href="../lec11/"><span class="pager-dir">下一节 (Lec 11) →</span><span class="pager-title">L11 卷积神经网络</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#1-课程大纲与机器学习框架系统分层slides-14">1. 课程大纲与机器学习框架系统分层（Slides 1–4）</a></li><li class="toc-h2"><a href="#2-通用加速技术slides-58">2. 通用加速技术（Slides 5–8）</a></li><li class="toc-h3"><a href="#21-向量化vectorizationslide-5">2.1 向量化（Vectorization，Slide 5）</a></li><li class="toc-h3"><a href="#22-数据布局与步长格式data-layout-and-stridesslides-67">2.2 数据布局与步长格式（Data Layout and Strides，Slides 6–7）</a></li><li class="toc-h3"><a href="#23-多线程并行化parallelizationslide-8">2.3 多线程并行化（Parallelization，Slide 8）</a></li><li class="toc-h2"><a href="#3-案例研究矩阵乘法与-cpu-存储层次slides-912">3. 案例研究：矩阵乘法与 CPU 存储层次（Slides 9–12）</a></li><li class="toc-h3"><a href="#31-朴素矩阵乘法vanilla-matrix-multiplicationslide-10">3.1 朴素矩阵乘法（Vanilla Matrix Multiplication，Slide 10）</a></li><li class="toc-h3"><a href="#32-现代-cpu-存储层次结构memory-hierarchy-on-modern-cpusslide-11">3.2 现代 CPU 存储层次结构（Memory Hierarchy on Modern CPUs，Slide 11）</a></li><li class="toc-h3"><a href="#33-面向体系结构的定量访存分析architecture-aware-analysisslide-12">3.3 面向体系结构的定量访存分析（Architecture-Aware Analysis，Slide 12）</a></li><li class="toc-h2"><a href="#4-寄存器分块矩阵乘法register-tiled-matrix-multiplicationslides-1314">4. 寄存器分块矩阵乘法（Register Tiled Matrix Multiplication，Slides 13–14）</a></li><li class="toc-h3"><a href="#寄存器分块的代价分析slide-14">寄存器分块的代价分析（Slide 14）</a></li><li class="toc-h2"><a href="#5-缓存行感知分块与两级联合优化slides-1517">5. 缓存行感知分块与两级联合优化（Slides 15–17）</a></li><li class="toc-h3"><a href="#51-l1-缓存分块cache-line-aware-tilingslides-1516">5.1 L1 缓存分块（Cache Line Aware Tiling，Slides 15–16）</a></li><li class="toc-h3"><a href="#缓存分块的代价与约束条件slide-16">缓存分块的代价与约束条件（Slide 16）</a></li><li class="toc-h3"><a href="#52-两级分块整合putting-it-togetherslide-17">5.2 两级分块整合（Putting It Together，Slide 17）</a></li><li class="toc-h2"><a href="#6-核心洞见内存加载复用与卷积推广slides-1821">6. 核心洞见：内存加载复用与卷积推广（Slides 18–21）</a></li><li class="toc-h3"><a href="#61-核心洞见内存加载复用key-insight-memory-load-reuseslide-18">6.1 核心洞见：内存加载复用（Key Insight: Memory Load Reuse，Slide 18）</a></li><li class="toc-h3"><a href="#62-通用数据复用模式common-reuse-patternsslide-19">6.2 通用数据复用模式（Common Reuse Patterns，Slide 19）</a></li><li class="toc-h3"><a href="#63-课堂讨论卷积算子中的潜在复用模式slide-20">6.3 课堂讨论：卷积算子中的潜在复用模式（Slide 20）</a></li><li class="toc-h3"><a href="#64-本讲总结slide-21">6.4 本讲总结（Slide 21）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>

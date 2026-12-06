@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 10：线性代数硬件加速——缓存、向量化与分块矩阵乘 · 交互精学版 · CMU DLSys 2026</title>
+  <meta name="description" content="多级 Cache 局部性、SIMD 向量化、寄存器分块与 C++ GEMM 优化阶梯" />
+  <link rel="stylesheet" href="../../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>交互精学版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="./" class="active">交互精学版</a>
+        <a href="../../lec10/" class="">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link active" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 10 · 交互精学版</div>
+        <h1 class="chapter-title">Lecture 10：线性代数硬件加速——缓存、向量化与分块矩阵乘</h1>
+        <p class="chapter-subtitle">多级 Cache 局部性、SIMD 向量化、寄存器分块与 C++ GEMM 优化阶梯</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../../lec10/">切换至讲义精译版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>在模块 I（Lectures 01–09）中，我们已经完成了自动微分引擎与 <code>nn</code> 神经网络库的顶层抽象，但所有底层张量运算仍依赖 NumPy 黑盒。从 Lecture 10 开始，课程正式进入<strong>模块 II：硬件加速与底层算子后端</strong>——你将直面现代处理器的物理约束，理解为什么同样的 $O(n^3)$ 矩阵乘法在不同实现间能产生 <strong>$50\times\text{–}200\times$</strong> 的实测性能差距，并掌握后续 HW3 手写高性能 C++/CUDA <code>NDArray</code> 后端的核心设计法则。</p>
+<h2 id="1-全栈定位为什么张量线性代数库决定系统上限">1. 全栈定位：为什么张量线性代数库决定系统上限</h2>
+<p>现代深度学习框架并非铁板一块，而是由严格解耦的四层抽象堆叠而成。上层模型架构的创新（CNN、Transformer、Diffusion）与计算图自动微分最终都会坍缩为底层张量线性代数库中的少数核心算子（主要是 GEMM、归约与逐元素算子）。</p>
+<figure class="book-figure"><img src="../../assets/images/lec10_s04.png" alt="Lecture 10 Slide 4：机器学习框架四层软件栈，展示从上层 ML 模型、计算图到张量线性代数库与异构硬件（CPU/GPU/移动端/嵌入式/集群）的映射关系" loading="lazy" /><figcaption>Lecture 10 Slide 4：机器学习框架四层软件栈，展示从上层 ML 模型、计算图到张量线性代数库与异构硬件（CPU/GPU/移动端/嵌入式/集群）的映射关系</figcaption></figure>
+<pre><code class="hljs language-text">+-------------------------------------------------------------------+
+|  ML Models (ResNet, Transformer, Diffusion)      &lt;-- 算法表达层   |
++-------------------------------------------------------------------+
+|  Computational Graph (Autograd / Needle Tensor)  &lt;-- 图调度与求导 |
++-------------------------------------------------------------------+
+|  Tensor Linear Algebra Libraries (BLAS / cuBLAS / HW3 NDArray)    |
+|    * 90%+ 训练/推理耗时集中在此层的 GEMM 与内存搬运               |
++-------------------------------------------------------------------+
+|  Hardware: SIMD Lanes | Registers | L1/L2/L3 Cache | DRAM / HBM   |
++-------------------------------------------------------------------+
+</code></pre>
+<div class="callout"><p><strong>核心工程洞察：计算力过剩与“内存墙（Memory Wall）”</strong></p>
+<p>过去三十年间，CPU/GPU 的浮点峰值算力（FLOP/s）增长远超 DRAM 主存带宽与延迟的改善速度。在现代硬件上，<strong>执行一次乘加运算（FMA）的能耗与延迟，远低于从 DRAM 搬运其操作数的代价</strong>。因此，高性能线性代数库的第一性原理不是“减少算术次数”，而是<strong>最大化每一字节从慢速存储读入后被复用的计算次数</strong>。</p>
+</div>
+<hr>
+<h2 id="2-现代-cpu-存储层次结构与-roofline-性能模型">2. 现代 CPU 存储层次结构与 Roofline 性能模型</h2>
+<p>Slide 11 给出了现代 CPU 存储层次的典型延迟量级（L1 $\approx 0.5\text{ ns}$，L2 $\approx 7\text{ ns}$，DRAM $\approx 200\text{ ns}$）。为了进行严格的体系结构性能建模，我们必须同时掌握各层级的<strong>容量、延迟、带宽与传输粒度</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">存储层级</th>
+<th style="text-align:left">典型单核容量（现代 x86 服务器 CPU）</th>
+<th style="text-align:left">访问延迟（时间 / 周期@3GHz）</th>
+<th style="text-align:left">典型有效带宽</th>
+<th style="text-align:left">最小硬件传输粒度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>向量寄存器（YMM/ZMM）</strong></td>
+<td style="text-align:left">$16 \times 32\text{ B} = 512\text{ B}$（AVX2）<br>$32 \times 64\text{ B} = 2\text{ KB}$（AVX-512）</td>
+<td style="text-align:left">$\approx 0.3\text{ ns}$（$0\text{–}1$ 周期）</td>
+<td style="text-align:left">$> 1\text{ TB/s}$（单核多端口读写）</td>
+<td style="text-align:left">1 个向量寄存器（16/32/64 B）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>L1 数据缓存（L1d）</strong></td>
+<td style="text-align:left">$32\text{ KB} \text{–} 48\text{ KB}$ / 核</td>
+<td style="text-align:left">$\approx 0.5\text{–}1.3\text{ ns}$（$3\text{–}5$ 周期）</td>
+<td style="text-align:left">$\approx 200\text{–}400\text{ GB/s}$ / 核</td>
+<td style="text-align:left"><strong>1 条缓存行（Cache Line = 64 B = 16 个 <code>float32</code>）</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>L2 缓存</strong></td>
+<td style="text-align:left">$256\text{ KB} \text{–} 2\text{ MB}$ / 核</td>
+<td style="text-align:left">$\approx 4\text{–}7\text{ ns}$（$12\text{–}20$ 周期）</td>
+<td style="text-align:left">$\approx 80\text{–}150\text{ GB/s}$ / 核</td>
+<td style="text-align:left">64 B Cache Line</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>L3 共享缓存（LLC）</strong></td>
+<td style="text-align:left">$32\text{ MB} \text{–} 256\text{ MB}$（全芯片共享）</td>
+<td style="text-align:left">$\approx 15\text{–}30\text{ ns}$（$40\text{–}80$ 周期）</td>
+<td style="text-align:left">$\approx 300\text{–}800\text{ GB/s}$（总计）</td>
+<td style="text-align:left">64 B Cache Line</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>DRAM 主存（DDR4/DDR5）</strong></td>
+<td style="text-align:left">$64\text{ GB} \text{–} 2\text{ TB}$</td>
+<td style="text-align:left">$\approx 70\text{–}200\text{ ns}$（$200\text{–}600$ 周期）</td>
+<td style="text-align:left">$\approx 50\text{–}300\text{ GB/s}$（<strong>所有核心共享</strong>）</td>
+<td style="text-align:left">64 B 突发传输（Burst）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="21-数据通路的硬件直觉">2.1 数据通路的硬件直觉</h3>
+<p>当 CPU 执行一条浮点乘加指令时，数据必须逐级穿过如下物理管线：</p>
+<pre><code class="hljs language-text">  [ DRAM (数百 GB, ~200 ns, 低带宽) ]
+                 |   按 64-byte Cache Line 突发加载
+                 v
+  [ L3 / L2 Cache (MB 级, ~7-20 ns) ]
+                 |   64-byte Cache Line 填充
+                 v
+  [ L1d Cache (32-48 KB, ~0.5-1 ns) ]
+                 |   每周期可向向量寄存器加载 2 × 256-bit (64 B)
+                 v
+  [ Vector Register File (YMM0..YMM15 / ZMM0..ZMM31) ]
+                 |   零延迟直接供给执行端口
+                 v
+  [ 2 × SIMD FMA Units (每周期执行 2 × 8 × 2 = 32 FLOPs @ AVX2) ]
+</code></pre>
+<h3 id="22-算术强度arithmetic-intensity与-roofline-上界">2.2 算术强度（Arithmetic Intensity）与 Roofline 上界</h3>
+<p>要判断一个算子是被算力卡住（Compute-Bound）还是被带宽卡住（Memory-Bound），核心指标是<strong>算术强度（Arithmetic Intensity, AI）</strong>：</p>
+<p>\[\text{AI} = \frac{\text{总浮点运算数（FLOPs）}}{\text{从目标存储层级搬运的总字节数（Bytes）}} \quad \left[\text{单位：FLOP/Byte}\right]\]</p>
+<p>设处理器单核（或整片）的峰值算力为 $P_{\text{peak}}$（FLOP/s），目标存储层级（例如 DRAM）的实测带宽为 $B_{\text{mem}}$（Byte/s），则实际能达到的最高性能严格受限于 <strong>Roofline 上界</strong>：</p>
+<p>\[P_{\text{attainable}} \le \min\Big(P_{\text{peak}},\ \text{AI} \times B_{\text{mem}}\Big)\]</p>
+<p>两者交汇处的临界算术强度称为<strong>硬件脊点（Ridge Point）</strong>：</p>
+<p>\[\text{AI}^* = \frac{P_{\text{peak}}}{B_{\text{mem}}}\]</p>
+<ul>
+<li>若算子的 $\text{AI} < \text{AI}^*$，硬件执行单元长期处于空转等待数据状态（<strong>Memory-Bound</strong>），此时再怎么优化指令流水也无法提速，唯有提高数据复用率（增大 $\text{AI}$）。</li>
+<li>若算子的 $\text{AI} \ge \text{AI}^*$，数据供给足以喂饱所有 FMA 流水线（<strong>Compute-Bound</strong>），此时才真正释放硬件峰值算力。</li>
+</ul>
+<p>以一颗典型单核 $P_{\text{peak}} = 96\text{ GFLOP/s}$（3 GHz × 2 个 AVX2 FMA 单元 × 8 通道 × 2 FLOP/FMA）、单核分得 DRAM 带宽 $B_{\text{DRAM}} = 24\text{ GB/s}$ 为例，其 DRAM 脊点为：</p>
+<p>\[\text{AI}^*_{\text{DRAM}} = \frac{96\text{ GFLOP/s}}{24\text{ GB/s}} = 4.0\text{ FLOP/Byte}\]</p>
+<p>若拓展到多核整芯片（如 32 核 $P_{\text{peak}} \approx 3000\text{ GFLOP/s}$ 共享 $B_{\text{DRAM}} \approx 200\text{ GB/s}$），DRAM 脊点会飙升至 <strong>$15\text{ FLOP/Byte}$</strong> 以上！接下来我们将用这一标尺精确审视向量化、朴素矩阵乘法与分块矩阵乘法。</p>
+<hr>
+<h2 id="3-通用硬件加速原语深度剖析slides-58">3. 通用硬件加速原语深度剖析（Slides 5–8）</h2>
+<h3 id="31-simd-向量化与-128-bit-内存对齐的硬件原理slide-5">3.1 SIMD 向量化与 128-bit 内存对齐的硬件原理（Slide 5）</h3>
+<p>Slide 5 给出的 4 路浮点向量加法 <code>vecadd</code> 演示了 <strong>SIMD（Single Instruction, Multiple Data）</strong> 的基本范式：将原本需要 256 次标量 <code>addss</code> 指令的工作，压缩为 64 次 128 位 <code>addps</code>（SSE）指令，单条指令在 4 条并行浮点通道（Lane）上同步执行：</p>
+<pre><code class="hljs language-text">  向量寄存器 a (128-bit): [ A[4i+0] | A[4i+1] | A[4i+2] | A[4i+3] ]
+                               +         +         +         +
+  向量寄存器 b (128-bit): [ B[4i+0] | B[4i+1] | B[4i+2] | B[4i+3] ]
+                               |         |         |         |
+                               v         v         v         v
+  向量寄存器 c (128-bit): [ C[4i+0] | C[4i+1] | C[4i+2] | C[4i+3] ]
+</code></pre>
+<p>在现代 CPU 上，SIMD 宽度已经从 SSE 的 128-bit（<code>float4</code>）演进到 AVX2 的 256-bit（<code>float8</code>）乃至 AVX-512 的 512-bit（<code>float16</code>）。</p>
+<p><strong>为什么 Slide 5 特别强调指针 <code>A, B, C</code> 需要 128 位（16 字节）对齐？</strong></p>
+<ol>
+<li><strong>硬件指令契约</strong>：早期及部分对齐向量指令（如 SSE 的 <code>movaps</code> / <code>_mm_load_ps</code>）在硬件译码层强制要求有效地址满足 $\text{addr} \bmod 16 == 0$；若不满足，CPU 直接抛出通用保护异常（<code>SIGSEGV</code> / <code>#GP</code>）。</li>
+<li><strong>避免缓存行分裂（Cache Line Split）</strong>：L1 缓存以 64 字节（16 个 <code>float32</code>）为对齐块存储数据。如果一个 16 字节或 32 字节的向量加载地址未对齐，极可能横跨两条相邻的 64 字节缓存行（例如从字节偏移 56 读到偏移 71）。此时即使使用非对齐指令（<code>movups</code>），LSU（加载存储单元）也必须拆分为<strong>两次独立的 L1 缓存读操作</strong>并在移位器中拼接结果，导致吞吐量直接减半并引入额外延迟。</li>
+<li><strong>工程实现</strong>：在 C/C++（以及 Needle HW3 的 <code>AlignedMemory</code>）中，通常使用 <code>posix_memalign</code> 或 C++17 <code>aligned_alloc(64, bytes)</code> 按 64 字节缓存行边界对齐分配内存，同时使用编译器提示（如 <code>__builtin_assume_aligned(ptr, 16)</code> 或 <code>__restrict__</code>）确保编译器生成无别名冲突的对齐 SIMD 指令。</li>
+</ol>
+<div class="callout"><p><strong>算术强度检验：<code>vecadd</code> 为什么无法靠 SIMD 获得 $4\times$ 真实加速？</strong></p>
+<p>对长度 $N$ 的 <code>float32</code> 向量执行 <code>C[i] = A[i] + B[i]</code>：</p>
+<ul>
+<li><strong>计算量</strong>：$N$ FLOPs；</li>
+<li><strong>DRAM 流量</strong>：读 <code>A</code>（$4N$ B）+ 读 <code>B</code>（$4N$ B）+ 写 <code>C</code>（$4N$ B，若启用 Write-Allocate 缓存策略甚至需先将 <code>C</code> 读入缓存再写回，达 $16N$ B）$\implies 12N\text{–}16N$ Bytes；</li>
+<li><strong>算术强度</strong>：$\text{AI} = \frac{1}{12} \approx 0.083\text{ FLOP/Byte}$。</li>
+</ul>
+<p>当数组装在 L1 缓存内（$N = 256$ 仅占 $3\text{ KB}$）时，L1 带宽极高，SIMD 确实带来接近 $4\times$ 的加速；但一旦 $N$ 扩大到千万级（超出 L3 缓存，落入 DRAM），<code>vecadd</code> 立刻撞上 DRAM 带宽墙，SIMD 只能让单核更快打满总线，无法突破 $B_{\text{DRAM}} / 12$ 的速率上限。这也正是后续必须研究高算术强度算子（GEMM）的原因。</p>
+</div>
+<h3 id="32-data-layout-与-stride-零拷贝视图系统slides-67">3.2 Data Layout 与 Stride 零拷贝视图系统（Slides 6–7）</h3>
+<p>一维物理内存上表示 $D$ 维张量，最优雅的抽象是三元组 <code>(shape, strides, offset)</code>。任意逻辑坐标 $(i_0, i_1, \dots, i_{D-1})$ 对应的物理一维偏移为：</p>
+<p>\[\text{idx}(i_0, i_1, \dots, i_{D-1}) = \text{offset} + \sum_{d=0}^{D-1} i_d \cdot \text{strides}[d]\]</p>
+<p>常见张量视图操作在零拷贝（$O(1)$ 时间、$0$ 字节数据移动）下的元数据变换规则如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">视图操作</th>
+<th style="text-align:left">原元数据（设行主序 $R \times C$，stride 为 $(C, 1)$，offset 为 $0$）</th>
+<th style="text-align:left">变换后 <code>shape</code></th>
+<th style="text-align:left">变换后 <code>strides</code></th>
+<th style="text-align:left">变换后 <code>offset</code></th>
+<th style="text-align:left">是否连续（Compact）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>原始行主序</strong></td>
+<td style="text-align:left">$(R, C),\ (C, 1),\ 0$</td>
+<td style="text-align:left">$(R, C)$</td>
+<td style="text-align:left">$(C, 1)$</td>
+<td style="text-align:left">$0$</td>
+<td style="text-align:left">是</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>列主序存储</strong></td>
+<td style="text-align:left">同物理内存按列解释</td>
+<td style="text-align:left">$(R, C)$</td>
+<td style="text-align:left">$(1, R)$</td>
+<td style="text-align:left">$0$</td>
+<td style="text-align:left">否（按行扫描跨步为 $R$）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>转置 <code>transpose(1, 0)</code></strong></td>
+<td style="text-align:left">交换步长与形状</td>
+<td style="text-align:left">$(C, R)$</td>
+<td style="text-align:left">$(1, C)$</td>
+<td style="text-align:left">$0$</td>
+<td style="text-align:left">否（末维步长为 $C \neq 1$）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>切片 <code>A[r0:r1, c0::s]</code></strong></td>
+<td style="text-align:left">收缩形状、累加起始偏移、倍增步长</td>
+<td style="text-align:left">$(r_1-r_0, \lceil\frac{C-c_0}{s}\rceil)$</td>
+<td style="text-align:left">$(C, s)$</td>
+<td style="text-align:left">$r_0 C + c_0$</td>
+<td style="text-align:left">否（$s>1$ 或子行截断）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>广播 <code>broadcast_to(R, C)</code></strong></td>
+<td style="text-align:left">对长度为 1 的源维度设步长为 $0$</td>
+<td style="text-align:left">$(R, C)$</td>
+<td style="text-align:left">$(0, 1)$</td>
+<td style="text-align:left">$0$</td>
+<td style="text-align:left">否（重复读同一行）</td>
+</tr>
+</tbody>
+</table></div>
+<p>你可以直接在下方交互实验室中调节矩阵尺寸与视图操作，实时验证 Needle <code>NDArray</code> 的 <code>shape</code>、<code>strides</code>、<code>offset</code> 与物理索引计算：</p>
+<div data-widget="dlsys-stride-lab"></div>
+<p><strong>为什么非连续 Stride 是向量化的天敌？</strong></p>
+<ul>
+<li>SIMD <code>load_float4(ptr)</code> 要求四个待加载元素位于<strong>连续相邻的物理地址</strong> <code>ptr, ptr+1, ptr+2, ptr+3</code>（即最内层循环维度的 <code>stride == 1</code>）。</li>
+<li>一旦对矩阵做了转置（最内维 <code>stride = C</code>）或隔点切片（<code>stride = 2</code>），逻辑相邻元素在物理内存中分散在多条不同的 Cache Line 上。CPU 无法用单条连续向量指令加载，只能退化为标量循环或昂贵的硬件 <code>gather</code> 指令（<code>vgatherdps</code>），同时导致硬件流式预取器失效与缓存行利用率暴跌（读取 64B 仅用其中 4B，有效带宽缩水 $16\times$）。</li>
+<li><strong>Needle 与 PyTorch 的工程折中</strong>：切片、转置、广播等轻操作保持零拷贝（O(1)）；在真正进入底层 C++/CUDA 矩阵乘或逐元素内核前，通过 <code>is_compact()</code> 检查——若不连续，则先执行一次 $O(N)$ 的 <code>compact()</code> 拷贝将其重排为紧致连续内存，用一次线性拷贝换取计算内核的满速 SIMD 与缓存行利用。</li>
+</ul>
+<h3 id="33-openmp-多线程并行与伪共享陷阱slide-8">3.3 OpenMP 多线程并行与伪共享陷阱（Slide 8）</h3>
+<p>Slide 8 在 SIMD 向量循环外部叠加 <code>#pragma omp parallel for</code>，实现了 <strong>线程级并行（TLP）× 数据级并行（DLP/SIMD）</strong> 的双重加速：</p>
+<pre><code class="hljs language-c"><span class="hljs-type">void</span> <span class="hljs-title function_">vecadd</span><span class="hljs-params">(<span class="hljs-type">float</span>* A, <span class="hljs-type">float</span> *B, <span class="hljs-type">float</span>* C)</span> {
+  <span class="hljs-meta">#<span class="hljs-keyword">pragma</span> omp parallel for</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">64</span>; ++i) {
+    float4 a = load_float4(A + i * <span class="hljs-number">4</span>);
+    float4 b = load_float4(B + i * <span class="hljs-number">4</span>);
+    float4 c = add_float4(a, b);
+    store_float4(C + i * <span class="hljs-number">4</span>, c); <span class="hljs-comment">// 修正 Slide 8 原文中的排版笔误 C * 4 -&gt; C + i * 4</span>
+  }
+}
+</code></pre>
+<p>在工程落地 OpenMP 循环并行时，必须警惕两类底层硬件开销：</p>
+<ol>
+<li><strong>线程同步与启动开销</strong>：对于仅 64 次迭代（256 个 float）的极小数组，OpenMP 唤醒线程池与 Barrier 同步的延迟（数微秒）远超计算本身（几十纳秒），实际反而会变慢；OpenMP 仅在单线程工作量达到微秒乃至毫秒级时才产生净收益。</li>
+<li><strong>伪共享（False Sharing）</strong>：由于多核 CPU 以 <strong>64 字节 Cache Line</strong> 为单位维护缓存一致性（MESI 协议），如果调度策略设为 <code>schedule(static, 1)</code>，线程 0 写入 <code>C[0..3]</code>（16 B）而线程 1 写入 <code>C[4..7]</code>（16 B），两者恰好落在<strong>同一条 64 字节缓存行</strong>内。两个核心会不断使对方的 L1 缓存行失效（Invalidate），触发剧烈的总线乒乓效应。默认的大块静态划分（<code>schedule(static)</code> 按连续大片切分，并尽量对齐到 64 字节边界）可有效规避伪共享。</li>
+</ol>
+<hr>
+<h2 id="4-gemm-优化阶梯从-on3-流量到-on2-下界的逐级推导">4. GEMM 优化阶梯：从 $O(N^3)$ 流量到 $O(N^2)$ 下界的逐级推导</h2>
+<p>现在进入本讲最核心的实战案例：计算方阵乘法 $C = A B^T$（$A, B, C \in \mathbb{R}^{n \times n}$，总计算量恒为 $2n^3$ FLOPs）。我们将沿着 Slides 10–17 的演进路线，逐级推导每一阶段的<strong>精确访存流量、算术强度与硬件瓶颈迁移</strong>。</p>
+<h3 id="41-阶段-0朴素三重循环与访存灾难slides-10-12">4.1 阶段 0：朴素三重循环与访存灾难（Slides 10, 12）</h3>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n][n], B[n][n], C[n][n];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i) {
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n; ++j) {
+    <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> c = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n; ++k) {
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> a = A[i][k]; <span class="hljs-comment">// 每次 k+1 步长为 1（连续）</span>
+      <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> b = B[j][k]; <span class="hljs-comment">// 因为算的是 A * B^T，步长也为 1（连续）</span>
+      c += a * b;
+    }
+    C[i][j] = c;
+  }
+}
+</code></pre>
+<p><strong>细节一：为什么 Slide 10 刻意将公式写为 $C = \text{dot}(A, B^T)$？</strong>
+在常规行主序矩阵乘 <code>A[i][k] * B[k][j]</code> 中，随着最内层 <code>k</code> 递增，<code>B[k][j]</code> 每次跳跃一整行（步长 $n$ 个元素 = $4n$ 字节）。当 $n$ 较大时，每次读取 <code>B[k][j]</code> 几乎必然触发 Cache Miss，甚至在 $n$ 为 2 的幂次时引发严重的 <strong>缓存组冲突（Set Associativity Conflict Thrashing）</strong>。将其写为 <code>B[j][k]</code> 保证了最内层两个操作数都具备步长为 1 的空间局部性——即便如此，其时间局部性依然极差！</p>
+<p><strong>细节二：定量代价与算术强度推导</strong>
+当 $n$ 较大（例如 $n = 2048$，单个矩阵占 $16\text{ MB}$，远超 L1/L2 缓存）时，内层循环扫描完一整行 <code>A[i][:]</code> 或 <code>B[j][:]</code> 之前旧数据就会被驱逐。在无缓存复用基准模型下：</p>
+<ul>
+<li><code>A</code> 从 DRAM 加载次数：$n \cdot n \cdot n = n^3$ 个 <code>float</code>（$4n^3$ Bytes）；</li>
+<li><code>B</code> 从 DRAM 加载次数：$n \cdot n \cdot n = n^3$ 个 <code>float</code>（$4n^3$ Bytes）；</li>
+<li><code>C</code> 写回 DRAM 次数：$n^2$ 个 <code>float</code>（$4n^2$ Bytes，高阶可忽略）；</li>
+<li><strong>总 DRAM 加载代价</strong>：$2 \cdot \text{dramspeed} \cdot n^3$（总访存量 $8n^3 + 4n^2 \approx 8n^3$ Bytes，属于 <strong>$O(n^3)$ 级流量</strong>！）；</li>
+<li><strong>DRAM 算术强度</strong>：
+\[\text{AI}_{\text{vanilla}} = \frac{2n^3\ \text{FLOPs}}{8n^3\ \text{Bytes}} = 0.25\ \text{FLOP/Byte}\]</li>
+</ul>
+<p>对照前面算出的单核 DRAM 脊点（$4.0\text{ FLOP/Byte}$）或整芯片脊点（$15\text{ FLOP/Byte}$），朴素 GEMM 的算术强度<strong>低了 16 到 60 倍</strong>，CPU 超过 93% 的时间都在苦等 DRAM 数据！</p>
+<hr>
+<h3 id="42-阶段-1寄存器分块register-tilingslides-1314">4.2 阶段 1：寄存器分块（Register Tiling，Slides 13–14）</h3>
+<p>要打破每读 2 个浮点数只做 1 次乘加的僵局，最直接的办法是在寄存器中同时维护一个大小为 $v_1 \times v_2$ 的输出累加子块 <code>c[v1][v2]</code>。</p>
+<figure class="book-figure"><img src="../../assets/images/lec10_s13.png" alt="Lecture 10 Slide 13：寄存器分块矩阵乘法。A 与 B.T 被切分为 (v1, v3) 与 (v3, v2) 的微块，加载到寄存器后累加计算 C 中 (v1, v2) 的寄存器驻留输出块" loading="lazy" /><figcaption>Lecture 10 Slide 13：寄存器分块矩阵乘法。A 与 B.T 被切分为 (v1, v3) 与 (v3, v2) 的微块，加载到寄存器后累加计算 C 中 (v1, v2) 的寄存器驻留输出块</figcaption></figure>
+<h4>精确访存量与寄存器占用推导</h4>
+<p>外层三重循环 <code>(i, j, k)</code> 的迭代次数分别为 $n/v_1$、$n/v_2$、$n/v_3$：</p>
+<ol>
+<li><strong>$A$ 的总加载量</strong>：每次 <code>(i, j, k)</code> 迭代加载子块 <code>A[i][k]</code>（大小 $v_1 \times v_3$）：
+\[\text{Loads}(A) = \frac{n}{v_1} \cdot \frac{n}{v_2} \cdot \frac{n}{v_3} \cdot (v_1 v_3) = \frac{n^3}{v_2}\]
+<strong>物理意义</strong>：<code>a</code> 的每个元素被加载进寄存器后，参与了 <code>b</code> 中 $v_2$ 列的点积计算，复用倍率为 $v_2$。</li>
+<li><strong>$B$ 的总加载量</strong>：每次 <code>(i, j, k)</code> 迭代加载子块 <code>B[j][k]</code>（大小 $v_2 \times v_3$）：
+\[\text{Loads}(B) = \frac{n}{v_1} \cdot \frac{n}{v_2} \cdot \frac{n}{v_3} \cdot (v_2 v_3) = \frac{n^3}{v_1}\]
+<strong>物理意义</strong>：<code>b</code> 的每个元素加载一次，参与了 <code>a</code> 中 $v_1$ 行的点积计算，复用倍率为 $v_1$。</li>
+<li><strong>总寄存器空间占用</strong>：
+\[R_{\text{used}} = \underbrace{v_1 v_2}_{c\text{ 累加器}} + \underbrace{v_1 v_3}_{a\text{ 缓存}} + \underbrace{v_2 v_3}_{b\text{ 缓存}}\]</li>
+<li><strong>总加载代价与算术强度</strong>：
+\[\text{Load cost} = \text{dramspeed} \cdot \left(\frac{n^3}{v_2} + \frac{n^3}{v_1}\right)\]
+\[\text{AI}_{\text{reg}} = \frac{2n^3\ \text{FLOPs}}{4\left(\frac{n^3}{v_2} + \frac{n^3}{v_1}\right)\ \text{Bytes}} = \frac{1}{2} \cdot \frac{v_1 v_2}{v_1 + v_2}\ \text{FLOP/Byte}\]</li>
+</ol>
+<h4>两个极其关键的数学推论</h4>
+<ul>
+<li><strong>推论 1：为什么 $v_3$ 应该取 $1$（外积微内核 / Outer-Product Microkernel）？</strong>
+观察总加载量 $\frac{n^3}{v_2} + \frac{n^3}{v_1}$：其中<strong>完全不包含 $v_3$</strong>！无论 $v_3$ 取多大，都不会减少任何一次对 $A$ 或 $B$ 的读取；但增大 $v_3$ 却会线性浪费 $(v_1 + v_2)v_3$ 个稀缺寄存器。因此，取 <strong>$v_3 = 1$</strong> 将寄存器预算最大限度让渡给 $v_1 \times v_2$ 的输出累加器，是工业界 GEMM 微内核（如 OpenBLAS/BLIS 的 <code>micro-kernel</code>）的铁律——这正是 Slide 17 最终将 <code>ar[v1]</code> 与 <code>br[v2]</code> 写为一维向量的深层原因！</li>
+<li><strong>推论 2：固定寄存器总数 $R$ 下的最优长宽比</strong>
+取 $v_3 = 1$，记有效累加器面积 $S = v_1 v_2$，要最小化加载流量 $n^3\left(\frac{1}{v_1} + \frac{1}{v_2}\right) = n^3 \frac{v_1 + v_2}{v_1 v_2}$。由均值不等式 $v_1 + v_2 \ge 2\sqrt{v_1 v_2}$，当且仅当 <strong>$v_1 = v_2$（正方形分块）</strong> 时取得最小流量：
+\[\text{AI}_{\text{reg, max}} = \frac{v}{4}\ \text{FLOP/Byte} \qquad (\text{当 } v_1 = v_2 = v)\]
+（在具备向量指令的真实 CPU 上，若 SIMD 向量宽度为 $W$，如 AVX2 的 $W = 8$，每个向量寄存器装 $W$ 个 <code>float</code>，则最优形态对应<strong>寄存器数量上的近似正方形</strong>，例如占用 $m_r \times (n_r / W)$ 个向量寄存器。）</li>
+</ul>
+<pre><code class="hljs language-text">  v3 = 1 外积微内核（单次 k 迭代内的寄存器数据复用，以 v1=4, v2=8 为例）:
+
+                      br[0..7] (仅需 1 个 256-bit YMM 向量寄存器!)
+                     +---+---+---+---+---+---+---+---+
+                     |b0 |b1 |b2 |b3 |b4 |b5 |b6 |b7 |
+                     +---+---+---+---+---+---+---+---+
+     ar[0] (广播) -&gt; | c[0][0..7] += bcast(ar[0]) * br[0..7] | (YMM 累加器 0)
+     ar[1] (广播) -&gt; | c[1][0..7] += bcast(ar[1]) * br[0..7] | (YMM 累加器 1)
+     ar[2] (广播) -&gt; | c[2][0..7] += bcast(ar[2]) * br[0..7] | (YMM 累加器 2)
+     ar[3] (广播) -&gt; | c[3][0..7] += bcast(ar[3]) * br[0..7] | (YMM 累加器 3)
+
+  =&gt; 每次 k 步仅从 L1 读 4 + 8 = 12 floats (48 B)，执行 4 × 8 × 2 = 64 FLOPs!
+  =&gt; 寄存器级 AI = 64 / 48 = 1.33 FLOP/Byte（若是 6×16 则达 192 / 88 = 2.18 FLOP/Byte）
+</code></pre>
+<hr>
+<h3 id="43-阶段-2l1-缓存行感知分块cache-line-aware-tilingslides-1516">4.3 阶段 2：L1 缓存行感知分块（Cache Line Aware Tiling，Slides 15–16）</h3>
+<p>寄存器数量极少（AVX2 仅 16 个 YMM 寄存器，总计 512 B），单靠寄存器分块最多将流量压缩 $4\times\text{–}8\times$，仍远远无法把 DRAM 流量压到脊点之下。我们必须利用容量大两个数量级的 <strong>L1 缓存（32 KB）</strong> 构建第二道防线。</p>
+<figure class="book-figure"><img src="../../assets/images/lec10_s15.png" alt="Lecture 10 Slide 15：缓存行感知分块（L1 Cache Tiling），将 A 的 b1 × n 横向条带与 B.T 的 n × b2 纵向条带驻留于 L1 缓存，内层子过程 dot(a, b.T) 嵌套执行寄存器分块" loading="lazy" /><figcaption>Lecture 10 Slide 15：缓存行感知分块（L1 Cache Tiling），将 A 的 b1 × n 横向条带与 B.T 的 n × b2 纵向条带驻留于 L1 缓存，内层子过程 dot(a, b.T) 嵌套执行寄存器分块</figcaption></figure>
+<h4>DRAM 流量从 $O(n^3)$ 跃迁至 $O(n^2) + O(n^3/b_1)$ 的精确推导</h4>
+<p>观察 Slide 15–16 的循环结构：</p>
+<pre><code class="hljs language-c"><span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/b1; ++i) {
+  l1cache <span class="hljs-type">float</span> a[b1][n] = A[i];      <span class="hljs-comment">// 执行 n/b1 次，每次读 b1 * n 个 float</span>
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/b2; ++j) {
+    l1cache <span class="hljs-type">float</span> b[b2][n] = B[j];    <span class="hljs-comment">// 执行 (n/b1)*(n/b2) 次，每次读 b2 * n 个 float</span>
+    C[i][j] = dot(a, b.T);            <span class="hljs-comment">// 全部在 L1 内部完成，不再触发 DRAM 读取！</span>
+  }
+}
+</code></pre>
+<ol>
+<li><strong>$A$ 的 DRAM $\to$ L1 总流量</strong>：
+\[\text{Loads}_{\text{DRAM}}(A) = \frac{n}{b_1} \cdot (b_1 \cdot n) = n^2\]
+<strong>质的飞跃</strong>：矩阵 $A$ 的每一个元素在整个 $O(n^3)$ 矩阵乘法过程中，<strong>仅从 DRAM 加载了整整 1 次</strong>！$A$ 的主存流量从 $O(n^3)$ 彻底降维至理论下界 <strong>$O(n^2)$</strong>。</li>
+<li><strong>$B$ 的 DRAM $\to$ L1 总流量</strong>：
+\[\text{Loads}_{\text{DRAM}}(B) = \frac{n}{b_1} \cdot \frac{n}{b_2} \cdot (b_2 \cdot n) = \frac{n^3}{b_1}\]
+每加载一条 $b_1$ 行的 <code>a</code> 条带，会遍历整个 $B$ 一遍，因此整个矩阵 $B$ 总共从 DRAM 被读取 $n/b_1$ 遍，流量缩减了 $b_1$ 倍。</li>
+<li><strong>总 DRAM 流量与算术强度</strong>：
+\[\text{Bytes}_{\text{DRAM}} = 4\left(n^2 + \frac{n^3}{b_1}\right) \implies \text{AI}_{\text{DRAM}} = \frac{2n^3}{4\left(n^2 + \frac{n^3}{b_1}\right)} = \frac{1}{2\left(\frac{1}{n} + \frac{1}{b_1}\right)} \approx \frac{b_1}{2}\ \text{FLOP/Byte}\]</li>
+<li><strong>两条硬约束（Slide 16）</strong>：
+<ul>
+<li><strong>L1 容量不溢出约束</strong>：条带 <code>a</code> 与 <code>b</code> 必须同时驻留 L1 缓存不被互相替换（Thrashing）：
+\[b_1 \cdot n + b_2 \cdot n < \frac{C_{\text{L1}}}{4\text{ bytes}}\]</li>
+<li><strong>子块整除对齐约束</strong>：为了无缝衔接内层寄存器分块，要求 $b_1 \bmod v_1 = 0$ 且 $b_2 \bmod v_2 = 0$。</li>
+</ul>
+</li>
+</ol>
+<div class="callout"><p><strong>警惕条带分块的适用边界：当 $n$ 极大时怎么办？</strong></p>
+<p>若 $C_{\text{L1}} = 32\text{ KB} = 8192$ 个 <code>float</code>，当 $n = 4096$ 时，哪怕仅取 $b_1 = b_2 = 1$，条带大小也达到 $(1+1)\times 4096 = 8192$ 个 <code>float</code>，L1 瞬间爆满！这就是为什么工业级 GEMM（及下方的深度推导 2）还会沿归约维 <strong>$k$ 进行第三维分块（$b_3$）</strong>，把条带截断为 $b_1 \times b_3$ 与 $b_2 \times b_3$ 的矩形块，使约束变为 $b_1 b_3 + b_2 b_3 + b_1 b_2 < C_{\text{L1}}/4$，彻底摆脱对矩阵总维度 $n$ 的依赖！</p>
+</div>
+<hr>
+<h3 id="44-阶段-3两级联合分块与数据打包布局putting-it-togetherslide-17">4.4 阶段 3：两级联合分块与数据打包布局（Putting It Together，Slide 17）</h3>
+<p>将 L1 缓存分块与 $v_3 = 1$ 的寄存器分块合体，得到 Slide 17 的两级完整架构：</p>
+<pre><code class="hljs language-c">dram <span class="hljs-type">float</span> A[n/b1][b1/v1][n][v1];
+dram <span class="hljs-type">float</span> B[n/b2][b2/v2][n][v2];
+<span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/b1; ++i) {
+  l1cache <span class="hljs-type">float</span> a[b1/v1][n][v1] = A[i];
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/b2; ++j) {
+    l1cache <span class="hljs-type">float</span> b[b2/v2][n][v2] = B[j];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> x = <span class="hljs-number">0</span>; x &lt; b1/v1; ++x)
+      <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; b2/v2; ++y) {
+        <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> c[v1][v2] = <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n; ++k) {
+          <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> ar[v1] = a[x][k][:];
+          <span class="hljs-keyword">register</span> <span class="hljs-type">float</span> br[v2] = b[y][k][:];
+          c += dot(ar, br.T);
+        }
+        <span class="hljs-comment">// 最终将寄存器累加子块 c[v1][v2] 写回 C[i][j][x][y]</span>
+      }
+  }
+}
+</code></pre>
+<p><strong>精妙的打包内存布局（Packing）解析</strong>：
+注意 Slide 17 把 <code>A</code> 的四维布局从原本的 <code>[n/b1][b1][n]</code> 进一步重排成了 <strong><code>[n/b1][b1/v1][n][v1]</code></strong>（<code>B</code> 同理重排为 <code>[n/b2][b2/v2][n][v2]</code>）。为什么要把长度为 <code>v1</code> 的维度挪到最内侧（紧跟 <code>k</code> 之后）？</p>
+<ul>
+<li>在最内层 <code>k</code> 循环中，微内核需要提取第 <code>k</code> 列的 <code>v1</code> 个元素 <code>ar[0..v1-1]</code>。</li>
+<li>若按常规布局 <code>[b1][n]</code> 存放，这 <code>v1</code> 个元素分布在 <code>v1</code> 个不同的行上，彼此相距 $4n$ 字节，无法用单条 SIMD 指令加载，还会占用 <code>v1</code> 条独立的缓存行与硬件预取流。</li>
+<li>经过 <code>[b1/v1][n][v1]</code> 打包后，<code>a[x][k][0..v1-1]</code> 在物理内存中<strong>完全连续</strong>，且 <code>k</code> 递增时按严格顺序流式读取——硬件预取器命中率接近 100%，单条对齐向量指令即可把整个 <code>ar</code> 送入寄存器！这就是 GotoBLAS / OpenBLAS / BLIS 中著名的 <strong>Panel Packing</strong> 技术（打包拷贝的开销仅为 $O(n^2)$，被 $O(n^3)$ 的计算完全摊薄）。</li>
+</ul>
+<h4>四阶段性能账本全景对比</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">优化阶段</th>
+<th style="text-align:left">DRAM 读取流量（float 计数）</th>
+<th style="text-align:left">L1 $\to$ 寄存器流量（float 计数）</th>
+<th style="text-align:left">DRAM 算术强度（FLOP/Byte）</th>
+<th style="text-align:left">访存总代价模型</th>
+<th style="text-align:left">主要硬件瓶颈</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>0. 朴素三重循环</strong></td>
+<td style="text-align:left">$2n^3$（$O(n^3)$）</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">$0.25$</td>
+<td style="text-align:left">$2\cdot t_{\text{DRAM}} n^3$</td>
+<td style="text-align:left">严重卡在 DRAM 延迟与带宽</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>1. 仅寄存器分块</strong></td>
+<td style="text-align:left">$\frac{n^3}{v_2} + \frac{n^3}{v_1}$</td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">$\frac{v_1 v_2}{2(v_1+v_2)}$</td>
+<td style="text-align:left">$t_{\text{DRAM}}(\frac{n^3}{v_2}+\frac{n^3}{v_1})$</td>
+<td style="text-align:left">受寄存器数上限限制，仍卡 DRAM</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>2. 仅 L1 缓存分块</strong></td>
+<td style="text-align:left">$n^2 + \frac{n^3}{b_1}$</td>
+<td style="text-align:left">$2n^3$（内层未分块）</td>
+<td style="text-align:left">$\approx \frac{b_1}{2}$</td>
+<td style="text-align:left">$2 t_{\text{L1}} n^3 + t_{\text{DRAM}}(n^2+\frac{n^3}{b_1})$</td>
+<td style="text-align:left">DRAM 缓解，但 L1 $\to$ 寄存器端口打满</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>3. L1 + 寄存器联合分块</strong></td>
+<td style="text-align:left"><strong>$n^2 + \frac{n^3}{b_1}$</strong></td>
+<td style="text-align:left"><strong>$\frac{n^3}{v_2} + \frac{n^3}{v_1}$</strong></td>
+<td style="text-align:left"><strong>$\approx \frac{b_1}{2}$</strong></td>
+<td style="text-align:left">$t_{\text{L1}}(\frac{n^3}{v_2}+\frac{n^3}{v_1}) + t_{\text{DRAM}}(n^2+\frac{n^3}{b_1})$</td>
+<td style="text-align:left"><strong>双向喂饱，逼近 FMA 算力峰值</strong></td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="5-普适方法论从索引独立性推导数据复用slides-1820">5. 普适方法论：从索引独立性推导数据复用（Slides 18–20）</h2>
+<p>Slide 18–19 将前述分块技巧提炼为一条高度通用、可直接驱动深度学习编译器（如 TVM、Halide、Triton）自动搜索调度空间的核心定律：</p>
+<blockquote>
+<p><strong>数据复用定理（Index-Independence Reuse Rule）</strong>：
+给定归约张量计算表达式（如 <code>C[i][j] = sum_k A[i][k] * B[j][k]</code>），若某输入张量 $T$ 的下标表达式<strong>不依赖于某输出循环变量 $d$</strong>，则将维度 $d$ 按因子 $v$ 分块（Tile）并把内层分块循环下沉至 $T$ 的加载语句之内，就能立刻获得针对张量 $T$ 的 <strong>$v$ 倍加载复用</strong>。</p>
+</blockquote>
+<p>将其应用于 Slide 20 的二维卷积算子：</p>
+<pre><code class="hljs language-c">Output[b][co][y][x] =
+    sum(Input[b][k][y+ry][x+rx] * Weight[co][k][ry][rx], axis=[k, ry, rx])
+</code></pre>
+<p>一眼即可系统性地列出卷积算子的完整复用矩阵：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">分块/下沉的循环维度</th>
+<th style="text-align:left">索引与之<strong>无关</strong>（可完全复用）的张量</th>
+<th style="text-align:left">产生的额外复用机制</th>
+<th style="text-align:left">对应硬件优化策略</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>co</code>（输出通道）</strong></td>
+<td style="text-align:left"><code>Input[b][k][y+ry][x+rx]</code></td>
+<td style="text-align:left">输入特征图复用 $v_{co}$ 倍</td>
+<td style="text-align:left">类似 GEMM 的 $j$ 维分块</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>b</code>（Batch Size）</strong></td>
+<td style="text-align:left"><code>Weight[co][k][ry][rx]</code></td>
+<td style="text-align:left">卷积核权重跨样本复用 $v_b$ 倍</td>
+<td style="text-align:left">大 Batch 提升卷积算术强度</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>y, x</code>（输出空间坐标）</strong></td>
+<td style="text-align:left"><code>Weight[co][k][ry][rx]</code></td>
+<td style="text-align:left">权重复用 $v_y \cdot v_x$ 倍；<strong>且 <code>Input</code> 存在滑动窗口空间重叠（Halo 复用）</strong></td>
+<td style="text-align:left">寄存器空间分块 / Im2col GEMM</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>k, ry, rx</code>（归约维）</strong></td>
+<td style="text-align:left"><code>Output[b][co][y][x]</code></td>
+<td style="text-align:left">输出累加器驻留寄存器零写回</td>
+<td style="text-align:left">仅归约结束写回一次（类似 GEMM 的 $k$ 维）</td>
+</tr>
+</tbody>
+</table></div>
+<p>这完美衔接了下一讲（Lecture 11：卷积神经网络系统）的 Im2col 降维与直接分块卷积优化。</p>
+<hr>
+<h2 id="6-深度推导与工程自测题">6. 深度推导与工程自测题</h2>
+<details class="problem-details"><summary>深度推导 1：AVX2 架构下寄存器分块的最优 (v1, v2, v3) 求解与 HW3 实战映射</summary><div class="details-body"><p><strong>问题</strong>：某 x86 CPU 支持 AVX2（共有 $16$ 个 256-bit YMM 向量寄存器，每个可存 $8$ 个 <code>float32</code>），单核配备 $2$ 个 FMA 单元（每周期可发射 $2$ 条 256-bit FMA 指令，即 $32$ FLOPs/cycle），L1d 缓存每周期最多向寄存器提供 $2$ 次 256-bit 向量加载（$64\text{ Bytes/cycle}$）。</p>
+<ol>
+<li>请设计一个满足寄存器预算限制的 $v_1 \times v_2$ 外积微内核（$v_3 = 1$），使 L1 $\to$ 寄存器的算术强度足以喂饱双 FMA 单元。</li>
+<li>这一设计与 Needle HW3 中 <code>MatmulTiled</code>（分块大小 <code>TILE = 8</code>）有何异同？</li>
+</ol>
+<p><strong>解答与推导</strong>：</p>
+<ol>
+<li>
+<p><strong>确定 L1 缓存层的脊点</strong>：</p>
+<ul>
+<li>双 AVX2 FMA 算力：$32\text{ FLOP/cycle}$；</li>
+<li>L1d 峰值读带宽：$64\text{ Bytes/cycle}$（双读端口各 32 B）；</li>
+<li>因此 <strong>L1 脊点</strong>为：
+\[\text{AI}^*_{\text{L1}} = \frac{32\text{ FLOP/cycle}}{64\text{ Bytes/cycle}} = 0.5\text{ FLOP/Byte}\]
+（注：实际微架构中还需考虑 FMA 4–5 周期延迟导致的指令级并行度要求，通常需要至少 $8\text{–}10$ 个独立累加寄存器来填满 FMA 流水线隐藏延迟！）</li>
+</ul>
+</li>
+<li>
+<p><strong>分配 16 个 YMM 向量寄存器（经典 GotoBLAS / OpenBLAS $6 \times 16$ 微内核）</strong>：</p>
+<ul>
+<li>令 $v_1 = 6$，$v_2 = 16$（沿 $v_2$ 方向宽 $2$ 个 YMM 向量，即 $2 \times 8 = 16$ 个 <code>float</code>），$v_3 = 1$。</li>
+<li><strong>累加器 <code>c[6][16]</code></strong>：占用 $6 \times 2 = \mathbf{12}$ 个 YMM 寄存器（<code>YMM0..YMM11</code>）。12 条独立依赖链完全隐藏了 4 周期 FMA 延迟（$2\text{ FMA/cycle} \times 4\text{ cycles} = 8 < 12$）。</li>
+<li><strong>向量加载 <code>br[0..15]</code></strong>：占用 $\mathbf{2}$ 个 YMM 寄存器（<code>YMM12, YMM13</code>），每次 $k$ 迭代加载 2 条 256-bit 连续向量。</li>
+<li><strong>标量广播 <code>ar[0..5]</code></strong>：复用剩余 $\mathbf{2}$ 个 YMM 寄存器（<code>YMM14, YMM15</code>）轮流执行 <code>vbroadcastss</code>（加载单个 float 并广播到 8 条通道），与 <code>br</code> 做 FMA。</li>
+<li><strong>总寄存器占用</strong>：$12 + 2 + 2 = 16$ 个 YMM 寄存器，<strong>零寄存器溢出（Zero Register Spilling）</strong>！</li>
+<li><strong>检验算术强度与周期吞吐</strong>：
+<ul>
+<li>每次 $k$ 迭代计算量：$6 \times 16 \times 2 = 192\text{ FLOPs}$（共 $12$ 条 FMA 指令，需 $6$ 个时钟周期执行）；</li>
+<li>每次 $k$ 迭代 L1 加载量：$6 \times 4\text{ B} + 16 \times 4\text{ B} = 88\text{ Bytes}$（只需 2 次 256-bit 向量读 + 6 次标量广播读，共 8 次 L1 读操作，在双读端口下仅需 $4$ 个周期，完全被 $6$ 周期的 FMA 算术时间隐藏！）；</li>
+<li>实测 L1 级算术强度：$\text{AI}_{\text{L1}} = \frac{192}{88} \approx \mathbf{2.18\text{ FLOP/Byte}} \gg 0.5\text{ FLOP/Byte}$，成功进入 <strong>Compute-Bound</strong>，单核效率可达理论峰值的 $85\%\text{–}95\%$！</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>
+<p><strong>与 Needle HW3 <code>MatmulTiled</code> 的联系</strong>：
+在 HW3 C++ 后端中，我们将矩阵切分为 <code>TILE × TILE</code>（<code>TILE = 8</code>）的紧致子块，并调用 <code>AlignedDot(const float* __restrict__ a, const float* __restrict__ b, float* __restrict__ out)</code>。通过 <code>__builtin_assume_aligned(..., 32)</code> 和 <code>__restrict__</code> 消除指针别名，GCC/Clang 的自动向量化器会将内部 <code>8×8</code> 子块乘加直接展开并映射到类似的 YMM 累加寄存器组上，从而比朴素三重循环提速数十倍。</p>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>深度推导 2：当矩阵尺寸 n 远超 L1 容量时——三维分块 (b1, b2, b3) 与 O(n^3 / sqrt(M)) 通信下界</summary><div class="details-body"><p><strong>问题</strong>：Slide 16 的二维条带分块要求 $b_1 n + b_2 n < M$（其中 $M$ 为 L1 缓存可容纳的浮点数个数）。若 $n = 8192$ 而 $M = 8192$（32 KB L1），连 $b_1 = b_2 = 1$ 都无法满足。如何通过对 $k$ 维引入第三维分块因子 $b_3$ 来解决此问题？并由此推导缓存容量为 $M$ 时的最小 DRAM 流量与最优算术强度。</p>
+<p><strong>解答与推导</strong>：</p>
+<ol>
+<li><strong>引入 $k$ 维分块 $b_3$（3D Cache Blocking）</strong>：
+将矩阵沿 $i, j, k$ 三个维度分别按 $b_1, b_2, b_3$ 切分，使工作集同时包含大小为 $b_1 \times b_3$ 的 $A$ 块、$b_2 \times b_3$ 的 $B$ 块与 $b_1 \times b_2$ 的 $C$ 块：<pre><code class="hljs language-c"><span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n/b1; ++i)
+  <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> j = <span class="hljs-number">0</span>; j &lt; n/b2; ++j) {
+    l1cache <span class="hljs-type">float</span> c[b1][b2] = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; n/b3; ++k) {
+      l1cache <span class="hljs-type">float</span> a[b1][b3] = A[i][k];
+      l1cache <span class="hljs-type">float</span> b[b2][b3] = B[j][k];
+      c += dot(a, b.T);
+    }
+    C[i][j] = c;
+  }
+</code></pre>
+</li>
+<li><strong>精确统计 DRAM 总访存量（读 + 写）</strong>：
+<ul>
+<li>读 $A$ 总量：$\frac{n}{b_1}\cdot\frac{n}{b_2}\cdot\frac{n}{b_3}\cdot (b_1 b_3) = \frac{n^3}{b_2}$；</li>
+<li>读 $B$ 总量：$\frac{n}{b_1}\cdot\frac{n}{b_2}\cdot\frac{n}{b_3}\cdot (b_2 b_3) = \frac{n^3}{b_1}$；</li>
+<li>写 $C$ 总量：$\frac{n}{b_1}\cdot\frac{n}{b_2}\cdot (b_1 b_2) = n^2$；</li>
+<li><strong>总 DRAM 访存量（float 个数）</strong>：
+\[Q(b_1, b_2, b_3) = \frac{n^3}{b_2} + \frac{n^3}{b_1} + n^2\]</li>
+</ul>
+</li>
+<li><strong>求解容量约束下的最优分块尺寸</strong>：
+缓存容量约束为：
+\[b_1 b_2 + b_1 b_3 + b_2 b_3 \le M\]
+（注意此处约束<strong>完全与矩阵总尺寸 $n$ 无关</strong>！即使 $n = 10^6$ 依然成立。）
+若取正方形块 $b_1 = b_2 = b_3 = b$，则 $3b^2 \le M \implies b = \sqrt{M/3}$。代入流量公式得：
+\[Q_{\min} = \frac{2n^3}{\sqrt{M/3}} + n^2 = \Theta\!\left(\frac{n^3}{\sqrt{M}} + n^2\right)\]</li>
+<li><strong>对比 $O(n^2)$ 与 Hong-Kung 理论下界</strong>：
+<ul>
+<li>当整个矩阵能装下缓存（$3n^2 \le M$）时，只需把 $A, B, C$ 各读写一次，流量达到绝对下界 <strong>$3n^2 = O(n^2)$</strong>。</li>
+<li>当矩阵远大于缓存（$n^2 \gg M$）时，Hong &amp; Kung（STOC 1981）严格证明了任何基于标准乘加的矩阵乘法算法在容量为 $M$ 的快存上<strong>必然产生至少 $\Omega\!\left(\frac{n^3}{\sqrt{M}}\right)$ 次慢存传输</strong>！</li>
+<li>此时可达到的最高 DRAM 算术强度为：
+\[\text{AI}_{\max} = \frac{2n^3}{4 \cdot \left(2n^3 / \sqrt{M/3}\right)} = \frac{\sqrt{M/3}}{4}\ \text{FLOP/Byte}\]</li>
+<li>代入具体数值：对于 256 KB L2 缓存（$M = 65536$ floats），$\sqrt{M/3} \approx 148$，则 $\text{AI}_{\max} \approx 37\text{ FLOP/Byte}$，轻松越过绝大多数 CPU 的 DRAM 脊点（$4\text{–}15\text{ FLOP/Byte}$）！</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<details class="problem-details"><summary>工程思考题 3（Slide 20 详解）：2D 卷积中的四类数据复用与空间 Halo 重叠定量计算</summary><div class="details-body"><p><strong>问题</strong>：针对 Slide 20 给出的 2D 卷积公式：
+\[\text{Output}[b, c_o, y, x] = \sum_{k=0}^{c_i-1} \sum_{r_y=0}^{K-1} \sum_{r_x=0}^{K-1} \text{Input}[b, k, y+r_y, x+r_x] \cdot \text{Weight}[c_o, k, r_y, r_x]\]
+假设在缓存中对输出特征图沿空间维度分块为 $T_h \times T_w$、沿输出通道分块为 $T_{co}$、沿 Batch 分块为 $T_b$（步长 <code>stride = 1</code>，卷积核 $K \times K$）。请定量计算：</p>
+<ol>
+<li><code>Weight</code> 每次加载被复用了多少次？</li>
+<li><code>Input</code> 每次加载被复用了多少次？其中“空间滑动窗口重叠（Halo）”贡献了多大的额外复用倍率？</li>
+</ol>
+<p><strong>解答与推导</strong>：</p>
+<ol>
+<li>
+<p><strong>所需加载的输入与权重尺寸</strong>：</p>
+<ul>
+<li>计算输出块 $(T_b, T_{co}, T_h, T_w)$ 所需的全部乘加次数（MACs，固定单个输入通道 $k$）：
+\[\text{MACs} = T_b \cdot T_{co} \cdot T_h \cdot T_w \cdot K^2\]</li>
+<li>所需加载的 <code>Weight</code> 元素个数（单通道 $k$）：
+\[N_W = T_{co} \cdot K^2\]</li>
+<li>所需加载的 <code>Input</code> 元素个数（单通道 $k$）：由于卷积核宽为 $K$，覆盖 $T_h \times T_w$ 的输出区域需要在四周包含边界扩张（Halo），输入块大小为 $(T_h + K - 1) \times (T_w + K - 1)$，故：
+\[N_I = T_b \cdot (T_h + K - 1) \cdot (T_w + K - 1)\]</li>
+</ul>
+</li>
+<li>
+<p><strong>权重复用倍率（Weight Reuse）</strong>：
+\[\text{Reuse}(W) = \frac{\text{MACs}}{N_W} = \mathbf{T_b \cdot T_h \cdot T_w}\]
+这正是索引独立性法则的直接体现：<code>Weight</code> 的下标与 <code>b, y, x</code> 均无关，因此复用倍率严格等于这三个维度分块因子的乘积。</p>
+</li>
+<li>
+<p><strong>输入特征图复用倍率（Input Reuse = 通道复用 × 滑动窗口重叠复用）</strong>：
+\[\text{Reuse}(I) = \frac{\text{MACs}}{N_I} = \underbrace{T_{co}}_{\text{输出通道复用}} \times \underbrace{\frac{T_h \cdot T_w \cdot K^2}{(T_h + K - 1)(T_w + K - 1)}}_{\text{空间滑动窗口重叠复用}}\]</p>
+<ul>
+<li><strong>定量直觉</strong>：取 $K = 3$（ResNet 最常见的 $3 \times 3$ 卷积）：
+<ul>
+<li>若不做空间分块（$T_h = T_w = 1$），空间复用倍率为 $\frac{1 \cdot 1 \cdot 9}{3 \cdot 3} = 1\times$（毫无空间复用）。</li>
+<li>若做 $T_h = T_w = 8$ 的空间分块，空间复用倍率跃升为 $\frac{64 \times 9}{10 \times 10} = \mathbf{5.76\times}$！</li>
+<li>当 $T_h, T_w \gg K$ 时，空间重叠复用倍率渐近逼近 <strong>$K^2 = 9\times$</strong>——这意味着相比把滑动窗口直接展开复制的朴素 Im2col（会造成近 $K^2$ 倍的内存膨胀），直接分块卷积或隐式 GEMM（Implicit GEMM）能够额外节省近 $K^2$ 倍的输入特征图流量。</li>
+</ul>
+</li>
+</ul>
+</li>
+</ol>
+</div></details>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec09/"><span class="pager-dir">← 上一节 (Lec 09)</span><span class="pager-title">L09 NN 库现场实现</span></a>
+        <a class="pager-card next" href="../lec11/"><span class="pager-dir">下一节 (Lec 11) →</span><span class="pager-title">L11 卷积神经网络</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#1-全栈定位为什么张量线性代数库决定系统上限">1. 全栈定位：为什么张量线性代数库决定系统上限</a></li><li class="toc-h2"><a href="#2-现代-cpu-存储层次结构与-roofline-性能模型">2. 现代 CPU 存储层次结构与 Roofline 性能模型</a></li><li class="toc-h3"><a href="#21-数据通路的硬件直觉">2.1 数据通路的硬件直觉</a></li><li class="toc-h3"><a href="#22-算术强度arithmetic-intensity与-roofline-上界">2.2 算术强度（Arithmetic Intensity）与 Roofline 上界</a></li><li class="toc-h2"><a href="#3-通用硬件加速原语深度剖析slides-58">3. 通用硬件加速原语深度剖析（Slides 5–8）</a></li><li class="toc-h3"><a href="#31-simd-向量化与-128-bit-内存对齐的硬件原理slide-5">3.1 SIMD 向量化与 128-bit 内存对齐的硬件原理（Slide 5）</a></li><li class="toc-h3"><a href="#32-data-layout-与-stride-零拷贝视图系统slides-67">3.2 Data Layout 与 Stride 零拷贝视图系统（Slides 6–7）</a></li><li class="toc-h3"><a href="#33-openmp-多线程并行与伪共享陷阱slide-8">3.3 OpenMP 多线程并行与伪共享陷阱（Slide 8）</a></li><li class="toc-h2"><a href="#4-gemm-优化阶梯从-on3-流量到-on2-下界的逐级推导">4. GEMM 优化阶梯：从 $O(N^3)$ 流量到 $O(N^2)$ 下界的逐级推导</a></li><li class="toc-h3"><a href="#41-阶段-0朴素三重循环与访存灾难slides-10-12">4.1 阶段 0：朴素三重循环与访存灾难（Slides 10, 12）</a></li><li class="toc-h3"><a href="#42-阶段-1寄存器分块register-tilingslides-1314">4.2 阶段 1：寄存器分块（Register Tiling，Slides 13–14）</a></li><li class="toc-h3"><a href="#43-阶段-2l1-缓存行感知分块cache-line-aware-tilingslides-1516">4.3 阶段 2：L1 缓存行感知分块（Cache Line Aware Tiling，Slides 15–16）</a></li><li class="toc-h3"><a href="#44-阶段-3两级联合分块与数据打包布局putting-it-togetherslide-17">4.4 阶段 3：两级联合分块与数据打包布局（Putting It Together，Slide 17）</a></li><li class="toc-h2"><a href="#5-普适方法论从索引独立性推导数据复用slides-1820">5. 普适方法论：从索引独立性推导数据复用（Slides 18–20）</a></li><li class="toc-h2"><a href="#6-深度推导与工程自测题">6. 深度推导与工程自测题</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../../assets/app.js"></script>
+  <script src="../../assets/widgets.js"></script>
+</body>
+</html>

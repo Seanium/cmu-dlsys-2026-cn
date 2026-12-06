@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lecture 09：神经网络库现场实现（Needle `nn` 模块 Notebook） · 讲义精译版 · CMU DLSys 2026</title>
+  <meta name="description" content="手写 Module 参数递归收集、Linear/ReLU/Sequential 与端到端训练循环" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, tags: 'ams' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+  <div class="progress-bar" id="readProgress"></div>
+  <header class="site-header">
+    <div class="header-left">
+      <button type="button" class="menu-btn" id="menuToggle" aria-label="打开章节目录">☰</button>
+      <a class="brand" href="../index.html">CMU DLSys (Fall 2026)<span>讲义精译版</span></a>
+    </div>
+    <div class="header-right">
+      <nav class="version-switch" aria-label="切换阅读版本">
+        <a href="../guide/lec09/" class="">交互精学版</a>
+        <a href="./" class="active">讲义精译版</a>
+      </nav>
+      <a class="icon-btn" href="https://dlsyscourse.org/" target="_blank" rel="noopener">课程官网 ↗</a>
+      <a class="icon-btn" href="https://github.com/Seanium/cmu-dlsys-2026-cn" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="查看 GitHub 仓库">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="themeToggle">☾ 深色</button>
+    </div>
+  </header>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div class="page-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="全书章节导航"><div class="sidebar-group-title">课程总览</div>
+<a class="nav-link" href="../index.html"><span class="nav-part">Overview</span><span>课程总览与 Needle 架构</span></a>
+<div class="sidebar-group-title">模块 I · 自动微分与神经网络库（L01–L09）</div>
+<a class="nav-link" href="../lec01/"><span class="nav-part">Lec 01</span><span>L01 导论与课程全景</span></a>
+<a class="nav-link" href="../lec02/"><span class="nav-part">Lec 02</span><span>L02 ML 复习与 Softmax</span></a>
+<a class="nav-link" href="../lec03/"><span class="nav-part">Lec 03</span><span>L03 手写网络与反向传播</span></a>
+<a class="nav-link" href="../lec04/"><span class="nav-part">Lec 04</span><span>L04 自动微分（AD）原理</span></a>
+<a class="nav-link" href="../lec05/"><span class="nav-part">Lec 05</span><span>L05 AD 现场代码实现</span></a>
+<a class="nav-link" href="../lec06/"><span class="nav-part">Lec 06</span><span>L06 优化算法与初始化</span></a>
+<a class="nav-link" href="../lec07/"><span class="nav-part">Lec 07</span><span>L07 神经网络库抽象设计</span></a>
+<a class="nav-link" href="../lec08/"><span class="nav-part">Lec 08</span><span>L08 归一化与 Dropout</span></a>
+<a class="nav-link active" href="../lec09/"><span class="nav-part">Lec 09</span><span>L09 NN 库现场实现</span></a>
+<div class="sidebar-group-title">模块 II · 硬件加速与 GPU 后端（L10–L14）</div>
+<a class="nav-link" href="../lec10/"><span class="nav-part">Lec 10</span><span>L10 硬件加速与线性代数</span></a>
+<a class="nav-link" href="../lec11/"><span class="nav-part">Lec 11</span><span>L11 卷积神经网络</span></a>
+<a class="nav-link" href="../lec12/"><span class="nav-part">Lec 12</span><span>L12 GPU 架构与并行加速</span></a>
+<a class="nav-link" href="../lec13/"><span class="nav-part">Lec 13</span><span>L13 硬件加速现场实现</span></a>
+<a class="nav-link" href="../lec14/"><span class="nav-part">Lec 14</span><span>L14 卷积网络现场实现</span></a>
+<div class="sidebar-group-title">模块 III · 序列、Transformer 与大模型（L15–L25）</div>
+<a class="nav-link" href="../lec15/"><span class="nav-part">Lec 15</span><span>L15 序列建模与 RNN/LSTM</span></a>
+<a class="nav-link" href="../lec16/"><span class="nav-part">Lec 16</span><span>L16 序列建模现场实现</span></a>
+<a class="nav-link" href="../lec17/"><span class="nav-part">Lec 17</span><span>L17 Transformer 与自回归</span></a>
+<a class="nav-link" href="../lec18/"><span class="nav-part">Lec 18</span><span>L18 Transformer 现场实现</span></a>
+<a class="nav-link" href="../lec19/"><span class="nav-part">Lec 19</span><span>L19 大模型分布式训练</span></a>
+<a class="nav-link" href="../lec20/"><span class="nav-part">Lec 20</span><span>L20 生成模型（GAN/Diff）</span></a>
+<a class="nav-link" href="../lec21/"><span class="nav-part">Lec 21</span><span>L21 生成模型现场实现</span></a>
+<a class="nav-link" href="../lec22/"><span class="nav-part">Lec 22</span><span>L22 预训练模型定制微调</span></a>
+<a class="nav-link" href="../lec23/"><span class="nav-part">Lec 23</span><span>L23 模型编译与高效部署</span></a>
+<a class="nav-link" href="../lec25/"><span class="nav-part">Lec 25</span><span>L25 前沿趋势与课程总结</span></a>
+<div class="sidebar-group-title">模块 IV · Needle 官方源码作业（HW0–HW4）</div>
+<a class="nav-link" href="../hw0/"><span class="nav-part">HW 0</span><span>HW0 Softmax 与 C++ 扩展</span></a>
+<a class="nav-link" href="../hw1/"><span class="nav-part">HW 1</span><span>HW1 Needle 自动微分引擎</span></a>
+<a class="nav-link" href="../hw2/"><span class="nav-part">HW 2</span><span>HW2 神经网络库与优化器</span></a>
+<a class="nav-link" href="../hw3/"><span class="nav-part">HW 3</span><span>HW3 C++ & CUDA NDArray</span></a>
+<a class="nav-link" href="../hw4/"><span class="nav-part">HW 4</span><span>HW4 CNN/RNN/Transformer</span></a></aside>
+    <main class="article-wrap">
+      <header class="chapter-header">
+        <div class="chapter-kicker">Lec 09 · 讲义精译版</div>
+        <h1 class="chapter-title">Lecture 09：神经网络库现场实现（Needle `nn` 模块 Notebook）</h1>
+        <p class="chapter-subtitle">手写 Module 参数递归收集、Linear/ReLU/Sequential 与端到端训练循环</p>
+        <div class="chapter-meta">
+          <span>原课：<a href="https://dlsyscourse.org/" target="_blank" rel="noopener">CMU 10-414 / 10-714 (Fall 2026) ↗</a></span>
+          <span>·</span>
+          <a href="../guide/lec09/">切换至交互精学版 →</a>
+        </div>
+      </header>
+      <article class="prose"><p>本讲为 <strong>CMU 10-414 / 10-714 Deep Learning Systems（Fall 2026，授课教师：Tianqi Chen，9/22）</strong> 的现场编程实现课（Implementation Notebook：<code>L09_ipynb.ipynb</code>，对应官方仓库 <code>lecture8/8_nn_library_implementation.ipynb</code>）。本讲承接自动微分引擎与神经网络库抽象设计，在 Needle 框架中从零演练张量原地更新与计算图分离（<code>Tensor.data</code>）、FP32 数值稳定性（稳定 Softmax 与 LogSumExp 思想）、<code>Parameter</code> 与 <code>nn.Module</code> 模块化接口、损失函数、优化器与完整训练循环、Kaiming 权重初始化方差推导，以及面向融合多输出算子的 <code>TensorTuple</code> 编程模型扩展。</p>
+<blockquote>
+<p><strong>原始 Colab 笔记入口</strong>：<a href="https://colab.research.google.com/github/dlsyscourse/lecture8/blob/main/8_nn_library_implementation.ipynb">Open In Colab — <code>lecture8/8_nn_library_implementation.ipynb</code></a></p>
+</blockquote>
+<h2 id="代码仓库与运行环境准备">代码仓库与运行环境准备</h2>
+<p>本讲我们将逐步梳理并实现神经网络库（Neural Network Library）的核心接口设计。首先，在 Colab 环境中挂载 Google Drive 并克隆配套的 <code>lecture8</code> 代码仓库：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># Code to set up the assignment</span>
+<span class="hljs-keyword">from</span> google.colab <span class="hljs-keyword">import</span> drive
+drive.mount(<span class="hljs-string">&#x27;/content/drive&#x27;</span>)
+%cd /content/drive/MyDrive/
+!mkdir -p 10714f26
+%cd /content/drive/MyDrive/10714f26
+
+<span class="hljs-comment"># <span class="hljs-doctag">NOTE:</span> Run the following line</span>
+<span class="hljs-comment"># - uncomment the following line if you run this section for the first time</span>
+<span class="hljs-comment"># - comment and skip the following line when you run this section for a second time</span>
+<span class="hljs-comment">#   so you will have a local copy of lecture8 under 10714f24/lecture8 that you can</span>
+<span class="hljs-comment">#   continue to edit and play with</span>
+<span class="hljs-comment"># !git clone https://github.com/dlsyscourse/lecture8</span>
+!ln -s /content/drive/MyDrive/10714f26/lecture8 /content/needle
+%cd /content/needle
+</code></pre>
+<p>随后运行以下命令，将 <code>needle</code> 包路径加入 Colab 环境变量以及 Python 模块搜索路径 <code>PYTHONPATH</code>：</p>
+<pre><code class="hljs language-python">%set_env PYTHONPATH /content/needle/python:/env/python
+<span class="hljs-keyword">import</span> sys
+sys.path.append(<span class="hljs-string">&quot;/content/needle/python&quot;</span>)
+</code></pre>
+<h2 id="needle-框架回顾needle-refresh">Needle 框架回顾（Needle Refresh）</h2>
+<p>我们将在第 4 讲与 HW1 的基础上持续完善 Needle。首先回顾 Needle API 中的几个关键要素。</p>
+<h3 id="修改-needle-tensor-的-data-字段">修改 Needle Tensor 的 <code>data</code> 字段</h3>
+<p>引入 <code>needle</code> 并创建两个 <code>float32</code> 类型的张量 <code>w</code> 与 <code>g</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> needle <span class="hljs-keyword">as</span> ndl
+</code></pre>
+<pre><code class="hljs language-python">w = ndl.Tensor([<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">g = ndl.Tensor([<span class="hljs-number">1</span>,<span class="hljs-number">1</span>,<span class="hljs-number">1</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<p>默认情况下，创建 Needle <code>Tensor</code> 时 <code>requires_grad</code> 为 <code>True</code>，这意味着框架会默认记录由该张量参与运算所生成的梯度计算图：</p>
+<pre><code class="hljs language-python">w = ndl.Tensor([<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">w.requires_grad
+</code></pre>
+<p>上述代码返回 <code>True</code>。接下来，我们以 SGD 风格对权重 <code>w</code> 执行若干步更新：</p>
+<pre><code class="hljs language-python">grad = ndl.Tensor([<span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+lr = <span class="hljs-number">0.1</span>
+<span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">5</span>):
+    w = w + (-lr) * grad
+</code></pre>
+<p>这种直接赋值的写法存在严重问题：我们在迭代过程中不断构建一个<strong>持续增长的计算图</strong>，记录了过去所有更新步骤的完整历史。这种不必要的计算图追踪会引发显著的显存/内存泄漏与执行速度下降。检查 <code>w</code> 的算子节点链可以证实这一点：</p>
+<pre><code class="hljs language-python">w.op
+</code></pre>
+<pre><code class="hljs language-python">w.inputs[<span class="hljs-number">0</span>].op
+</code></pre>
+<pre><code class="hljs language-python">w.inputs[<span class="hljs-number">0</span>].inputs[<span class="hljs-number">0</span>].op
+</code></pre>
+<p>上述三行依次返回不同地址的 <code>&lt;needle.ops.ops_mathematic.EWiseAdd&gt;</code> 实例，说明 5 次更新叠加形成了深度为 5 的 <code>EWiseAdd</code> 链条。</p>
+<p>作为替代方案，我们可以通过 <code>w.data</code> 创建一个不需要计算梯度的“分离（detached）”张量。当我们需要仅对底层数值进行更新而不记录计算图时：</p>
+<pre><code class="hljs language-python">w.data
+</code></pre>
+<pre><code class="hljs language-python">w.data.requires_grad
+</code></pre>
+<p>其中 <code>w.data</code> 对应的数值为 <code>needle.Tensor([0.4999999 1.4999999 2.5000005])</code>，且 <code>w.data.requires_grad</code> 为 <code>False</code>。基于 <code>.data</code> 计算新权重：</p>
+<pre><code class="hljs language-python">new_w = w.data + (-lr) * grad.data
+</code></pre>
+<pre><code class="hljs language-python">new_w
+</code></pre>
+<pre><code class="hljs language-python">new_w.requires_grad
+</code></pre>
+<pre><code class="hljs language-python">new_w.inputs
+</code></pre>
+<p>此时 <code>new_w</code> 为 <code>needle.Tensor([0.39999992 1.3999999 2.4000006])</code>，<code>new_w.requires_grad</code> 为 <code>False</code>，且 <code>new_w.inputs</code> 为空列表 <code>[]</code>，不再挂载任何历史计算图。</p>
+<p>我们还可以直接给 <code>w.data</code> 赋值，从而原地“更新”权重数组：</p>
+<pre><code class="hljs language-python">w.data = w.data + (-lr) * grad.data
+</code></pre>
+<pre><code class="hljs language-python">w
+</code></pre>
+<p><code>w.data</code> 与 <code>w</code> 共享同一个底层的 <code>cached_data</code> 数据对象，但不携带 <code>requires_grad=True</code> 标记（即脱离自动微分追踪）。</p>
+<h3 id="数值稳定性numerical-stability">数值稳定性（Numerical Stability）</h3>
+<p>深度学习模型中的绝大多数计算都使用 <strong>32 位浮点数（FP32）</strong>执行，因此必须格外警惕潜在的数值问题。Softmax 是损失函数中最常用的算子之一。令 $z = \operatorname{softmax}(x)$，则其定义为：</p>
+<p>\[
+z_i = \frac{\exp(x_i)}{\sum_k \exp(x_k)}
+\]</p>
+<p>如果机械地照搬上述公式计算 Softmax，结果极易出现数值错误：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+</code></pre>
+<pre><code class="hljs language-python">x = np.array([<span class="hljs-number">100</span>, <span class="hljs-number">100</span>, <span class="hljs-number">101</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">softmax_naive</span>(<span class="hljs-params">x</span>):
+    z = np.exp(x)
+    <span class="hljs-keyword">return</span> z / np.<span class="hljs-built_in">sum</span>(z)
+
+p = softmax_naive(x)
+p
+</code></pre>
+<p>执行上述朴素实现时，NumPy 会抛出 <code>RuntimeWarning: overflow encountered in exp</code> 与 <code>RuntimeWarning: invalid value encountered in divide</code>，最终得到 <code>array([nan, nan, nan], dtype=float32)</code>。</p>
+<p>这是因为向 $\exp$ 函数传入较大的正数会轻易触发上溢（overflow）。注意到对于<strong>任意常数</strong> $c$，以下平移不变性恒成立：</p>
+<p>\[
+z_i = \frac{\exp(x_i)}{\sum_k \exp(x_k)} = \frac{\exp(x_i - c)}{\sum_k \exp(x_k - c)}
+\]</p>
+<p>因此可以选取 $c = \max(x)$，使得传入 $\exp$ 的所有输入均满足 $x_i - c \le 0$，从而彻底消除上溢风险：</p>
+<pre><code class="hljs language-python">x = np.array([<span class="hljs-number">1000</span>, <span class="hljs-number">10000</span>, <span class="hljs-number">100</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">softmax_stable</span>(<span class="hljs-params">x</span>):
+    x = x - np.<span class="hljs-built_in">max</span>(x)
+    z = np.exp(x)
+    <span class="hljs-keyword">return</span> z / np.<span class="hljs-built_in">sum</span>(z)
+
+softmax_stable(x)
+</code></pre>
+<p>此时即使输入包含 <code>10000</code> 这样的极大值，依然能稳定输出 <code>array([0., 1., 0.], dtype=float32)</code>。同样的数值稳定化原则同样适用于计算 <code>logsoftmax</code> 或 <code>logsumexp</code> 等算子。</p>
+<h2 id="设计神经网络库designing-a-neural-network-library">设计神经网络库（Designing a Neural Network Library）</h2>
+<p>现在我们已经准备好设计高层神经网络库的接口。高层神经网络库在 Needle 计算图引擎之上按职责解耦为以下核心组件（原 Notebook 此处附有神经网络库模块化结构示意）：</p>
+<pre><code class="hljs language-text">+-----------------------------------------------------------------------+
+|                Training Loop (前向 -&gt; 损失 -&gt; 反向 -&gt; 更新)              |
++------------------+-------------------+---------------+----------------+
+|    nn.Module     |    nn.Loss        |  optim.Opt    |   init / data  |
+|  - Parameter     |  - L2Loss         |  - reset_grad |  - Kaiming/    |
+|  - forward()     |  - SoftmaxLoss    |  - step()     |    Xavier      |
+|  - parameters()  |  (同为 Module 子类) |  (如 SGD/Adam)|  - DataLoader  |
++------------------+-------------------+---------------+----------------+
+|              Needle Autograd Engine (Tensor / Op / TensorTuple)       |
++-----------------------------------------------------------------------+
+</code></pre>
+<h3 id="nnmodule-接口"><code>nn.Module</code> 接口</h3>
+<p>我们从 <code>Module</code> 基类接口开始设计。首先引入一个 <code>Parameter</code> 类（继承自 <code>ndl.Tensor</code>），用于明确标识某个张量是<strong>可训练参数</strong>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Parameter</span>(ndl.Tensor):
+    <span class="hljs-string">&quot;&quot;&quot;parameter&quot;&quot;&quot;</span>
+</code></pre>
+<p>接着实现递归参数收集函数 <code>_get_params</code> 以及基类 <code>Module</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">_get_params</span>(<span class="hljs-params">value</span>):
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, Parameter):
+        <span class="hljs-keyword">return</span> [value]
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, <span class="hljs-built_in">dict</span>):
+        params = []
+        <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> value.items():
+            params += _get_params(v)
+        <span class="hljs-keyword">return</span> params
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, Module):
+        <span class="hljs-keyword">return</span> value.parameters()
+    <span class="hljs-keyword">return</span> []
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Module</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parameters</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">return</span> _get_params(<span class="hljs-variable language_">self</span>.__dict__)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__call__</span>(<span class="hljs-params">self, *args, **kwargs</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.forward(*args, **kwargs)
+</code></pre>
+<p>有了基础的 <code>Module</code> 接口后，就可以定义各类神经网络模块。我们先定义一个简单的缩放偏置模块 <code>ScaleAdd</code>，用于计算 $y = x \times s + b$，其可训练参数为 $s$ 和 $b$：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">ScaleAdd</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, init_s=<span class="hljs-number">1</span>, init_b=<span class="hljs-number">0</span></span>):
+        <span class="hljs-variable language_">self</span>.s = Parameter([init_s], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+        <span class="hljs-variable language_">self</span>.b = Parameter([init_b], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x</span>):
+        <span class="hljs-keyword">return</span> x * <span class="hljs-variable language_">self</span>.s + <span class="hljs-variable language_">self</span>.b
+
+</code></pre>
+<p>模块系统允许在一个模块内部包含多个子模块并将其组合起来。下面定义包含两条并行 <code>ScaleAdd</code> 支路的 <code>MultiPathScaleAdd</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">MultiPathScaleAdd</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-variable language_">self</span>.path0 = ScaleAdd()
+        <span class="hljs-variable language_">self</span>.path1 = ScaleAdd()
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x</span>):
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.path0(x) + <span class="hljs-variable language_">self</span>.path1(x)
+</code></pre>
+<p>实例化该组合模块并调用 <code>parameters()</code> 递归收集全部可训练参数：</p>
+<pre><code class="hljs language-python">mpath = MultiPathScaleAdd()
+mpath.parameters()
+</code></pre>
+<p>调用返回全部 4 个可训练参数组成的列表：
+<code>[needle.Tensor([1.]), needle.Tensor([0.]), needle.Tensor([1.]), needle.Tensor([0.])]</code>（分别对应 <code>path0.s</code>、<code>path0.b</code>、<code>path1.s</code>、<code>path1.b</code>）。</p>
+<h3 id="损失函数loss-function">损失函数（Loss Function）</h3>
+<p><strong>注意</strong>：在运行以下涉及反向传播的代码前，需要先补全 HW1 中的自动微分实现并重启运行时（runtime）。</p>
+<p>在 Needle 的设计中，损失函数本身也是 <code>Module</code> 的子类。下面定义一个简单的平方误差损失 <code>L2Loss</code>：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">L2Loss</span>(<span class="hljs-title class_ inherited__">Module</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">forward</span>(<span class="hljs-params">self, x ,y</span>):
+        z = x + (-<span class="hljs-number">1</span>) * y
+        <span class="hljs-keyword">return</span> z * z
+</code></pre>
+<p>构造输入张量 <code>x</code> 与目标张量 <code>y</code>，前向计算损失：</p>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">2</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+y = ndl.Tensor([<span class="hljs-number">2</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+loss = L2Loss()(mpath(x), y)
+</code></pre>
+<p>对损失调用反向传播以计算各参数梯度：</p>
+<pre><code class="hljs language-python">loss.backward()
+</code></pre>
+<p>获取模型的所有参数对象（此时每个参数的 <code>.grad</code> 字段已由 <code>backward()</code> 填充）：</p>
+<pre><code class="hljs language-python">params = mpath.parameters()
+</code></pre>
+<h3 id="优化器optimizer">优化器（Optimizer）</h3>
+<p>现在我们可以定义优化器（<code>Optimizer</code>）接口。它包含两个核心方法：</p>
+<ul>
+<li><code>reset_grad</code>：重置每个参数的梯度字段（置为 <code>None</code>）；</li>
+<li><code>step</code>：依据梯度更新参数。</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Optimizer</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, params</span>):
+        <span class="hljs-variable language_">self</span>.params = params
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">reset_grad</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.params:
+            p.grad = <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">step</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">raise</span> <span class="hljs-literal">NotImplemented</span>()
+</code></pre>
+<p>基于 <code>Optimizer</code> 基类实现随机梯度下降 <code>SGD</code> 优化器：</p>
+<pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">SGD</span>(<span class="hljs-title class_ inherited__">Optimizer</span>):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, params, lr</span>):
+        <span class="hljs-variable language_">self</span>.params = params
+        <span class="hljs-variable language_">self</span>.lr = lr
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">step</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">for</span> w <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.params:
+            w.data = w.data + (-<span class="hljs-variable language_">self</span>.lr) * w.grad
+</code></pre>
+<p>将模型 <code>MultiPathScaleAdd</code>、损失函数 <code>L2Loss</code> 与优化器 <code>SGD</code> 组合起来，运行一个完整的 10 轮训练循环：</p>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">2</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+y = ndl.Tensor([<span class="hljs-number">2</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+
+model = MultiPathScaleAdd()
+l2loss = L2Loss()
+opt = SGD(model.parameters(), lr=<span class="hljs-number">0.01</span>)
+num_epoch = <span class="hljs-number">10</span>
+
+<span class="hljs-keyword">for</span> epoch <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(num_epoch):
+    opt.reset_grad()
+    h = model(x)
+    loss = l2loss(h, y)
+    training_loss = loss.numpy()
+    loss.backward()
+    opt.step()
+
+    <span class="hljs-built_in">print</span>(training_loss)
+</code></pre>
+<p>运行时每轮输出的训练损失依次单调收敛：<code>[4.]</code>、<code>[2.5600004]</code>、<code>[1.6384]</code>、<code>[1.0485764]</code>、<code>[0.6710887]</code>、<code>[0.4294967]</code>、<code>[0.27487785]</code>、<code>[0.17592174]</code>、<code>[0.11258985]</code>、<code>[0.07205748]</code>。</p>
+<h3 id="参数初始化initialization">参数初始化（Initialization）</h3>
+<p>在课后作业（HW2）中，你需要为线性变换的权重实现初始化函数。考虑一个线性 + ReLU 深度网络，其中 $y^{(l)} = x^{(l-1)} W^T$，$x^{(l)} = \max(y^{(l)}, 0)$，且假设权重矩阵 $W \in \mathbb{R}^{n_{\text{out}} \times n_{\text{in}}}$。一种常用的初始化方式是从零均值高斯分布 $\mathcal{N}(0, \sigma^2)$ 中采样权重，其中标准差为：</p>
+<p>\[
+\sigma = \sqrt{\frac{2}{n_{\text{in}}}}
+\]</p>
+<p>这一结论源自经典论文 <em>Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification</em>（He 等人，2015，即 Kaiming 初始化）。其核心推导如下：</p>
+<p>对于第 $l$ 层输出向量的第 $i$ 个分量：</p>
+<p>\[
+y_i = \sum_{j=1}^{n_{\text{in}}} x_j W_{i, j}
+\]</p>
+<p>假设输入分量同分布、权重各元素独立同分布且零均值（$\mathbb{E}[W_{i,j}] = 0$），并与输入相互独立，则输出方差为：</p>
+<p>\[
+\operatorname{Var}[y_i] = n_{\text{in}} \mathbb{E}[x_0^2] \operatorname{Var}[W_{i, j}] = n_{\text{in}} \mathbb{E}[x_0^2] \sigma^2
+\]</p>
+<p>考虑到输入 $x$ 本身是上一层输出 $y^{(l-1)}$ 经过 ReLU 激活后的结果（且假设 $y^{(l-1)}$ 关于 0 对称分布，ReLU 将负半轴置零，保留一半方差）：</p>
+<p>\[
+\mathbb{E}[x_0^2] = \mathbb{E}\left[\operatorname{relu}\left(y^{(l-1)}\right)^2\right] = \frac{1}{2} \operatorname{Var}\left[y^{(l-1)}\right]
+\]</p>
+<p>为了保证信号在深层网络前向传播过程中方差既不指数爆炸也不指数衰减，我们要求前后两层线性输出方差保持不变，即 $\operatorname{Var}[y^{(l)}] = \operatorname{Var}[y^{(l-1)}]$，由此解得 $\frac{1}{2} n_{\text{in}} \sigma^2 = 1 \implies \sigma = \sqrt{\frac{2}{n_{\text{in}}}}$。</p>
+<blockquote>
+<p><strong>注意</strong>：上述方差系数是在特定深层 ReLU 网络假设下推导得到的；对于不同激活函数（如线性/Tanh 对应的 Xavier 初始化）或存在残差连接的结构，方差条件需要相应调整。</p>
+</blockquote>
+<h2 id="编程模型扩展内容additional-contents-on-programming-model">编程模型扩展内容（Additional Contents on Programming Model）</h2>
+<p>本节回顾后续课程与作业中将会用到的自动微分编程模型扩展机制。</p>
+<h3 id="融合算子与元组值fused-operator-and-tuple-value">融合算子与元组值（Fused Operator and Tuple Value）</h3>
+<p>到目前为止，Needle 中的每一个算子（<code>Op</code>）都只返回<strong>单个输出张量</strong>（<code>Tensor</code>）。然而在实际应用场景中，有时将多个输出打包在<strong>单个（融合）算子</strong>中一次性计算出来会更加高效（例如拆分张量、同时输出均值与方差的融合归一化算子，或同时计算多个标量偏移的融合内核）。</p>
+<p>Needle 从底层设计上支持这一特性。为此，需要引入一种新的 <code>Value</code> 子类——<strong>元组（Tuple）</strong>。打开工作区左侧文件面板，检查代码库中的以下两处扩展：</p>
+<ul>
+<li><code>autograd.py</code>：引入 <code>TensorTuple</code> 类（与 <code>Tensor</code> 并列继承自 <code>Value</code>）；</li>
+<li><code>ops/ops_tuple.py</code>：定义 <code>TupleGetItemOp</code>（索引解包算子）与 <code>MakeTupleOp</code>（打包构建算子）。</li>
+</ul>
+<p>下面演示调用多输出融合算子 <code>fused_add_scalars(x, 1, 2)</code>，并通过下标索引取出第 0 个输出张量：</p>
+<pre><code class="hljs language-python">x = ndl.Tensor([<span class="hljs-number">1</span>], dtype=<span class="hljs-string">&quot;float32&quot;</span>)
+</code></pre>
+<pre><code class="hljs language-python">z = ndl.ops.fused_add_scalars(x, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>)
+</code></pre>
+<pre><code class="hljs language-python">v0 = z[<span class="hljs-number">0</span>]
+</code></pre>
+<pre><code class="hljs language-python">v0.op
+</code></pre>
+<p>检查 <code>v0.op</code> 的结果返回 <code>&lt;needle.ops.ops_tuple.TupleGetItem&gt;</code>。这表明 <code>z[0]</code> 并非直接断开计算图的普通 Python 列表索引，而是在自动微分计算图中插入了一个可微分的 <code>TupleGetItem</code> 算子节点，从而使多输出融合算子能够无缝接入既有的反向模式自动微分引擎。</p>
+</article>
+      
+      <nav class="chapter-pager" aria-label="章节导航">
+        <a class="pager-card prev" href="../lec08/"><span class="pager-dir">← 上一节 (Lec 08)</span><span class="pager-title">L08 归一化与 Dropout</span></a>
+        <a class="pager-card next" href="../lec10/"><span class="pager-dir">下一节 (Lec 10) →</span><span class="pager-title">L10 硬件加速与线性代数</span></a>
+      </nav>
+    </main>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#代码仓库与运行环境准备">代码仓库与运行环境准备</a></li><li class="toc-h2"><a href="#needle-框架回顾needle-refresh">Needle 框架回顾（Needle Refresh）</a></li><li class="toc-h3"><a href="#修改-needle-tensor-的-data-字段">修改 Needle Tensor 的 data 字段</a></li><li class="toc-h3"><a href="#数值稳定性numerical-stability">数值稳定性（Numerical Stability）</a></li><li class="toc-h2"><a href="#设计神经网络库designing-a-neural-network-library">设计神经网络库（Designing a Neural Network Library）</a></li><li class="toc-h3"><a href="#nnmodule-接口">nn.Module 接口</a></li><li class="toc-h3"><a href="#损失函数loss-function">损失函数（Loss Function）</a></li><li class="toc-h3"><a href="#优化器optimizer">优化器（Optimizer）</a></li><li class="toc-h3"><a href="#参数初始化initialization">参数初始化（Initialization）</a></li><li class="toc-h2"><a href="#编程模型扩展内容additional-contents-on-programming-model">编程模型扩展内容（Additional Contents on Programming Model）</a></li><li class="toc-h3"><a href="#融合算子与元组值fused-operator-and-tuple-value">融合算子与元组值（Fused Operator and Tuple Value）</a></li></ul></aside>
+  </div>
+  <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
+  <script src="../assets/app.js"></script>
+  
+</body>
+</html>
