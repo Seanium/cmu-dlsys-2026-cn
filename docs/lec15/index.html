@@ -82,60 +82,62 @@
           <a href="../guide/lec15/">切换至交互精学版 →</a>
         </div>
       </header>
-      <article class="prose"><p>本讲（Lecture 15）由 CMU 10-414 / 10-714（Deep Learning Systems）课程团队讲授（核心幻灯片源自 J. Zico Kolter 与 Tianqi Chen），正式开启课程第三模块——<strong>序列建模与循环神经网络（Sequence Modeling and Recurrent Networks）</strong>。此前课程所讨论的视觉与全连接模型默认样本独立同分布（i.i.d.），而本讲系统引入了具有时间与顺序依赖的数据建模范式，涵盖序列建模典型任务、标准循环神经网络（RNN）及其随时间反向传播（BPTT）训练机制、深层堆叠与梯度爆炸/消失的数学根源、长短期记忆网络（LSTM）的门控状态设计，以及序列到序列（Seq2Seq）与双向循环网络（Bidirectional RNN）等扩展架构。</p>
+      <article class="prose"><p>本讲为 CMU 10-414 / 10-714（Deep Learning Systems: Algorithms and Implementation）第 15 讲——<strong>序列建模与循环神经网络</strong>（Sequence Modeling and Recurrent Networks），基于 Fall 2022 课程讲义（J. Zico Kolter 主讲，与 Tianqi Chen 联合授课）。课程此前讨论的模型均基于样本独立同分布（i.i.d.）假设；本讲正式引入具有时间与顺序依赖的序列建模范式，依次覆盖典型序列任务、循环神经网络（RNN）及其随时间反向传播（BPTT）训练算法、深层堆叠与激活/梯度爆炸和消失问题、长短期记忆网络（LSTM）的门控机制与历史实例，以及序列到序列（Seq2Seq）与双向循环网络（Bidirectional RNN）等扩展架构。</p>
 <hr>
-<h2 id="课程开篇与全讲大纲">课程开篇与全讲大纲</h2>
-<h3 id="slide-01-课程主题与讲者信息">Slide 01 · 课程主题与讲者信息</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-01.jpg" alt="Slide 01：课程标题页——Sequence Modeling and Recurrent Networks" loading="lazy" /><figcaption>Slide 01：课程标题页——Sequence Modeling and Recurrent Networks</figcaption></figure>
-<p>本页为 Lecture 15 标题页：</p>
+<h2 id="课程开篇与大纲">课程开篇与大纲</h2>
+<h3 id="slide-01-课程标题页">Slide 01 · 课程标题页</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-01.jpg" alt="Slide 01：课程标题页" loading="lazy" /><figcaption>Slide 01：课程标题页</figcaption></figure>
 <ul>
 <li><strong>课程名称</strong>：Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）</li>
 <li><strong>本讲主题</strong>：Sequence Modeling and Recurrent Networks（序列建模与循环神经网络）</li>
-<li><strong>核心讲师与学期</strong>：Fall 2022，J. Zico Kolter（本讲主讲）与 Tianqi Chen，Carnegie Mellon University（卡内基梅隆大学）</li>
+<li><strong>学期与讲师</strong>：Fall 2022，J. Zico Kolter（本讲主讲，原文标注 &quot;this time&quot;）与 Tianqi Chen，Carnegie Mellon University（卡内基梅隆大学）</li>
 </ul>
 <hr>
-<h3 id="slide-02-全讲课程大纲outline">Slide 02 · 全讲课程大纲（Outline）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-02.jpg" alt="Slide 02：全讲课程大纲（Outline）" loading="lazy" /><figcaption>Slide 02：全讲课程大纲（Outline）</figcaption></figure>
-<p>本讲围绕以下四个部分展开：</p>
+<h3 id="slide-02-课程大纲outline">Slide 02 · 课程大纲（Outline）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-02.jpg" alt="Slide 02：课程大纲" loading="lazy" /><figcaption>Slide 02：课程大纲</figcaption></figure>
+<p>本讲大纲包含四个部分：</p>
 <ol>
-<li><strong>序列建模（Sequence modeling）</strong>：打破独立同分布假设，梳理词性标注、语音转文本与自回归预测等典型序列任务。</li>
-<li><strong>循环神经网络（Recurrent neural networks）</strong>：隐状态递推公式、随时间反向传播（BPTT）、多层堆叠，以及长序列训练中的激活/梯度爆炸与消失困境。</li>
-<li><strong>长短期记忆网络（LSTMs）</strong>：隐状态与细胞状态分离、四门控更新方程、LSTM 缓解梯度消失的核心机制，以及经典的字符级代码与 LaTeX 生成实例。</li>
-<li><strong>超越“简单”序列模型（Beyond &quot;simple&quot; sequential models）</strong>：序列到序列（Seq2Seq）编码器-解码器架构与双向循环神经网络（Bidirectional RNN）。</li>
+<li><strong>序列建模</strong>（Sequence modeling）</li>
+<li><strong>循环神经网络</strong>（Recurrent neural networks）</li>
+<li><strong>长短期记忆网络</strong>（LSTMs）</li>
+<li><strong>超越“简单”序列模型</strong>（Beyond &quot;simple&quot; sequential models）</li>
 </ol>
 <hr>
-<h2 id="一序列建模任务sequence-modeling-tasks">一、序列建模任务（Sequence Modeling Tasks）</h2>
-<h3 id="slide-03-第一部分导览sequence-modeling">Slide 03 · 第一部分导览：Sequence Modeling</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-03.jpg" alt="Slide 03：大纲高亮第一部分——Sequence modeling" loading="lazy" /><figcaption>Slide 03：大纲高亮第一部分——Sequence modeling</figcaption></figure>
-<p>进入本讲第一部分：<strong>序列建模（Sequence modeling）</strong>。我们将从传统监督学习的独立同分布（i.i.d.）假设出发，阐明为何实际序列问题必须引入上下文状态依赖，并剖析三类典型任务形态。</p>
+<h2 id="一序列建模sequence-modeling">一、序列建模（Sequence Modeling）</h2>
+<h3 id="slide-03-章节导览序列建模">Slide 03 · 章节导览：序列建模</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-03.jpg" alt="Slide 03：大纲——序列建模" loading="lazy" /><figcaption>Slide 03：大纲——序列建模</figcaption></figure>
+<p>大纲高亮第一部分：<strong>序列建模</strong>（Sequence modeling），其余三部分（Recurrent neural networks、LSTMs、Beyond &quot;simple&quot; sequential models）呈浅灰色置灰。本部分引入序列依赖问题，并结合词性标注、语音转文本和自回归预测三类任务说明上下文信息的作用。</p>
 <hr>
-<h3 id="slide-04-序列建模任务从独立同分布到序列依赖">Slide 04 · 序列建模任务：从独立同分布到序列依赖</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-04.jpg" alt="Slide 04：从独立同分布样本到按时间步排列的序列建模任务" loading="lazy" /><figcaption>Slide 04：从独立同分布样本到按时间步排列的序列建模任务</figcaption></figure>
-<p>在课程此前讨论的大多数示例中，我们在做预测时都隐含了一个核心假设：每一对输入与输出 $(x^{(i)}, y^{(i)})$ 都是<strong>独立同分布（independent and identically distributed, i.i.d.）</strong>的。</p>
-<p>然而在实际工程与科学场景中，大量任务的输入/输出对是以<strong>特定顺序（sequence）</strong>给出的，我们必须利用关于这一序列的上下文信息来辅助预测：</p>
-<p>\[(x^{(1)}, y^{(1)}),\; (x^{(2)}, y^{(2)}),\; (x^{(3)}, y^{(3)}),\; \dots\]</p>
-<p>或采用序列领域更常见的记法，将整个时间步 $t$ 的输入记为完整向量 $x_t$（例如词嵌入向量或音频帧描述符）：</p>
-<p>\[(x_1, y_1),\; (x_2, y_2),\; (x_3, y_3),\; \dots\]</p>
-<p>幻灯片底部的箭头图示对比了这两种等价记法（左侧使用上标 $(1), (2), (3)$，经蓝色箭头过渡到右侧更常用的下标 $x_1, x_2, x_3$ 与 $y_1, y_2, y_3$），并体现了输入沿序列方向横向传递、每个时间步产生对应输出的依存结构。</p>
+<h3 id="slide-04-序列建模任务sequence-modeling-tasks">Slide 04 · 序列建模任务（Sequence Modeling Tasks）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-04.jpg" alt="Slide 04：序列建模任务" loading="lazy" /><figcaption>Slide 04：序列建模任务</figcaption></figure>
+<ul>
+<li>在课程此前讨论的示例中，我们做预测时都假设每一组输入-输出对 $(x^{(i)}, y^{(i)})$ 是<strong>独立同分布</strong>（independent identically distributed, i.i.d.）的。</li>
+<li>但在实际应用中，许多任务的输入/输出对是以特定<strong>顺序</strong>（<em>sequence</em>）给出的，我们必须利用关于这一序列的上下文信息来辅助预测。</li>
+</ul>
+<p>幻灯片底部的图示展示了序列建模的两种常见数学记法，并以蓝色向右箭头表示两者的等价转换（箭头下方注释：<code>or more commonly, denoting x_t as a whole vector</code>，即“或更常见地，将 $x_t$ 表示为一个完整向量”）：</p>
+<ul>
+<li><strong>左侧上标记法</strong>：底部输入节点沿序列顺序横向相连 $x^{(1)} \to x^{(2)} \to x^{(3)} \to \dots$，每个输入节点向上分别指向对应输出 $y^{(1)}, y^{(2)}, y^{(3)}$。</li>
+<li><strong>右侧下标记法</strong>：更常采用时间步下标表示单个时间步的完整输入向量与对应输出，即 $x_1 \to x_2 \to x_3 \to \dots$，每个时间步分别向上输出 $y_1, y_2, y_3$。</li>
+</ul>
 <hr>
-<h3 id="slide-05-示例一词性标注part-of-speech-tagging">Slide 05 · 示例一：词性标注（Part of Speech Tagging）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-05.jpg" alt="Slide 05：词性标注（Part of speech tagging）示例图" loading="lazy" /><figcaption>Slide 05：词性标注（Part of speech tagging）示例图</figcaption></figure>
-<p>给定一个由单词组成的句子序列，目标是为序列中的每一个单词判定其对应的<strong>词性（Part of Speech, POS）</strong>。</p>
-<p>同一个单词在不同语境下可能具有截然不同的词性（例如作动词或作名词），因此<strong>一个词的词性取决于它所处的上下文语境，而不仅仅取决于该词本身</strong>。幻灯片图示给出了句子 <code>&quot;The quick brown fox jumped&quot;</code> 的逐词标注结果：</p>
+<h3 id="slide-05-示例词性标注part-of-speech-tagging">Slide 05 · 示例：词性标注（Part of Speech Tagging）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-05.jpg" alt="Slide 05：词性标注示例" loading="lazy" /><figcaption>Slide 05：词性标注示例</figcaption></figure>
+<p>给定一个单词序列，判定序列中每一个单词的<strong>词性</strong>（part of speech）。</p>
+<p>幻灯片中部图示给出了英文句子 <code>The quick brown fox jumped</code> 的序列标注结构：底部五个单词节点按顺序依次向右相连（<code>The</code> $\to$ <code>quick</code> $\to$ <code>brown</code> $\to$ <code>fox</code> $\to$ <code>jumped</code>），每个单词节点向上指向对应的 Penn Treebank 词性标签：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th style="text-align:left">时间步 $t$</th>
-<th style="text-align:center">$t=1$</th>
-<th style="text-align:center">$t=2$</th>
-<th style="text-align:center">$t=3$</th>
-<th style="text-align:center">$t=4$</th>
-<th style="text-align:center">$t=5$</th>
+<th style="text-align:center">$1$</th>
+<th style="text-align:center">$2$</th>
+<th style="text-align:center">$3$</th>
+<th style="text-align:center">$4$</th>
+<th style="text-align:center">$5$</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="text-align:left"><strong>输入词</strong> $x_t$</td>
+<td style="text-align:left"><strong>输入单词</strong> $x_t$</td>
 <td style="text-align:center"><code>The</code></td>
 <td style="text-align:center"><code>quick</code></td>
 <td style="text-align:center"><code>brown</code></td>
@@ -152,26 +154,31 @@
 </tr>
 </tbody>
 </table></div>
+<ul>
+<li>一个单词的词性取决于它所处的<strong>上下文语境</strong>（context），而不仅仅取决于该单词本身。</li>
+</ul>
 <hr>
-<h3 id="slide-06-示例二语音转文本speech-to-text">Slide 06 · 示例二：语音转文本（Speech to Text）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-06.jpg" alt="Slide 06：语音转文本（Speech to text）波形切分与转录示例" loading="lazy" /><figcaption>Slide 06：语音转文本（Speech to text）波形切分与转录示例</figcaption></figure>
-<p>给定一段连续的音频信号（即便先做一个简化假设：我们已经知道每个单词的起止边界，并将每个音频片段映射为一个固定长度的特征向量描述符），目标是确定其对应的文字转录结果（Transcription）。</p>
-<p>幻灯片中部展示了一段语音波形图，由虚线按词边界切分为 6 段，分别对应课程名称的文本转录：<code>Deep</code> | <code>Learning</code> | <code>Systems</code> | <code>Algorithms</code> | <code>and</code> | <code>Implementation</code>。</p>
-<p>同样地，单词之间的上下文语境在语音识别中极其重要。如果缺乏强有力的序列语言上下文建模，糟糕的语音识别系统很容易把发音极其相近的 <code>&quot;recognize speech&quot;</code> 误识别为 <code>&quot;wreck a nice beach&quot;</code>（毁掉一个美丽的海滩）。</p>
+<h3 id="slide-06-示例语音转文本speech-to-text">Slide 06 · 示例：语音转文本（Speech to Text）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-06.jpg" alt="Slide 06：语音转文本示例" loading="lazy" /><figcaption>Slide 06：语音转文本示例</figcaption></figure>
+<p>给定一段音频信号（甚至假设我们已经预先知道单词边界，并将每一段音频映射为一个固定长度的向量描述符），确定其对应的<strong>文字转录</strong>（transcription）。</p>
+<p>幻灯片中部展示了一段位于灰色背景上的蓝色语音波形图，由 5 条黑色竖直虚线按词边界切分为 6 个音频片段，上方依次标出每个片段对应的转录单词：<code>Deep</code> | <code>Learning</code> | <code>Systems</code> | <code>Algorithms</code> | <code>and</code> | <code>Implementation</code>。</p>
+<ul>
+<li>同样地，单词所处的上下文语境在语音识别中极其重要（例如，任何糟糕的语音识别系统都可能把发音相近的 <code>&quot;recognize speech&quot;</code> 错听成 <code>&quot;wreck a nice beach&quot;</code>——“毁掉一片美丽的海滩”）。</li>
+</ul>
 <hr>
-<h3 id="slide-07-示例三自回归预测autoregressive-prediction">Slide 07 · 示例三：自回归预测（Autoregressive Prediction）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-07.jpg" alt="Slide 07：自回归预测（Autoregressive prediction）错位预测示意图" loading="lazy" /><figcaption>Slide 07：自回归预测（Autoregressive prediction）错位预测示意图</figcaption></figure>
-<p><strong>自回归预测（Autoregressive Prediction）</strong>是序列预测中一种尤为重要的特例：在每个时间步 $t$，模型要预测的目标输出正是<strong>序列中的下一个元素</strong>（即 $y_t^\star = x_{t+1}$）。</p>
-<p>自回归范式广泛应用于<strong>时间序列预测（Time Series Forecasting）</strong>、<strong>语言建模（Language Modeling）</strong>以及其他各类序列生成场景。幻灯片图示展示了逐词语言建模中输入序列与目标预测之间的错位一步关系：</p>
+<h3 id="slide-07-示例自回归预测autoregressive-prediction">Slide 07 · 示例：自回归预测（Autoregressive Prediction）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-07.jpg" alt="Slide 07：自回归预测示例" loading="lazy" /><figcaption>Slide 07：自回归预测示例</figcaption></figure>
+<p><strong>自回归预测</strong>（Autoregressive prediction）是序列预测中的一种特殊情形：在每个时间步，模型要预测的目标元素正是<strong>序列中的下一个元素</strong>（即 $y_t^\star = x_{t+1}$）。</p>
+<p>幻灯片中部图示展示了自回归语言建模的错位一步预测结构：底部输入单词按序列向右相连（<code>The</code> $\to$ <code>quick</code> $\to$ <code>brown</code> $\to$ <code>fox</code> $\to$ <code>jumped</code>），每个节点向上指向其下一个词的预测目标：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th style="text-align:left">时间步 $t$</th>
-<th style="text-align:center">$t=1$</th>
-<th style="text-align:center">$t=2$</th>
-<th style="text-align:center">$t=3$</th>
-<th style="text-align:center">$t=4$</th>
-<th style="text-align:center">$t=5$</th>
+<th style="text-align:center">$1$</th>
+<th style="text-align:center">$2$</th>
+<th style="text-align:center">$3$</th>
+<th style="text-align:center">$4$</th>
+<th style="text-align:center">$5$</th>
 </tr>
 </thead>
 <tbody>
@@ -184,7 +191,7 @@
 <td style="text-align:center"><code>jumped</code></td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>目标输出</strong> $y_t^\star$</td>
+<td style="text-align:left"><strong>预测目标</strong> $y_t^\star$</td>
 <td style="text-align:center"><code>quick</code></td>
 <td style="text-align:center"><code>brown</code></td>
 <td style="text-align:center"><code>fox</code></td>
@@ -193,29 +200,32 @@
 </tr>
 </tbody>
 </table></div>
+<ul>
+<li>这种建模范式在<strong>时间序列预测</strong>（time series forecasting）、<strong>语言建模</strong>（language modeling）以及其他诸多序列生成任务中极为常见。</li>
+</ul>
 <hr>
-<h2 id="二循环神经网络recurrent-neural-networks-rnns">二、循环神经网络（Recurrent Neural Networks, RNNs）</h2>
-<h3 id="slide-08-第二部分导览recurrent-neural-networks">Slide 08 · 第二部分导览：Recurrent Neural Networks</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-08.jpg" alt="Slide 08：大纲高亮第二部分——Recurrent neural networks" loading="lazy" /><figcaption>Slide 08：大纲高亮第二部分——Recurrent neural networks</figcaption></figure>
-<p>进入本讲第二部分：<strong>循环神经网络（Recurrent Neural Networks）</strong>。本部分将给出 RNN 的标准数学形式、随时间反向传播（BPTT）训练算法、深层堆叠结构，以及长序列下激活值与梯度爆炸/消失的实验与理论剖析。</p>
+<h2 id="二循环神经网络recurrent-neural-networks">二、循环神经网络（Recurrent Neural Networks）</h2>
+<h3 id="slide-08-章节导览循环神经网络">Slide 08 · 章节导览：循环神经网络</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-08.jpg" alt="Slide 08：大纲——循环神经网络" loading="lazy" /><figcaption>Slide 08：大纲——循环神经网络</figcaption></figure>
+<p>大纲高亮第二部分：<strong>循环神经网络</strong>（Recurrent neural networks），其余三部分置灰。本部分给出 RNN 的递推公式、BPTT 训练流程、深层堆叠结构，以及长序列下激活值与梯度的爆炸/消失分析。</p>
 <hr>
-<h3 id="slide-09-循环神经网络rnn的数学定义">Slide 09 · 循环神经网络（RNN）的数学定义</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-09.jpg" alt="Slide 09：循环神经网络（RNN）时间展开图与状态更新方程" loading="lazy" /><figcaption>Slide 09：循环神经网络（RNN）时间展开图与状态更新方程</figcaption></figure>
-<p><strong>循环神经网络（Recurrent Neural Networks, RNNs）</strong>在时间维度上维护一个<strong>隐状态（Hidden State）</strong> $h_t$，它是当前时刻输入 $x_t$ 与上一时刻隐状态 $h_{t-1}$ 的函数；同时基于当前隐状态计算输出 $y_t$：</p>
-<p>\[h_t = f\!\left(W_{hh} h_{t-1} + W_{hx} x_t + b_h\right)\]</p>
-<p>\[y_t = g\!\left(W_{yh} h_t + b_y\right)\]</p>
+<h3 id="slide-09-循环神经网络recurrent-neural-networks">Slide 09 · 循环神经网络（Recurrent Neural Networks）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-09.jpg" alt="Slide 09：循环神经网络结构与公式" loading="lazy" /><figcaption>Slide 09：循环神经网络结构与公式</figcaption></figure>
+<p><strong>循环神经网络</strong>（Recurrent neural networks, RNNs）随时间维护一个<strong>隐状态</strong>（hidden state），该隐状态是当前时刻输入与上一时刻隐状态的函数：</p>
+<p>\[h_t = f(W_{hh} h_{t-1} + W_{hx} x_t + b_h)\]</p>
+<p>\[y_t = g(W_{yh} h_t + b_y)\]</p>
 <p>其中：</p>
 <ul>
-<li>$f$ 与 $g$ 分别为隐层激活函数与输出激活函数；</li>
-<li>$W_{hh}$、$W_{hx}$、$W_{yh}$ 为跨所有时间步共享的权重矩阵（Weights）；</li>
-<li>$b_h$、$b_y$ 为对应的偏置项（Bias Terms）。</li>
+<li>$f$ 与 $g$ 为<strong>激活函数</strong>（activation functions）；</li>
+<li>$W_{hh}$、$W_{hx}$、$W_{yh}$ 为跨时间步共享的<strong>权重矩阵</strong>（weights）；</li>
+<li>$b_h$、$b_y$ 为<strong>偏置项</strong>（bias terms）。</li>
 </ul>
-<p>幻灯片左侧展示了按时间步展开的 RNN 计算图：初始隐状态 $h_0$ 传入 $h_1$，在每个时间步 $t$，$h_t$ 同时接收来自左侧的 $h_{t-1}$ 与来自下方的输入 $x_t$，并向上输出 $y_t$，同时将更新后的隐状态继续向右传递给下一时间步。</p>
+<p>幻灯片左侧给出了按时间步展开的 RNN 计算图：初始隐状态 $h_0$ 向右传入 $h_1$，随后隐状态沿时间轴依次递推 $h_1 \to h_2 \to h_3 \to \dots$；在每个时间步 $t \in \{1, 2, 3, \dots\}$，隐状态 $h_t$ 从下方接收当前输入 $x_t$，并向上计算输出 $y_t$。</p>
 <hr>
-<h3 id="slide-10-如何训练-rnn随时间反向传播bptt">Slide 10 · 如何训练 RNN：随时间反向传播（BPTT）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-10.jpg" alt="Slide 10：通过时间展开与自动微分训练 RNN 的 BPTT 伪代码" loading="lazy" /><figcaption>Slide 10：通过时间展开与自动微分训练 RNN 的 BPTT 伪代码</figcaption></figure>
-<p>给定长度为 $T$ 的输入序列与目标输出序列 $(x_1, \dots, x_T,\; y_1^\star, \dots, y_T^\star)$，我们可以使用<strong>随时间反向传播（Backpropagation Through Time, BPTT）</strong>来训练 RNN。</p>
-<p>在现代深度学习系统中，BPTT 的实现非常直接：只需将 RNN 沿着序列长度 $T$ <strong>展开（unroll）</strong>为一个前向计算图，累加每个时间步的损失，然后主要依赖<strong>自动微分（autodiff）</strong>引擎即可自动完成对所有共享参数的梯度计算。幻灯片给出的训练伪代码如下：</p>
+<h3 id="slide-10-如何训练-rnnhow-to-train-your-rnn">Slide 10 · 如何训练 RNN（How to Train Your RNN）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-10.jpg" alt="Slide 10：通过 BPTT 训练 RNN" loading="lazy" /><figcaption>Slide 10：通过 BPTT 训练 RNN</figcaption></figure>
+<p>给定一组长度为 $T$ 的输入序列与目标输出序列 $(x_1, \dots, x_T, y_1^\star, \dots, y_T^\star)$，我们可以使用<strong>随时间反向传播</strong>（backpropagation through time, BPTT）来训练 RNN。在现代深度学习框架中，这一过程本质上只是沿着序列长度将 RNN 展开（unrolling）为前向计算图，然后主要依赖<strong>自动微分</strong>（autodiff）完成反向传播求导。</p>
+<p>幻灯片给出的训练伪代码如下：</p>
 <pre><code class="hljs language-python">opt = Optimizer(params = (W_hh, W_hx, W_yh, b_h, b_y))
 h[<span class="hljs-number">0</span>] = <span class="hljs-number">0</span>
 l = <span class="hljs-number">0</span>
@@ -226,100 +236,111 @@ l = <span class="hljs-number">0</span>
 l.backward()
 opt.step()
 </code></pre>
+<p>由于所有时间步共享同一组参数 <code>(W_hh, W_hx, W_yh, b_h, b_y)</code>，调用 <code>l.backward()</code> 后，自动微分引擎会自动沿展开的计算图反向累积每个时间步对共享参数的梯度，最后由 <code>opt.step()</code> 执行参数更新。</p>
 <hr>
 <h3 id="slide-11-堆叠多层-rnnstacking-rnns">Slide 11 · 堆叠多层 RNN（Stacking RNNs）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-11.jpg" alt="Slide 11：多层堆叠 RNN 结构图——时间维度与网络深度二维展开" loading="lazy" /><figcaption>Slide 11：多层堆叠 RNN 结构图——时间维度与网络深度二维展开</figcaption></figure>
-<p>正如普通前馈神经网络可以通过堆叠线性层增加深度一样，多个 RNN 层也可以在纵向上堆叠在一起：将一层的隐单元输出作为下一层的输入，从而构成<strong>“深层”RNN（Deep RNNs）</strong>。</p>
-<p>如幻灯片右侧示意图所示：</p>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-11.jpg" alt="Slide 11：堆叠多层 RNN" loading="lazy" /><figcaption>Slide 11：堆叠多层 RNN</figcaption></figure>
 <ul>
-<li>底层输入序列 $x_1, x_2, x_3$ 送入第 1 层 RNN（隐状态沿时间递推 $h_0^{(1)} \to h_1^{(1)} \to h_2^{(1)} \to h_3^{(1)} \to \dots$）；</li>
-<li>第 1 层每个时间步的隐状态 $h_t^{(1)}$ 向上作为第 2 层对应时间步的输入，第 2 层自身也沿时间递推（$h_0^{(2)} \to h_1^{(2)} \to h_2^{(2)} \to h_3^{(2)} \to \dots$）；</li>
-<li>经过若干堆叠层（图中以垂直省略号表示）后，最终输出序列 $y_1, y_2, y_3$（注：幻灯片右上角节点文字把 $y_3$ 误印为 $y_2$）。</li>
+<li>与普通前馈神经网络一样，可以将多个 RNN 层堆叠在一起，把一层的隐单元输出作为下一层的输入，从而构成“<strong>深层</strong>”RNN（&quot;deep&quot; RNNs）。</li>
+<li>从实践角度来看，构建“<strong>非常深</strong>”（&quot;very deep&quot;）的 RNN 往往不如在其他架构中那样具有显著价值。</li>
 </ul>
-<blockquote>
-<p><strong>实践经验备注</strong>：从实际应用来看，构建“非常深”（Very Deep）的 RNN 所带来的收益，往往不如在其他架构（如深层卷积网络或 Transformer）中那样显著。</p>
-</blockquote>
-<hr>
-<h3 id="slide-12-激活与梯度爆炸exploding-activations-gradients">Slide 12 · 激活与梯度爆炸（Exploding Activations / Gradients）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-12.jpg" alt="Slide 12：ReLU RNN 在略大方差初始化下隐状态范数随时间步指数爆炸曲线" loading="lazy" /><figcaption>Slide 12：ReLU RNN 在略大方差初始化下隐状态范数随时间步指数爆炸曲线</figcaption></figure>
-<p>训练 RNN 面临的核心困难，与训练深层多层感知机（Deep MLP）非常相似。由于我们在长序列上展开并训练 RNN，如果权重或激活的尺度缩放不当，隐藏层激活值（以及反向传播中的梯度）将会随着序列长度<strong>无界地指数级增长</strong>。</p>
-<p>幻灯片左侧的对数坐标曲线与右侧实验说明展示了一组单层 ReLU RNN 的数值现象：</p>
+<p>幻灯片右侧的多层堆叠 RNN 结构图展示了时间维度与网络深度的二维展开：</p>
 <ul>
-<li><strong>实验设置</strong>：单层 ReLU 激活 RNN，循环权重初始化为 $W_{hh} \sim \mathcal{N}(0, 3/n)$。回顾此前课程（Lec 06），对于 ReLU 激活函数，保持前向方差稳定的“恰当（proper）”初始化方差为 $\sigma^2 = 2/n$。</li>
-<li><strong>曲线现象</strong>：横轴为时间步 $t \in [0, 200]$，纵轴为隐单元向量的二范数 $\|h_t\|_2$（对数坐标）。尽管初始化方差仅略高于 $2/n$，随着时间步推进，$\|h_t\|_2$ 仍单调攀升，迅速突破 $10^2$、$10^4$ 直至超过 $10^6$，产生剧烈的激活与梯度爆炸。</li>
+<li>底部输入序列 $x_1, x_2, x_3$ 分别向上进入第 1 层隐状态 $h_1^{(1)}, h_2^{(1)}, h_3^{(1)}$，第 1 层自身从 $h_0^{(1)}$ 起沿时间横向递推：$h_0^{(1)} \to h_1^{(1)} \to h_2^{(1)} \to h_3^{(1)} \to \dots$；</li>
+<li>第 1 层各时刻的隐状态 $h_t^{(1)}$ 向上作为第 2 层对应时刻的输入，第 2 层同样从 $h_0^{(2)}$ 起沿时间横向递推：$h_0^{(2)} \to h_1^{(2)} \to h_2^{(2)} \to h_3^{(2)} \to \dots$；</li>
+<li>再向上经竖直省略号表示其余堆叠层，最终输出 $y_1, y_2, y_3$（注：原幻灯片右上角将第 3 个输出节点 $y_3$ 误印为 $y_2$）。</li>
 </ul>
 <hr>
-<h3 id="slide-13-激活与梯度消失vanishing-activation-gradients">Slide 13 · 激活与梯度消失（Vanishing Activation / Gradients）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-13.jpg" alt="Slide 13：ReLU RNN 在偏小方差初始化下早期输入信息随时间步指数衰减曲线" loading="lazy" /><figcaption>Slide 13：ReLU RNN 在偏小方差初始化下早期输入信息随时间步指数衰减曲线</figcaption></figure>
-<p>同理，如果循环权重稍微偏小，来自早期输入的信息就会随着时间推移迅速衰减——而<strong>“长程依赖（long range dependencies）”</strong>恰恰是我们在序列建模中最希望捕捉的核心规律。</p>
-<p>幻灯片展示了对应的另一组数值实验结果：</p>
+<h3 id="slide-12-激活与梯度爆炸exploding-activationsgradients">Slide 12 · 激活与梯度爆炸（Exploding Activations/Gradients）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-12.jpg" alt="Slide 12：激活与梯度爆炸" loading="lazy" /><figcaption>Slide 12：激活与梯度爆炸</figcaption></figure>
 <ul>
-<li><strong>实验设置</strong>：单层 ReLU 激活 RNN，循环权重初始化为 $W_{hh} \sim \mathcal{N}(0, 1.5/n)$；<strong>仅在时间步 $t=1$ 处提供非零输入</strong>，后续时间步输入为零，以此观察初始输入信息随时间的衰减过程。</li>
-<li><strong>曲线现象</strong>：横轴为时间步 $t \in [0, 200]$，纵轴为隐单元二范数 $\|h_t\|_2$（对数坐标）。曲线呈直线下降（即指数级衰减），从 $10^1$ 依次跌破 $10^{-4}$、$10^{-9}$、$10^{-14}$，在 $t \approx 185$ 至 $200$ 处降至 $10^{-19}$ 量级以下，早期输入信息几乎完全消逝。</li>
+<li>训练 RNN 所面临的挑战与训练深层多层感知机（deep MLP）非常相似。</li>
+<li>由于我们在长序列上训练 RNN，如果 RNN 的权重或激活尺度设置不当，隐藏层激活值（以及相应的反向传播梯度）就会随序列长度<strong>无界增长</strong>（grow unboundedly）。</li>
+</ul>
+<p>幻灯片下方展示了单层 ReLU RNN 的数值实验与曲线：</p>
+<ul>
+<li><strong>右侧实验配置</strong>：使用 ReLU 激活函数的单层 RNN，循环权重初始化为 $W_{hh} \sim \mathcal{N}(0, 3/n)$。回顾前序课程（初始化分析），对于 ReLU 激活函数，维持前向方差稳定的“恰当”（&quot;proper&quot;）初始化方差应为 $\sigma^2 = 2/n$。</li>
+<li><strong>左侧曲线现象</strong>：横轴为时间步 <code>Time step t</code>（$0$ 至 $200$），纵轴为隐单元二范数 <code>Norm of hidden unit</code> $\|h_t\|_2$（对数刻度，标注 $10^2$、$10^4$、$10^6$）。即便初始化方差仅略高于 $2/n$，$\|h_t\|_2$ 仍随时间步近似呈指数级单调飙升，至 $t = 200$ 时超过 $10^6$，引发严重的激活与梯度爆炸。</li>
 </ul>
 <hr>
-<h3 id="slide-14-替代激活函数能解决问题吗alternative-activations">Slide 14 · 替代激活函数能解决问题吗？（Alternative Activations）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-14.jpg" alt="Slide 14：Sigmoid 与 Tanh 有界激活函数曲线及其饱和区梯度消失困境" loading="lazy" /><figcaption>Slide 14：Sigmoid 与 Tanh 有界激活函数曲线及其饱和区梯度消失困境</figcaption></figure>
-<p>ReLU 的一个明显问题是它的输出可以无界增长；那么，改用<strong>有界激活函数（Bounded Activations）</strong>（如 $\mathrm{sigmoid}$ 或 $\tanh$）能否“修复”上述问题呢？</p>
-<p>幻灯片展示了两个常见有界激活函数在 $x \in [-5, 5]$ 上的函数图像与定义：</p>
+<h3 id="slide-13-激活与梯度消失vanishing-activationgradients">Slide 13 · 激活与梯度消失（Vanishing Activation/Gradients）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-13.jpg" alt="Slide 13：激活与梯度消失" loading="lazy" /><figcaption>Slide 13：激活与梯度消失</figcaption></figure>
+<p>同理，如果权重过小，来自早期输入的信息就会随时间迅速衰减——而<strong>长程依赖</strong>（&quot;long range&quot; dependencies）恰恰是我们使用序列模型最希望建模的核心关系。</p>
+<p>幻灯片下方展示了权重偏小情形下的对比实验：</p>
+<ul>
+<li><strong>右侧实验配置</strong>：使用 ReLU 激活函数的单层 RNN，循环权重初始化为 $W_{hh} \sim \mathcal{N}(0, 1.5/n)$；此处<strong>仅在时间步 $1$ 提供非零输入</strong>，以观测关于该初始输入的信息如何随时间衰减。</li>
+<li><strong>左侧曲线现象</strong>：横轴为时间步 <code>Time step t</code>（$0$ 至 $200$），纵轴为隐单元二范数 $\|h_t\|_2$（对数刻度，标注 $10^1$、$10^{-4}$、$10^{-9}$、$10^{-14}$、$10^{-19}$）。曲线在对数坐标下几乎呈一条直线向下衰减，至 $t \approx 185$ 时已跌破 $10^{-19}$ 并触底消失，早期输入携带的信息在长序列中几乎完全丢失。</li>
+</ul>
+<hr>
+<h3 id="slide-14-替代激活函数alternative-activations">Slide 14 · 替代激活函数（Alternative Activations）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-14.jpg" alt="Slide 14：替代激活函数" loading="lazy" /><figcaption>Slide 14：替代激活函数</figcaption></figure>
+<p>ReLU 的一个显而易见的问题是其输出可以无界增长；那么，改用<strong>有界激活函数</strong>（bounded activations）能否“修复”上述问题？</p>
+<p>幻灯片中部并排展示了两种经典有界激活函数在 $x \in [-5, 5]$ 上的函数曲线与数学定义：</p>
 <p>\[\mathrm{sigmoid}(x) = \frac{1}{1 + e^{-x}}, \qquad \tanh(x) = \frac{e^x - e^{-x}}{e^x + e^{-x}}\]</p>
-<p>其中 $\mathrm{sigmoid}(x) \in (0, 1)$，而 $\tanh(x) \in (-1, 1)$，两端均趋于平缓。</p>
-<p><strong>结论是否定的（No）</strong>：为了不让激活值和梯度随时间迅速消失，我们必须把权重设置得足够大；而较大的权重又必然将预激活值推入 $\mathrm{sigmoid}$ 或 $\tanh$ 的<strong>饱和区（&quot;saturating&quot; regions）</strong>。在饱和区内，激活函数的导数非常接近于 $0$，因此反向传播时<strong>仍然会遭遇梯度消失（still have vanishing gradients）</strong>。</p>
-<hr>
-<h2 id="三长短期记忆网络long-short-term-memory-lstms">三、长短期记忆网络（Long Short-Term Memory, LSTMs）</h2>
-<h3 id="slide-15-第三部分导览lstms">Slide 15 · 第三部分导览：LSTMs</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-15.jpg" alt="Slide 15：大纲高亮第三部分——LSTMs" loading="lazy" /><figcaption>Slide 15：大纲高亮第三部分——LSTMs</figcaption></figure>
-<p>进入本讲第三部分：<strong>长短期记忆网络（LSTMs）</strong>。本部分将分两步拆解 LSTM 单元的构造，揭示其缓解梯度消失的本质原因，并回顾其在字符级序列生成中的经典成果。</p>
-<hr>
-<h3 id="slide-16-lstm-第一步拆分隐状态与细胞状态">Slide 16 · LSTM 第一步：拆分隐状态与细胞状态</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-16.jpg" alt="Slide 16：LSTM 状态拆分示意图——从单一隐状态拆分为隐状态 h_t 与细胞状态 c_t" loading="lazy" /><figcaption>Slide 16：LSTM 状态拆分示意图——从单一隐状态拆分为隐状态 h_t 与细胞状态 c_t</figcaption></figure>
-<p><strong>长短期记忆（Long Short-Term Memory, LSTM）</strong>单元是一种特殊形式的隐单元更新结构，旨在规避标准 RNN 的部分训练难题（原幻灯片文字误印为 &quot;vanilla LSTMs&quot;，实际意指 vanilla RNNs）。</p>
-<p><strong>第一步（Step 1）</strong>：将原本单一的隐单元拆分为两个分量——它们在术语上（有些令人困惑地）分别被称为<strong>隐状态（hidden state, $h_t$）</strong>与<strong>细胞状态（cell state, $c_t$）</strong>。</p>
-<p>幻灯片底部的对比图示清晰展示了这一结构演进：</p>
 <ul>
-<li>左侧为标准 RNN，时间步间仅传递单一状态 $h_0 \to h_1 \to h_2 \to h_3 \to \dots$；</li>
-<li>经蓝色箭头变换后，右侧 LSTM 的每个时间步状态单元内部用虚线上下分隔为两部分（上为 $h_t$、下为 $c_t$），构成 $(h_0, c_0) \to (h_1, c_1) \to (h_2, c_2) \to (h_3, c_3) \to \dots$ 的双分量状态传递链。</li>
+<li><strong>左图</strong>：$\mathrm{sigmoid}(x)$ 的值域为 $(0, 1)$，在 $x = 0$ 处取 $0.5$，在 $x \to \pm 5$ 处曲线趋于平缓。</li>
+<li><strong>右图</strong>：$\tanh(x)$ 的值域为 $(-1, 1)$，过原点 $(0, 0)$，在 $x \to \pm 5$ 处同样迅速趋于平缓。</li>
+</ul>
+<p><strong>结论是否定的（No）</strong>：为了构造足够大的权重以避免激活值和梯度消失，预激活值必然会落入激活函数的<strong>饱和区</strong>（&quot;saturating&quot; regions），而在饱和区内激活函数的导数极其微小 $\Longrightarrow$ <strong>仍然会遭遇梯度消失</strong>（still have vanishing gradients）。</p>
+<hr>
+<h2 id="三长短期记忆网络lstms">三、长短期记忆网络（LSTMs）</h2>
+<h3 id="slide-15-章节导览lstms">Slide 15 · 章节导览：LSTMs</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-15.jpg" alt="Slide 15：大纲——LSTMs" loading="lazy" /><figcaption>Slide 15：大纲——LSTMs</figcaption></figure>
+<p>大纲高亮第三部分：<strong>长短期记忆网络</strong>（LSTMs），其余三部分置灰。本部分拆解 LSTM 单元的状态划分与门控更新方程，说明其缓解梯度消失的本质机制，并展示经典的字符级序列生成案例。</p>
+<hr>
+<h3 id="slide-16-长短期记忆网络第一步拆分隐状态与细胞状态">Slide 16 · 长短期记忆网络：第一步（拆分隐状态与细胞状态）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-16.jpg" alt="Slide 16：LSTM 第一步——拆分隐状态与细胞状态" loading="lazy" /><figcaption>Slide 16：LSTM 第一步——拆分隐状态与细胞状态</figcaption></figure>
+<p><strong>长短期记忆</strong>（Long short term memory, LSTM）单元是一种特殊形式的隐单元更新方式，可以规避标准 RNN 的（部分）训练问题（注：原幻灯片将 &quot;vanilla RNNs&quot; 笔误写作 &quot;vanilla LSTMs&quot;）。</p>
+<ul>
+<li><strong>第一步（Step 1）</strong>：将隐单元拆分为两个分量，它们被（有些令人困惑地）分别称为<strong>隐状态</strong>（<em>hidden state<em>）与<strong>细胞状态</strong>（</em>cell state</em>）。</li>
+</ul>
+<p>幻灯片底部图示通过蓝色向右箭头对比了标准 RNN 与 LSTM 的状态结构：</p>
+<ul>
+<li><strong>左侧标准 RNN</strong>：时间步之间仅传递单一隐状态 $h_0 \to h_1 \to h_2 \to h_3 \to \dots$，接收输入 $x_1, x_2, x_3$ 并输出 $y_1, y_2, y_3$。</li>
+<li><strong>右侧 LSTM</strong>：每个时间步的状态单元由一条水平虚线划分为上下两部分，上方为隐状态 $h_t$，下方为细胞状态 $c_t$，沿时间步共同传递 $(h_0, c_0) \to (h_1, c_1) \to (h_2, c_2) \to (h_3, c_3) \to \dots$。</li>
 </ul>
 <hr>
-<h3 id="slide-17-lstm-第二步四门控更新方程">Slide 17 · LSTM 第二步：四门控更新方程</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-17.jpg" alt="Slide 17：LSTM 四门控更新方程与隐状态/细胞状态计算图" loading="lazy" /><figcaption>Slide 17：LSTM 四门控更新方程与隐状态/细胞状态计算图</figcaption></figure>
-<p><strong>第二步（Step 2）</strong>：采用一组非常特定的公式来更新隐状态 $h_t$ 和细胞状态 $c_t$（并顺带引入了诸如“遗忘门（forget gate）”、“输入门（input gate）”、“输出门（output gate）”等命名）：</p>
+<h3 id="slide-17-长短期记忆网络第二步门控更新方程">Slide 17 · 长短期记忆网络：第二步（门控更新方程）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-17.jpg" alt="Slide 17：LSTM 第二步——门控更新方程" loading="lazy" /><figcaption>Slide 17：LSTM 第二步——门控更新方程</figcaption></figure>
+<ul>
+<li><strong>第二步（Step 2）</strong>：采用一组非常特定的公式来更新隐状态 $h_t$ 和细胞状态 $c_t$（并顺带引入了诸如“遗忘门（forget gate）”、“输入门（input gate）”、“输出门（output gate）”等名称）：</li>
+</ul>
 <p>\[\begin{bmatrix} i_t \\ f_t \\ g_t \\ o_t \end{bmatrix} = \begin{pmatrix} \mathrm{sigmoid} \\ \mathrm{sigmoid} \\ \tanh \\ \mathrm{sigmoid} \end{pmatrix} \!\left( W_{hh} h_{t-1} + W_{hx} x_t + b_h \right)\]</p>
 <p>\[c_t = c_{t-1} \circ f_t + i_t \circ g_t\]</p>
 <p>\[h_t = \tanh(c_t) \circ o_t\]</p>
 <p>其中：</p>
 <ul>
-<li>$i_t$ 为<strong>输入门（Input Gate）</strong>，$f_t$ 为<strong>遗忘门（Forget Gate）</strong>，$g_t$ 为候选细胞更新（Cell Gate / Candidate），$o_t$ 为<strong>输出门（Output Gate）</strong>；</li>
+<li>$i_t$ 为<strong>输入门</strong>（input gate），$f_t$ 为<strong>遗忘门</strong>（forget gate），$g_t$ 为候选细胞更新项（gate / candidate），$o_t$ 为<strong>输出门</strong>（output gate）；</li>
 <li>符号 $\circ$ 表示逐元素乘积（Hadamard 积）；</li>
-<li>四个门控的线性变换合并为一次矩阵运算 $W_{hh} h_{t-1} + W_{hx} x_t + b_h$，再按通道块分别施加 $\mathrm{sigmoid}$ 或 $\tanh$ 非线性激活。</li>
+<li>四个门控的线性投影合并在同一次矩阵乘法 $W_{hh} h_{t-1} + W_{hx} x_t + b_h$ 中完成，再按块分别施加 $\mathrm{sigmoid}$ 或 $\tanh$ 激活。</li>
 </ul>
-<p>对于初次接触这些公式的读者而言，这组设计乍看之下显得繁复且令人困惑（正如幻灯片右下角特意标出的 <code>?????</code>）。</p>
+<p>幻灯片左侧延续了 Slide 16 的 LSTM 时间展开示意图（每步传递 $(h_t, c_t)$、接收 $x_t$、输出 $y_t$），右侧公式下方特意标出 <code>?????</code>，形象反映初次接触这组复杂门控方程时的直觉困惑。</p>
 <hr>
-<h3 id="slide-18-为什么-lstm-能够奏效why-do-lstms-work">Slide 18 · 为什么 LSTM 能够奏效？（Why Do LSTMs Work?）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-18.jpg" alt="Slide 18：红框标出细胞状态加法更新公式并解释为何 LSTM 不易发生梯度消失" loading="lazy" /><figcaption>Slide 18：红框标出细胞状态加法更新公式并解释为何 LSTM 不易发生梯度消失</figcaption></figure>
-<p>围绕“如何理解 LSTM 的工作原理”，学界和社区曾涌现出数不清的论文与博客文章（主讲人坦言，他认为其中绝大多数直觉解释并没有真正帮到理解）。</p>
-<p>事实上，LSTM 之所以有效的关键完全集中在幻灯片中<strong>用红框高亮标出的这一行公式</strong>上：</p>
+<h3 id="slide-18-为什么-lstm-有效why-do-lstms-work">Slide 18 · 为什么 LSTM 有效？（Why Do LSTMs Work?）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-18.jpg" alt="Slide 18：LSTM 有效性的核心原因" loading="lazy" /><figcaption>Slide 18：LSTM 有效性的核心原因</figcaption></figure>
+<p>关于“理解 LSTM 如何工作”的论文和博客文章似乎无穷无尽（主讲人坦言，他认为其中大多数并没有多大帮助）。</p>
+<p>幻灯片左侧重新列出 LSTM 的三行更新公式，并用<strong>红色方框</strong>高亮圈出第二行细胞状态更新方程，右侧文本以黑色箭头直指这一红框：</p>
 <p>\[c_t = c_{t-1} \circ f_t + i_t \circ g_t\]</p>
-<p>其核心机制如下：</p>
-<ol>
-<li><strong>缩放叠加构造</strong>：我们首先用 $f_t \in [0, 1]^n$ 对上一时刻的细胞状态 $c_{t-1}$ 进行按元素缩放，然后再向其<strong>加上</strong>一个新的增量项 $i_t \circ g_t$，以此形成当前的细胞状态 $c_t$。</li>
-<li><strong>饱和区反而无损透传</strong>：最为关键的是，当遗忘门 $f_t$ 的 $\mathrm{sigmoid}$ 激活进入“饱和区”并趋近于 $1$ 时，非但不会阻碍信息传播，反而会将 $c_{t-1}$ <strong>原封不动地直接传递下去</strong>（前向信息无损保留，反向梯度也近乎以恒等路径直接穿过）。</li>
-<li><strong>结论</strong>：在比传统激活 RNN <strong>宽得多（wider）的权重范围内</strong>，LSTM 都不会遭受严重的梯度消失问题。</li>
-</ol>
+<p><strong>关键就在于这一行</strong>（The key is this line here）：</p>
+<ul>
+<li>我们先对上一时刻的细胞状态 $c_{t-1}$ 进行缩放（记住 $f_t \in [0, 1]^n$），再向其<strong>加上</strong>一个增量项 $i_t \circ g_t$，以此构造 $c_t$；</li>
+<li>最为关键的是，当遗忘门 $f_t$ 的 $\mathrm{sigmoid}$ 激活在 $1$ 处进入“饱和”状态时，它不会扼杀信号，反而会将 $c_{t-1}$ <strong>原封不动地直接传递过去</strong>（pass through $c_{t-1}$ untouched）；</li>
+<li>$\Longrightarrow$ 因此，在比传统 RNN <strong>更宽范围</strong>（wide(r) range）的权重取值下，LSTM 都不会遭受梯度消失问题。</li>
+</ul>
 <hr>
-<h3 id="slide-19-著名的-lstm-历史节点karpathy-博客与引用量跃升">Slide 19 · 著名的 LSTM 历史节点：Karpathy 博客与引用量跃升</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-19.jpg" alt="Slide 19：Andrej Karpathy 2015 年经典博客链接与 Sepp Hochreiter 年度引用量曲线" loading="lazy" /><figcaption>Slide 19：Andrej Karpathy 2015 年经典博客链接与 Sepp Hochreiter 年度引用量曲线</figcaption></figure>
+<h3 id="slide-19-著名的-lstm-案例karpathy-博客与引用拐点">Slide 19 · 著名的 LSTM 案例：Karpathy 博客与引用拐点</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-19.jpg" alt="Slide 19：Karpathy 博客与 Sepp Hochreiter 年度引用量" loading="lazy" /><figcaption>Slide 19：Karpathy 博客与 Sepp Hochreiter 年度引用量</figcaption></figure>
 <p>本页回顾了 LSTM 发展史上一篇极具影响力的著名博客文章：</p>
 <ul>
-<li><strong>博客链接</strong>：<a href="http://karpathy.github.io/2015/05/21/rnn-effectiveness/"><code>http://karpathy.github.io/2015/05/21/rnn-effectiveness/</code></a>（Andrej Karpathy 撰写于 2015 年 5 月的 <em>The Unreasonable Effectiveness of Recurrent Neural Networks</em>）。</li>
+<li><strong>博客链接</strong>：<a href="http://karpathy.github.io/2015/05/21/rnn-effectiveness/"><code>http://karpathy.github.io/2015/05/21/rnn-effectiveness/</code></a>（Andrej Karpathy 于 2015 年 5 月发表的 <em>The Unreasonable Effectiveness of Recurrent Neural Networks</em>）。</li>
 </ul>
-<p>幻灯片下方展示了 LSTM 提出者之一 <strong>Sepp Hochreiter</strong>（Johannes Kepler University 机器学习研究所）的 Google Scholar 年度引用量柱状图（2012–2022 年，2021 年峰值接近每年 24,000 次引用），并用箭头标出 <code>&quot;Andrej's blog post&quot;</code> 指向 <strong>2015 年</strong>的柱条——直观呈现了 2015 年这篇博客发表之后，社区对 RNN/LSTM 的关注度与相关研究引用量迎来爆发式增长的拐点。</p>
+<p>幻灯片下方展示了 LSTM 共同提出者 <strong>Sepp Hochreiter</strong>（Johannes Kepler University, Institute for Machine Learning，研究领域标注为 Machine Learning、Deep Learning、Artificial Intelligence）的 Google Scholar 个人主页与年度引用量柱状图（<code>Citations per year</code>，横轴涵盖 2012–2022 年，纵轴刻度 0 至 24,000，2021 年峰值接近 24,000 次）。图中用黑色箭头将文字 <code>&quot;Andrej's blog post&quot;</code> 指向 <strong>2015 年</strong>对应的柱条——直观呈现了 2015 年这篇博客发布后，LSTM 的研究热度与引用量随时间爆发式增长的历史拐点。</p>
 <hr>
-<h3 id="slide-20-著名的-lstm-生成案例linux-源码与-latex-论文">Slide 20 · 著名的 LSTM 生成案例：Linux 源码与 LaTeX 论文</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-20.jpg" alt="Slide 20：字符级自回归 LSTM 在 Linux 内核源码与 LaTeX 数学论文上的生成样本" loading="lazy" /><figcaption>Slide 20：字符级自回归 LSTM 在 Linux 内核源码与 LaTeX 数学论文上的生成样本</figcaption></figure>
-<p>本页展示了上述博客中两个广为人知的字符级（character-by-character）自回归 LSTM 生成案例：</p>
+<h3 id="slide-20-著名的-lstm-生成样本linux-源码与-latex-论文">Slide 20 · 著名的 LSTM 生成样本：Linux 源码与 LaTeX 论文</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-20.jpg" alt="Slide 20：字符级 LSTM 生成的 Linux 源码与 LaTeX 论文" loading="lazy" /><figcaption>Slide 20：字符级 LSTM 生成的 Linux 源码与 LaTeX 论文</figcaption></figure>
+<p>本页展示了上述博客中两个经典的<strong>逐字符自回归模型</strong>（character-by-character autoregressive model）生成样本：</p>
 <ol>
-<li><strong>在 Linux 内核源代码上训练的逐字符自回归模型（左图）</strong>：模型逐字符预测下一个字符，不仅学会了英文注释语法、C 语言函数签名与变量声明，还自发掌握了缩进对齐与成对大括号的嵌套闭合。幻灯片左侧展示的生成样本原文如下：</li>
+<li><strong>在 Linux 源代码上训练的逐字符自回归模型生成结果（左图蓝色代码框）</strong>：</li>
 </ol>
 <pre><code class="hljs language-c"><span class="hljs-comment">/*
  * Increment the size file of the new incorrect
@@ -344,59 +365,64 @@ opt.step()
     setup_works = <span class="hljs-literal">true</span>;
     ...
 </code></pre>
+<p>尽管代码注释与函数逻辑并不具备真实的内核含义，但模型仅通过逐字符预测，就自发学会了 C 语言块注释语法、函数声明、嵌套 <code>if</code>/<code>else</code> 分支、<code>goto</code> 语句、结构体指针访问、代码缩进以及成对大括号的正确闭合。</p>
 <ol start="2">
-<li><strong>在 LaTeX 源代码上训练的模型（右图）</strong>：右图展示了由 LSTM 逐字符生成并经 LaTeX 编译后的两页数学论文样张，包含格式工整的 <code>Lemma 0.1</code>、<code>Lemma 0.2</code>、<code>Lemma 0.3</code>、推导证明（<code>Proof</code>）环境与复杂的代数几何公式排版。</li>
+<li><strong>在 LaTeX 源代码上训练的模型生成结果（右图两页论文截图，底部注释：<code>... trained on Latex source code</code>）</strong>：</li>
 </ol>
+<p>右图展示了由逐字符 LSTM 生成并可直接编译排版的代数几何风格数学论文样张，包含结构工整的 <code>Lemma 0.1</code>、<code>Lemma 0.2</code>、<code>Lemma 0.3</code>、证明环境（<code>Proof.</code> 与证毕符号 $\square$）、居中数学公式（如 $S = \mathrm{Spec}(R) = U \times_X U \times_X U$、$U = \bigcup U_i \times_{S_i} U_i$、$D(\mathcal{O}_{X'}) = \mathcal{O}_X(D)$）以及未定义标签产生的交叉引用占位符（如 <code>Lemma ??</code>）。</p>
 <hr>
 <h2 id="四超越简单序列模型beyond-quotsimplequot-sequential-models">四、超越“简单”序列模型（Beyond &quot;Simple&quot; Sequential Models）</h2>
-<h3 id="slide-21-第四部分导览beyond-quotsimplequot-sequential-models">Slide 21 · 第四部分导览：Beyond &quot;Simple&quot; Sequential Models</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-21.jpg" alt="Slide 21：大纲高亮第四部分——Beyond &quot;simple&quot; sequential models" loading="lazy" /><figcaption>Slide 21：大纲高亮第四部分——Beyond &quot;simple&quot; sequential models</figcaption></figure>
-<p>进入本讲第四部分：<strong>超越“简单”序列模型（Beyond &quot;simple&quot; sequential models）</strong>。在标准逐帧对齐预测之外，我们将了解如何组合多个 RNN/LSTM 模块来应对不等长翻译与全局上下文建模任务。</p>
+<h3 id="slide-21-章节导览超越简单序列模型">Slide 21 · 章节导览：超越“简单”序列模型</h3>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-21.jpg" alt="Slide 21：大纲——超越“简单”序列模型" loading="lazy" /><figcaption>Slide 21：大纲——超越“简单”序列模型</figcaption></figure>
+<p>大纲高亮第四部分：<strong>超越“简单”序列模型</strong>（Beyond &quot;simple&quot; sequential models），前三部分置灰。本部分介绍如何通过组合多个 RNN/LSTM 模块来解决不等长序列翻译与双向上下文建模问题。</p>
 <hr>
 <h3 id="slide-22-序列到序列模型sequence-to-sequence-models">Slide 22 · 序列到序列模型（Sequence-to-Sequence Models）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-22.jpg" alt="Slide 22：用于机器翻译的序列到序列（Seq2Seq）编码器-解码器架构图" loading="lazy" /><figcaption>Slide 22：用于机器翻译的序列到序列（Seq2Seq）编码器-解码器架构图</figcaption></figure>
-<p>为了直观展示 RNN/LSTM 在“简单”对齐序列预测之外的能力，考虑<strong>跨语言机器翻译（Language Translation）</strong>任务——源语言句子和目标语言句子的长度往往不同，词序也不一一对应。</p>
-<p>我们可以将<strong>两个 RNN 串联在一起</strong>，构成经典的<strong>序列到序列（Sequence-to-Sequence, Seq2Seq）</strong>架构：</p>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-22.jpg" alt="Slide 22：序列到序列模型" loading="lazy" /><figcaption>Slide 22：序列到序列模型</figcaption></figure>
 <ul>
-<li><strong>编码器（Encoder）RNN</strong>：仅负责逐词读取源语言序列并更新隐状态，最终生成一个概括整句语义的最终隐状态（此阶段<strong>不计算损失函数</strong>）；</li>
-<li><strong>解码器（Decoder）RNN</strong>：接收编码器的最终隐状态作为自身的初始隐状态，随后仅负责自回归地逐步生成目标语言序列，直至生成终止符 <code>&lt;STOP&gt;</code>。</li>
+<li>为了简要展示 RNN/LSTM 在“简单”对齐序列预测之外还能完成哪些任务，考虑<strong>跨语言机器翻译</strong>（translate between languages）任务。</li>
+<li>我们可以将<strong>两个 RNN 串联在一起</strong>：第一个 RNN “仅”负责处理输入序列并生成一个最终隐状态（即该阶段没有损失函数）；随后第二部分接收该隐状态作为自身的初始隐状态，并“仅”负责生成目标序列。</li>
 </ul>
-<p>幻灯片右侧示意图展示了英语到西班牙语的翻译流程（源句 5 步隐状态 $h_1 \to \dots \to h_5$，其中 $h_5$ 传递给解码器初始状态 $h_6$，再逐步递推至 $h_{11}$ 生成 6 个输出单元）：</p>
+<p>幻灯片右侧架构图展示了英语翻译为西班牙语的<strong>序列到序列</strong>（Sequence-to-Sequence, Seq2Seq）前向流程：</p>
+<ul>
+<li><strong>下半部（编码阶段）</strong>：逐词输入源句及终止标记，依次向上传入并横向递推隐状态 $h_1 \to h_2 \to h_3 \to h_4 \to h_5$（无输出与损失计算）。</li>
+<li><strong>状态桥接</strong>：一条折线箭头从编码器最终隐状态 $h_5$ 的顶部引出，连接到解码器首个隐状态 $h_6$ 的底部，将整句源语言语义传入解码阶段。</li>
+<li><strong>上半部（解码阶段）</strong>：解码器隐状态沿 $h_6 \to h_7 \to h_8 \to h_9 \to h_{10} \to h_{11}$ 递推，并分别向上输出目标译文单词直至 <code>&lt;STOP&gt;</code>。</li>
+</ul>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th style="text-align:left">阶段</th>
-<th style="text-align:left">角色与隐状态流</th>
+<th style="text-align:left">隐状态递推路径</th>
 <th style="text-align:left">序列内容</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="text-align:left"><strong>编码阶段（Encoder）</strong></td>
-<td style="text-align:left">输入推进隐状态 $h_1 \to h_2 \to h_3 \to h_4 \to h_5$（无损失）</td>
+<td style="text-align:left"><strong>编码器（输入序列，5 步）</strong></td>
+<td style="text-align:left">$h_1 \to h_2 \to h_3 \to h_4 \to h_5$（无损失）</td>
 <td style="text-align:left"><code>Translating</code> $\to$ <code>language</code> $\to$ <code>is</code> $\to$ <code>difficult</code> $\to$ <code>&lt;STOP&gt;</code></td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>解码阶段（Decoder）</strong></td>
-<td style="text-align:left">以 $h_5$ 初始化 $h_6$，递推 $h_6 \to \dots \to h_{11}$ 自回归输出</td>
+<td style="text-align:left"><strong>解码器（输出序列，6 步）</strong></td>
+<td style="text-align:left">$h_5$ 传入 $h_6$，递推 $h_6 \to h_7 \to h_8 \to h_9 \to h_{10} \to h_{11}$</td>
 <td style="text-align:left"><code>Traducir</code> $\to$ <code>un</code> $\to$ <code>idioma</code> $\to$ <code>es</code> $\to$ <code>difícil</code> $\to$ <code>&lt;STOP&gt;</code></td>
 </tr>
 </tbody>
 </table></div>
 <hr>
 <h3 id="slide-23-双向循环神经网络bidirectional-rnns">Slide 23 · 双向循环神经网络（Bidirectional RNNs）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec15/slide-23.jpg" alt="Slide 23：双向循环神经网络（Bidirectional RNN）正向与反向双层传播示意图" loading="lazy" /><figcaption>Slide 23：双向循环神经网络（Bidirectional RNN）正向与反向双层传播示意图</figcaption></figure>
-<p>标准单向 RNN 在时间步 $t$ 预测 $y_t$ 时，<strong>只能利用截至时刻 $t$ 为止的序列信息</strong>（即 $x_1, \dots, x_t$）：</p>
+<figure class="book-figure"><img src="../assets/slides/lec15/slide-23.jpg" alt="Slide 23：双向循环神经网络" loading="lazy" /><figcaption>Slide 23：双向循环神经网络</figcaption></figure>
+<p>标准 RNN 在预测 $y_t$ 时<strong>只能</strong>（<em>only</em>）利用截至时刻 $t$ 为止的序列信息：</p>
 <ul>
-<li><strong>有时这是理想的</strong>：例如自回归语言模型，模型在生成当前词时绝不能提前看到未来的词；</li>
-<li><strong>但有时这是不理想的</strong>：例如机器翻译的源句编码（以及词性标注、离线语音识别等），我们希望在每个位置都能利用<strong>整个（&quot;whole&quot;）</strong>输入序列的前后文信息。</li>
+<li><strong>有时这是合乎预期的</strong>：例如自回归模型（autoregressive models），预测当前元素时不能提前看到未来信息；</li>
+<li><strong>但有时这是不合乎预期的</strong>：例如语言翻译（language translation），在编码阶段我们希望利用“<strong>整个</strong>”（&quot;whole&quot;）输入序列的上下文信息。</li>
 </ul>
-<p><strong>双向循环神经网络（Bidirectional RNNs）</strong>通过将一个<strong>正向运行的 RNN</strong> 与一个<strong>反向运行的 RNN</strong> 堆叠组合在一起，使来自整个输入序列（过去与未来）的信息都能传播并汇聚到隐状态中。</p>
-<p>如幻灯片左侧结构图所示：</p>
+<p><strong>双向循环神经网络</strong>（Bi-directional RNNs）：将一个<strong>正向运行的 RNN</strong> 与一个<strong>反向运行的 RNN</strong> 堆叠在一起，使来自整个序列的信息都能传播到隐状态中。</p>
+<p>幻灯片左侧结构图展示了双向堆叠的计算流：</p>
 <ul>
-<li>第 1 层沿时间正向传递隐状态：$h_0^{(1)} \to h_1^{(1)} \to h_2^{(1)} \to h_3^{(1)} \to \dots$，逐个读取输入 $x_1, x_2, x_3$；</li>
-<li>第 2 层从序列末尾的初始状态 $h_{T+1}^{(2)}$ 出发，沿时间<strong>反向</strong>传递隐状态：$\dots \to h_3^{(2)} \to h_2^{(2)} \to h_1^{(2)}$；</li>
-<li>两路信息融合后继续向上传递（经垂直省略号）输出 $y_1, y_2, y_3$（注：幻灯片左上角节点文字同样将 $y_3$ 误印为 $y_2$），从而让任意时间步的预测都能融合全局上下文。</li>
+<li><strong>第 1 层（正向 RNN）</strong>：底部输入 $x_1, x_2, x_3$ 向上进入第 1 层，隐状态从初始状态 $h_0^{(1)}$ 出发沿时间正向传递：$h_0^{(1)} \to h_1^{(1)} \to h_2^{(1)} \to h_3^{(1)} \to \dots$；</li>
+<li><strong>第 2 层（反向 RNN）</strong>：接收来自第 1 层各时间步的隐状态 $h_t^{(1)}$，同时其自身隐状态从序列末端初始状态 $h_{T+1}^{(2)}$ 出发沿时间<strong>反向</strong>传递：$h_{T+1}^{(2)} \to \dots \to h_3^{(2)} \to h_2^{(2)} \to h_1^{(2)}$；</li>
+<li><strong>输出层</strong>：第 2 层隐状态再向上经竖直省略号传入后续层，最终输出 $y_1, y_2, y_3$（注：原幻灯片左上角同样将第 3 个输出节点 $y_3$ 误印为 $y_2$），从而使每个时间步的表示都能聚合来自整个序列的前后文信息。</li>
 </ul>
 </article>
       
@@ -405,7 +431,7 @@ opt.step()
         <a class="pager-card next" href="../lec16/"><span class="pager-dir">下一节 (Lec 16) →</span><span class="pager-title">L16 序列建模现场实现</span></a>
       </nav>
     </main>
-    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程开篇与全讲大纲">课程开篇与全讲大纲</a></li><li class="toc-h3"><a href="#slide-01-课程主题与讲者信息">Slide 01 · 课程主题与讲者信息</a></li><li class="toc-h3"><a href="#slide-02-全讲课程大纲outline">Slide 02 · 全讲课程大纲（Outline）</a></li><li class="toc-h2"><a href="#一序列建模任务sequence-modeling-tasks">一、序列建模任务（Sequence Modeling Tasks）</a></li><li class="toc-h3"><a href="#slide-03-第一部分导览sequence-modeling">Slide 03 · 第一部分导览：Sequence Modeling</a></li><li class="toc-h3"><a href="#slide-04-序列建模任务从独立同分布到序列依赖">Slide 04 · 序列建模任务：从独立同分布到序列依赖</a></li><li class="toc-h3"><a href="#slide-05-示例一词性标注part-of-speech-tagging">Slide 05 · 示例一：词性标注（Part of Speech Tagging）</a></li><li class="toc-h3"><a href="#slide-06-示例二语音转文本speech-to-text">Slide 06 · 示例二：语音转文本（Speech to Text）</a></li><li class="toc-h3"><a href="#slide-07-示例三自回归预测autoregressive-prediction">Slide 07 · 示例三：自回归预测（Autoregressive Prediction）</a></li><li class="toc-h2"><a href="#二循环神经网络recurrent-neural-networks-rnns">二、循环神经网络（Recurrent Neural Networks, RNNs）</a></li><li class="toc-h3"><a href="#slide-08-第二部分导览recurrent-neural-networks">Slide 08 · 第二部分导览：Recurrent Neural Networks</a></li><li class="toc-h3"><a href="#slide-09-循环神经网络rnn的数学定义">Slide 09 · 循环神经网络（RNN）的数学定义</a></li><li class="toc-h3"><a href="#slide-10-如何训练-rnn随时间反向传播bptt">Slide 10 · 如何训练 RNN：随时间反向传播（BPTT）</a></li><li class="toc-h3"><a href="#slide-11-堆叠多层-rnnstacking-rnns">Slide 11 · 堆叠多层 RNN（Stacking RNNs）</a></li><li class="toc-h3"><a href="#slide-12-激活与梯度爆炸exploding-activations-gradients">Slide 12 · 激活与梯度爆炸（Exploding Activations / Gradients）</a></li><li class="toc-h3"><a href="#slide-13-激活与梯度消失vanishing-activation-gradients">Slide 13 · 激活与梯度消失（Vanishing Activation / Gradients）</a></li><li class="toc-h3"><a href="#slide-14-替代激活函数能解决问题吗alternative-activations">Slide 14 · 替代激活函数能解决问题吗？（Alternative Activations）</a></li><li class="toc-h2"><a href="#三长短期记忆网络long-short-term-memory-lstms">三、长短期记忆网络（Long Short-Term Memory, LSTMs）</a></li><li class="toc-h3"><a href="#slide-15-第三部分导览lstms">Slide 15 · 第三部分导览：LSTMs</a></li><li class="toc-h3"><a href="#slide-16-lstm-第一步拆分隐状态与细胞状态">Slide 16 · LSTM 第一步：拆分隐状态与细胞状态</a></li><li class="toc-h3"><a href="#slide-17-lstm-第二步四门控更新方程">Slide 17 · LSTM 第二步：四门控更新方程</a></li><li class="toc-h3"><a href="#slide-18-为什么-lstm-能够奏效why-do-lstms-work">Slide 18 · 为什么 LSTM 能够奏效？（Why Do LSTMs Work?）</a></li><li class="toc-h3"><a href="#slide-19-著名的-lstm-历史节点karpathy-博客与引用量跃升">Slide 19 · 著名的 LSTM 历史节点：Karpathy 博客与引用量跃升</a></li><li class="toc-h3"><a href="#slide-20-著名的-lstm-生成案例linux-源码与-latex-论文">Slide 20 · 著名的 LSTM 生成案例：Linux 源码与 LaTeX 论文</a></li><li class="toc-h2"><a href="#四超越简单序列模型beyond-quotsimplequot-sequential-models">四、超越“简单”序列模型（Beyond &amp;quot;Simple&amp;quot; Sequential Models）</a></li><li class="toc-h3"><a href="#slide-21-第四部分导览beyond-quotsimplequot-sequential-models">Slide 21 · 第四部分导览：Beyond &amp;quot;Simple&amp;quot; Sequential Models</a></li><li class="toc-h3"><a href="#slide-22-序列到序列模型sequence-to-sequence-models">Slide 22 · 序列到序列模型（Sequence-to-Sequence Models）</a></li><li class="toc-h3"><a href="#slide-23-双向循环神经网络bidirectional-rnns">Slide 23 · 双向循环神经网络（Bidirectional RNNs）</a></li></ul></aside>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程开篇与大纲">课程开篇与大纲</a></li><li class="toc-h3"><a href="#slide-01-课程标题页">Slide 01 · 课程标题页</a></li><li class="toc-h3"><a href="#slide-02-课程大纲outline">Slide 02 · 课程大纲（Outline）</a></li><li class="toc-h2"><a href="#一序列建模sequence-modeling">一、序列建模（Sequence Modeling）</a></li><li class="toc-h3"><a href="#slide-03-章节导览序列建模">Slide 03 · 章节导览：序列建模</a></li><li class="toc-h3"><a href="#slide-04-序列建模任务sequence-modeling-tasks">Slide 04 · 序列建模任务（Sequence Modeling Tasks）</a></li><li class="toc-h3"><a href="#slide-05-示例词性标注part-of-speech-tagging">Slide 05 · 示例：词性标注（Part of Speech Tagging）</a></li><li class="toc-h3"><a href="#slide-06-示例语音转文本speech-to-text">Slide 06 · 示例：语音转文本（Speech to Text）</a></li><li class="toc-h3"><a href="#slide-07-示例自回归预测autoregressive-prediction">Slide 07 · 示例：自回归预测（Autoregressive Prediction）</a></li><li class="toc-h2"><a href="#二循环神经网络recurrent-neural-networks">二、循环神经网络（Recurrent Neural Networks）</a></li><li class="toc-h3"><a href="#slide-08-章节导览循环神经网络">Slide 08 · 章节导览：循环神经网络</a></li><li class="toc-h3"><a href="#slide-09-循环神经网络recurrent-neural-networks">Slide 09 · 循环神经网络（Recurrent Neural Networks）</a></li><li class="toc-h3"><a href="#slide-10-如何训练-rnnhow-to-train-your-rnn">Slide 10 · 如何训练 RNN（How to Train Your RNN）</a></li><li class="toc-h3"><a href="#slide-11-堆叠多层-rnnstacking-rnns">Slide 11 · 堆叠多层 RNN（Stacking RNNs）</a></li><li class="toc-h3"><a href="#slide-12-激活与梯度爆炸exploding-activationsgradients">Slide 12 · 激活与梯度爆炸（Exploding Activations/Gradients）</a></li><li class="toc-h3"><a href="#slide-13-激活与梯度消失vanishing-activationgradients">Slide 13 · 激活与梯度消失（Vanishing Activation/Gradients）</a></li><li class="toc-h3"><a href="#slide-14-替代激活函数alternative-activations">Slide 14 · 替代激活函数（Alternative Activations）</a></li><li class="toc-h2"><a href="#三长短期记忆网络lstms">三、长短期记忆网络（LSTMs）</a></li><li class="toc-h3"><a href="#slide-15-章节导览lstms">Slide 15 · 章节导览：LSTMs</a></li><li class="toc-h3"><a href="#slide-16-长短期记忆网络第一步拆分隐状态与细胞状态">Slide 16 · 长短期记忆网络：第一步（拆分隐状态与细胞状态）</a></li><li class="toc-h3"><a href="#slide-17-长短期记忆网络第二步门控更新方程">Slide 17 · 长短期记忆网络：第二步（门控更新方程）</a></li><li class="toc-h3"><a href="#slide-18-为什么-lstm-有效why-do-lstms-work">Slide 18 · 为什么 LSTM 有效？（Why Do LSTMs Work?）</a></li><li class="toc-h3"><a href="#slide-19-著名的-lstm-案例karpathy-博客与引用拐点">Slide 19 · 著名的 LSTM 案例：Karpathy 博客与引用拐点</a></li><li class="toc-h3"><a href="#slide-20-著名的-lstm-生成样本linux-源码与-latex-论文">Slide 20 · 著名的 LSTM 生成样本：Linux 源码与 LaTeX 论文</a></li><li class="toc-h2"><a href="#四超越简单序列模型beyond-quotsimplequot-sequential-models">四、超越“简单”序列模型（Beyond &amp;quot;Simple&amp;quot; Sequential Models）</a></li><li class="toc-h3"><a href="#slide-21-章节导览超越简单序列模型">Slide 21 · 章节导览：超越“简单”序列模型</a></li><li class="toc-h3"><a href="#slide-22-序列到序列模型sequence-to-sequence-models">Slide 22 · 序列到序列模型（Sequence-to-Sequence Models）</a></li><li class="toc-h3"><a href="#slide-23-双向循环神经网络bidirectional-rnns">Slide 23 · 双向循环神经网络（Bidirectional RNNs）</a></li></ul></aside>
   </div>
   <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
   <script src="../assets/app.js"></script>

@@ -1,425 +1,521 @@
-本讲（CMU 10-414/714 Fall 2026，主讲：Tianqi Chen，课程共同主讲：Tim Dettmers）系统讲授**大模型训练系统（Training Large Models）**的两大核心支柱：其一是**单设备显存节省技术（Techniques for Memory Saving）**，重点剖析基于自动微分计算图的**激活重计算 / 梯度检查点（Checkpointing）**以实现亚线性 $O(\sqrt{N})$ 显存开销；其二是**多设备并行与分布式训练（Parallel and Distributed Training）**，系统讲解数据并行（AllReduce 与 Parameter Server 抽象）、通信与计算重叠、计算图切分式模型并行以及两阶段矩阵乘的张量并行（Tensor Parallelism）。
+本讲（CMU 10-414/714 Fall 2026，主讲：Tianqi Chen，共同授课：Tim Dettmers）聚焦 **大模型训练**（Training Large Models）的两大核心系统问题：其一是单设备显存优化，通过剖析训练计算图中的显存构成与自动微分中的 **激活检查点**（Checkpointing / 重计算），将 $N$ 层网络的激活显存从 $O(N)$ 压缩至亚线性的 $O(\sqrt{N})$；其二是多设备与多节点并行分布式训练，系统覆盖数据并行（AllReduce 与 Parameter Server 抽象）、通信与计算重叠、基于计算图切分的模型并行，以及以两阶段矩阵乘为核心的 **张量并行**（Tensor Parallelism）。
 
-## 课程导论与知识大纲（Slides 01–03）
+## 课程导览与主题大纲
 
-### Slide 01 · 课程标题：大模型训练（Training Large Models）
+### Slide 01 · 课程标题：大模型训练
 
-![Slide 01：10-414/714 深度学习系统课程第 19 讲标题页——大模型训练（Fall 2026，Tianqi Chen 与 Tim Dettmers，Carnegie Mellon University）](/assets/slides/lec19/slide-01.jpg)
+![Slide 01：10-414/714 深度学习系统第 19 讲标题页——大模型训练](/assets/slides/lec19/slide-01.jpg)
 
-本讲为卡内基梅隆大学（CMU）**10-414/714：Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）** 2026 年秋季学期第 19 讲，主题为**大模型训练（Training Large Models）**，由 **Tianqi Chen（陈天奇）** 主讲（课程由 Tianqi Chen 与 Tim Dettmers 联合开设）。
-
-当模型参数规模与训练数据集持续膨胀时，单张加速卡的显存容量与算力迅速成为系统瓶颈。本讲将自底向上回答两个核心问题：如何在单设备上尽可能压缩训练期显存占用，以及如何通过多种分布式并行范式将训练扩展到多设备与多机集群。
-
----
-
-### Slide 02 · 本讲大纲（Outline）
-
-![Slide 02：本讲核心大纲——显存节省技术（Techniques for memory saving）与并行和分布式训练（Parallel and distributed training）](/assets/slides/lec19/slide-02.jpg)
-
-本讲内容分为两大主题：
-1. **显存节省技术（Techniques for memory saving）**：分析训练期显存占用的主要来源，通过自动微分中的检查点（Checkpointing / 重计算）策略将激活显存从 $O(N)$ 降至 $O(\sqrt{N})$；
-2. **并行与分布式训练（Parallel and distributed training）**：探讨数据并行、通信与计算重叠、模型并行以及张量并行等分布式训练编程抽象与系统优化技术。
+- **课程编号与名称**：10-414/714 – Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）
+- **本讲主题**：Training Large Models（大模型训练）
+- **学期与授课教师**：Fall 2026，Tianqi Chen（本讲主讲）与 Tim Dettmers，Carnegie Mellon University（卡内基梅隆大学）
 
 ---
 
-### Slide 03 · 专题一：显存节省技术（Outline）
+### Slide 02 · 本讲大纲
 
-![Slide 03：大纲高亮进入第一部分——显存节省技术（Techniques for memory saving）](/assets/slides/lec19/slide-03.jpg)
+![Slide 02：本讲大纲——显存节省技术与并行分布式训练](/assets/slides/lec19/slide-02.jpg)
 
-幻灯片高亮进入第一部分：**显存节省技术（Techniques for memory saving）**，聚焦单设备场景下的 GPU 存储约束与激活内存管理。
+幻灯片标题为 **Outline**（大纲），列出本讲的两大核心板块：
 
----
-
-## 一、单设备显存瓶颈与激活检查点技术（Slides 04–10）
-
-### Slide 04 · 机器学习系统的三大要素（Elements of machine learning systems）
-
-![Slide 04：机器学习系统的三要素（Model、Data、Compute）循环驱动关系，以及本讲关注的单卡降显存与训练扩展两大课题](/assets/slides/lec19/slide-04.jpg)
-
-现代机器学习系统的演进由 **模型（Model）**、**数据（Data）** 与 **算力（Compute）** 三大要素共同驱动，三者形成相互促进的闭环：
-- **原页内容翻译**：更大规模的数据集需要具备更强表达能力的大容量模型来充分拟合；而更大的模型容量反过来对底层计算设备提出了严苛要求。机器学习的成功是这三大要素协同作用的结果，近年的诸多前沿突破都要求我们将三者同时推向物理与工程极限。
-- **今日聚焦的两个系统课题**：
-  1. **如何降低显存消耗（reduce the memory consumption）**，从而在单张设备中容纳更大规模的模型；
-  2. **如何扩展训练过程（scale up the training process）**，利用多设备高效完成大模型训练。
+1. **Techniques for memory saving**（显存节省技术）
+2. **Parallel and distributed training**（并行与分布式训练）
 
 ---
 
-### Slide 05 · 回顾：GPU 存储层次结构（Recap: GPU memory hierarchy）
+### Slide 03 · 进入第一部分：显存节省技术
 
-![Slide 05：GPU 存储层次结构示意图——Thread 私有寄存器、Block 内线程共享内存（64 KB/core）与全局显存（RTX 3080 10 GB、RTX 3090 24 GB、A100 40/80 GB）](/assets/slides/lec19/slide-05.jpg)
+![Slide 03：大纲高亮第一部分——显存节省技术](/assets/slides/lec19/slide-03.jpg)
 
-在硬件层面，GPU 具有多级存储层次结构（以片上与片外存储为例）：
-- **寄存器（Registers）**：归属单个线程（如 `thread0`、`thread1`、...、`thread8` 等），访问延迟最低但容量极其有限；
-- **共享内存（Shared memory）**：归属同一线程块（如 `block0` ... `block3` 等）所在的流多处理器（SM / Core），典型容量约为 **64 KB / core**；
-- **全局内存（Global memory / 显存）**：所有线程块共同访问的大容量片外显存，用于存放模型权重、优化器状态和中间激活张量。
+幻灯片标题为 **Outline**（大纲），第一项保持黑色高亮，第二项置灰，标志正式进入第一专题：
 
-主流单卡 GPU 的全局显存容量依然是制约大模型单卡训练的首要物理边界：
-
-| GPU 型号 | 全局显存容量（Global Memory） | 典型硬件定位 |
-| :--- | :---: | :--- |
-| NVIDIA RTX 3080 | 10 GB | 消费级单卡 |
-| NVIDIA RTX 3090 | 24 GB | 消费级大显存单卡 |
-| NVIDIA A100 | 40 GB / 80 GB | 数据中心训练卡 |
+- **Techniques for memory saving**（显存节省技术）——当前主题
+- *Parallel and distributed Training*（并行与分布式训练）——下一主题
 
 ---
 
-### Slide 06 · 训练期显存消耗的来源（Sources of memory consumption）
+## 一、单设备显存瓶颈与激活检查点
 
-![Slide 06：典型神经网络训练计算图简化视图及显存消耗的三大来源——模型权重、优化器状态与中间激活值](/assets/slides/lec19/slide-06.jpg)
+### Slide 04 · 机器学习系统的三大要素
 
-幻灯片左侧展示了一个典型神经网络训练计算图的简化视图（为突出激活与算子流向，权重节点被隐含在梯度算子步骤中）：
-- **前向路径**：`input -> linear -> relu -> linear -> loss`（其中 `loss` 同时接收 `label` 输入计算损失）；
-- **反向路径**：`label -> loss-grad -> linear-grad -> relu-grad -> linear-grad`；
-- **跨路径依赖边**：前向节点 `input`、`linear`、`relu`、`linear` 的输出张量分别通过斜向依赖边送入对应的反向算子 `linear-grad`、`relu-grad`、`linear-grad`、`loss-grad`。
+![Slide 04：机器学习系统三要素（Model、Data、Compute）循环示意图与本讲两大核心问题](/assets/slides/lec19/slide-04.jpg)
 
-在执行完整的训练迭代时，GPU 全局显存占用主要来源于三个部分：
-1. **模型权重（Model weights）**：例如各线性层的参数张量 $w_1, w_2$；
-2. **优化器状态（Optimizer states）**：如左下角虚线框所示，除权重 $w_1, w_2$ 外，动量法（Momentum）或 Adam 等优化器还需长期维护一阶/二阶历史统计状态 $u_1, u_2$；
-3. **中间激活值（Intermediate activation values）**：前向传播中各层产生的特征张量，必须在反向传播计算局部梯度时继续驻留在显存中。
+幻灯片标题为 **Elements of machine learning systems**（机器学习系统的要素）。
 
----
-
-### Slide 07 · 仅推理场景的显存节省：$O(1)$ 内存复用（Techniques for memory saving inference only）
-
-![Slide 07：纯前向推理计算链示意图，通过交替循环复用两个缓冲区即可实现 O(1) 激活显存开销](/assets/slides/lec19/slide-07.jpg)
-
-在 **仅执行前向推理（Inference only）** 的场景下，计算图只包含单纯的前向算子链：
-
-```text
-input ──▶ linear ──▶ relu ──▶ linear ──▶ loss
-```
-
-由于无需执行反向传播，任何一层的前向输出一旦被紧随其后的下一层消费完毕，其对应的显存缓冲区即可立即回收并覆写。因此，只需交替循环使用**两个缓冲区（Ping-Pong Buffers）**，计算一个 $N$ 层深度神经网络的最终输出就只需要 **$O(1)$** 的激活内存。
+- **左侧图示解析**：图中由蓝色虚线圆环串联起三个彩色圆形节点，构成相互驱动的闭环——顶部蓝色节点为 **Model**（模型），左下橙棕色节点为 **Data**（数据），右下绿色节点为 **Compute**（算力）。
+- **右侧正文翻译**：
+  > 更大规模的数据集需要更大的模型容量，而更大的模型容量反过来对计算设备提出了更高要求。机器学习的成功是这三大要素共同作用的结果；近年来的诸多突破都要求我们将三者同时推向极限。
+- **今日研究的两个主题**（*Today we will study two topics:*）：
+  - **如何降低显存消耗**，使我们能够将更大的模型装入单个设备中（*How to reduce the memory consumption, so we can fit bigger models into a single device.*）；
+  - **如何扩展训练过程**（*How to scale up the training process*）。
 
 ---
 
-### Slide 08 · 训练期的激活显存开销：$O(N)$（Activation memory cost for training）
+### Slide 05 · 回顾：GPU 存储层次结构
 
-![Slide 08：训练期因反向梯度需要读取前向中间结果，常规自动微分需要 O(N) 激活显存；底部给出合并前向与反向计算的简化链式视图](/assets/slides/lec19/slide-08.jpg)
+![Slide 05：GPU 存储层次结构示意图与主流 GPU 全局显存容量对比](/assets/slides/lec19/slide-05.jpg)
 
-然而在 **模型训练（Training）** 场景下，上方的前向计算图中被标为橙色的中间节点（`linear`、`relu`、`linear`）输出激活值不能立即丢弃：
-- 由于需要把这些中间结果保存在显存中（即作为检查点保留）以供后续反向梯度步骤读取，**训练一个 $N$ 层神经网络默认需要 $O(N)$ 的激活显存**。
-- 为了便于后续分析重计算策略，幻灯片底部引入了一种**合并前向与梯度计算的简化视图**：用一排顺序连接的节点表示网络各层，自左向右的箭头代表前向计算，自右向左的箭头代表反向梯度回传，橙色填充表示该节点的激活张量当前驻留在显存中。
+幻灯片标题为 **Recap: GPU memory hierarchy**（回顾：GPU 存储层次结构）。
 
----
+- **左侧硬件层次图解析**：
+  - 顶层划分为多个线程块（`block0`、`...`、`block3`）。
+  - 在 `block0` 内部包含多个并行线程（`thread0`、`thread1`、`...`、`thread8`），每个线程拥有私有的 **Registers**（寄存器，蓝色矩形）。
+  - 同一线程块内的所有线程共同访问块内的 **Shared memory**（共享内存，位于各线程下方的横向蓝色长条）。
+  - 所有线程块下方是跨越整张 GPU 的 **Global memory**（全局显存，底部宽幅蓝色长条）。
+- **右侧容量参数翻译**：
+  - **共享内存**（Shared memory）：每个核心（SM / core）**64 KB**（*64 KB per core*）。
+  - **GPU 显存 / 全局内存**（GPU memory / Global memory）：
 
-### Slide 09 · 自动微分中的检查点技术（Checkpointing techniques in AD）
+| GPU 型号 | 全局显存容量 |
+| :--- | :--- |
+| `RTX3080` | 10 GB |
+| `RTX3090` | 24 GB |
+| `A100` | 40 / 80 GB |
 
-![Slide 09：自动微分激活检查点（重计算）执行流程——Step 0 仅保留着橙色的稀疏检查点，Step 1 与 Step 2 按小段重算缺失的中间节点并完成反向梯度](/assets/slides/lec19/slide-09.jpg)
-
-**激活检查点（Checkpointing，又称梯度检查点 / 激活重计算）** 的核心思想是用少量额外的局部前向计算来换取大幅度的激活显存压缩。结合图示的三步执行流程：
-- **Step 0（稀疏保存前向检查点）**：执行完整前向传播，但**仅保留被着橙色的少数检查点节点**（图中第 2、4、6 个节点）的激活值；其余白色未着色节点的中间激活值在被下一层消费后即刻释放；
-- **Step 1（后半段局部重算与反向）**：当反向传播推进到末尾区段时，从该段起点已保存的检查点出发，**在局部小段内重新执行前向计算**，补齐缺失的中间节点（此时该小段内的 3 个节点全部变为橙色活跃状态），随后完成该段的反向梯度计算，并在该段结束后立即释放临时恢复的中间激活；
-- **Step 2（前一段局部重算与反向）**：反向继续向左推进到前一个区段，同样从该段起点保存的检查点出发重算缺失的中间激活，完成该区段的反向求导并释放临时显存。
-
----
-
-### Slide 10 · 亚线性显存复杂度：$O(\sqrt{N})$（Sublinear memory cost）
-
-![Slide 10：亚线性显存复杂度推导——每 K 层设置一个检查点时，总显存开销为检查点开销 O(N/K) 与段内重计算开销 O(K) 之和，取 K = sqrt(N) 达到最优](/assets/slides/lec19/slide-10.jpg)
-
-对上述分段重计算策略进行定量复杂度分析：假设一个深度神经网络共有 $N$ 层，我们**每隔 $K$ 层设置一个检查点**（即将整条网络划分为 $N / K$ 个长度为 $K$ 的区段）：
-
-1. **检查点保存开销（Checkpoint cost）**：整个前向传播过程（Forward computation）中必须常驻显存的检查点数量为 $\frac{N}{K}$，对应显存开销为 $O\!\left(\frac{N}{K}\right)$；
-2. **段内重计算开销（Re-computation cost）**：在按段带重计算的反向传播（Gradient per segment with re-computation）中，同一时刻只需针对当前正在处理的一个长度为 $K$ 的区段重算并临时保存该段内部的中间激活，对应显存开销为 $O(K)$。
-
-因此，总激活显存占用为：
-
-$$
-\text{Memory cost} = O\!\left(\frac{N}{K}\right) + O(K)
-$$
-
-为最小化上述两项之和，令两项同阶，选取最优分段步长：
-
-$$
-K = \sqrt{N}
-$$
-
-此时总激活显存从线性复杂度 $O(N)$ 降至亚线性级别的 **$O(\sqrt{N})$**。与此同时，由于每个非检查点节点仅在所属区段被反向处理时重新计算一次，整体计算量仅增加约一次前向传播的开销，实现了极为划算的时间—空间权衡。
+尽管全局显存是 GPU 上容量最大的存储层级，但在大模型训练场景下，数十 GB 的物理上限仍是首要硬约束。
 
 ---
 
-## 二、并行与分布式训练：编程抽象与数据并行（Slides 11–18）
+### Slide 06 · 显存消耗的主要来源
 
-### Slide 11 · 专题二：并行与分布式训练（Outline）
+![Slide 06：训练阶段计算图、优化器状态与显存消耗三大来源示意图](/assets/slides/lec19/slide-06.jpg)
 
-![Slide 11：大纲过渡页——从单卡显存优化进入第二部分：并行与分布式训练（Parallel and distributed training）](/assets/slides/lec19/slide-11.jpg)
+幻灯片标题为 **Sources of memory consumption**（显存消耗的来源）。
 
-幻灯片进入第二部分：**并行与分布式训练（Parallel and distributed training）**（顶部灰显条目 `Programming abstractions` 提示本部分将围绕 AllReduce、Parameter Server、AllGather 等分布式通信与编程抽象展开）。
-
----
-
-### Slide 12 · 并行训练问题（Parallel training problem）
-
-![Slide 12：并行训练问题定义——利用可能分布在多个工作节点上的多块 GPU 设备协同训练一个模型](/assets/slides/lec19/slide-12.jpg)
-
-当单张 GPU 的算力吞吐或显存容量依然无法满足大模型训练需求时，就需要解决**并行训练问题（Parallel training problem）**：
-- **核心目标**：利用多块（GPU）设备（这些设备既可以位于同一台多卡主机内，也可以分布跨越多个网络互联的工作节点 / Worker nodes）协同训练同一个模型。
-
----
-
-### Slide 13 · 数据并行训练（Data parallel training）
-
-![Slide 13：数据并行训练原理——每个 Worker 运行相同的模型副本，各自处理 B/K 份小批量样本并计算局部梯度，最后将所有梯度求和聚合](/assets/slides/lec19/slide-13.jpg)
-
-（注：原幻灯片图片中的损失梯度公式因演示文稿字体编码异常出现乱码，下面依据讲义原始语义与标准小批量 SGD 公式还原展示。）
-
-标准小批量随机梯度下降（Mini-batch SGD）的优化更新公式为：
-
-$$
-\theta \coloneqq \theta - \frac{\alpha}{B} \sum_{i=1}^{B} \nabla_\theta \ell\!\left(h_\theta(x^{(i)}),\, y^{(i)}\right)
-$$
-
-其中 $\theta$ 为模型参数，$\alpha$ 为学习率，$B$ 为全局小批量大小（Minibatch size），$\ell$ 为单样本损失函数（Loss function）。
-
-在 **数据并行训练（Data parallel training）** 模式下，假设集群共有 $K$ 个工作节点（Workers）：
-- **每个 Worker 都运行同一份完整的模型副本（Replica）**；
-- 让每个 Worker 仅读取全局小批量中的 $\frac{B}{K}$ 份子批量样本，各自独立完成前向计算与局部梯度求解；
-- 随后通过集合通信将所有 Worker 计算出的局部梯度求和汇总，从而在数学上精确等价于全局批大小为 $B$ 的单机训练步骤。
+- **左上角说明文字**：*A simplified view of a typical computational graph for training, weights are omitted and implied in the grad steps.*（典型训练计算图的简化视图，权重在图中省略并隐含于梯度计算步骤中。）
+- **左侧训练计算图解析**：
+  - **前向传播链**（上排，从左到右）：圆形输入节点 `input` $\to$ `linear` $\to$ `relu` $\to$ `linear` $\to$ `loss`。右侧圆形节点 `label` 向上连入 `loss`，同时向左连入 `loss-grad`。
+  - **反向传播链**（下排，从右到左）：`label` $\to$ `loss-grad` $\to$ `linear-grad` $\to$ `relu-grad` $\to$ `linear-grad`。
+  - **跨前反向的斜向依赖边**：从前向的 `input`、第一个 `linear`、`relu` 与第二个 `linear` 分别引出斜向右下方的箭头，指向对应的反向节点（`linear-grad`、`relu-grad`、`linear-grad`、`loss-grad`），表明反向求导必须读取前向阶段产生的中间结果。
+- **左下角虚线框**：标注为 **Optimizer states**（优化器状态），内部包含四个绿色圆形节点——深绿色的权重参数 $w_1, w_2$ 与浅绿色的优化器辅助状态 $u_1, u_2$（如动量项、Adam 一阶/二阶矩估计等）。
+- **右侧显存消耗来源清单**（*Sources of memory consumption*）：
+  - **模型权重**（Model weights）
+  - **优化器状态**（Optimizer states）
+  - **中间激活值**（Intermediate activation values）
 
 ---
 
-### Slide 14 · AllReduce 编程抽象（Allreduce abstraction）
+### Slide 07 · 仅推理阶段的显存节省技术
 
-![Slide 14：AllReduce 编程抽象接口与双 Worker 求和规约运行示例](/assets/slides/lec19/slide-14.jpg)
+![Slide 07：仅推理前向计算图与双缓冲 O(1) 显存复用说明](/assets/slides/lec19/slide-07.jpg)
 
-**AllReduce** 是同步数据并行训练中最核心的集合通信原语，它将多个 Worker 上的同构缓冲区按指定规约操作（如求和 `sum`）聚合，并将结果同步分发给所有参与方。
+幻灯片标题为 **Techniques for memory saving inference only**（仅适用于推理阶段的显存节省技术）。
 
-**接口定义（Interface）**：
+- **图示解析**：相较于上一页的训练计算图，推理阶段仅保留单向前向链：`input`（圆）$\to$ `linear` $\to$ `relu` $\to$ `linear` $\to$ `loss`，不再包含任何反向节点或跨层斜向依赖边。
+- **正文翻译**：
+  > 通过循环复用两个缓冲区（cycling through two buffers），我们只需 $O(1)$ 的显存即可计算一个 $N$ 层深度网络的最终输出。
+- **机制说明**：在前向推理中，只要当前层的输出计算完毕，上一层的输入激活张量便不再被后续算子引用，其显存可以立即释放并交替复用于下一层输出（双缓冲 ping-pong buffer），因此峰值激活显存仅取决于相邻两层的最大张量尺寸，与网络深度 $N$ 无关。
+
+---
+
+### Slide 08 · 训练阶段的激活显存开销
+
+![Slide 08：训练阶段必须保留中间激活的橙色标记图与双向箭头简化表示](/assets/slides/lec19/slide-08.jpg)
+
+幻灯片标题为 **Activation memory cost for training**（训练阶段的激活显存开销）。
+
+- **顶部图示解析**：在完整的前反向训练计算图中，前向路径上的三个中间节点（`linear`、`relu`、`linear`）被涂成 **橙色**，直观标出它们由于被下方对应的 `grad` 节点引用，在整个前向传播结束到对应反向算子执行完毕之前都必须驻留在显存中。
+- **正文翻译**：
+  > 由于需要为后续梯度计算步骤保留（检查点保存 / checkpoint）中间激活值，训练一个 $N$ 层神经网络需要 $O(N)$ 的显存。
+  >
+  > 接下来我们将使用如下简化视图，将前向计算与梯度计算合并表示：
+- **底部简化视图解析**：一条由 6 个橙色方块组成的横向链，相邻方块之间用一对反向的水平箭头连接——上方指向右的箭头表示 **前向传播**，下方指向左的箭头表示 **反向梯度传播**。图中所有 6 个节点均为橙色，代表标准反向模式自动微分会缓存全部 $N$ 层的激活值，带来 $O(N)$ 的线性显存占用。
+
+---
+
+### Slide 09 · 自动微分中的检查点技术
+
+![Slide 09：自动微分中分段检查点与局部重计算的 Step 0、Step 1、Step 2 执行流程](/assets/slides/lec19/slide-09.jpg)
+
+幻灯片标题为 **Checkpointing techniques in AD**（自动微分中的检查点技术）。
+
+- **三步执行图示解析**（以 6 个顺序节点 1–6 为例）：
+  - **Step 0**（前向传播与稀疏保存）：仅存在向右的前向箭头。6 个节点按「白、橙、白、橙、白、橙」交替排列，即仅将第 2、4、6 个节点（橙色）作为检查点常驻显存，而第 1、3、5 个白色节点在算出后继节点后即刻释放。
+  - **Step 1**（后段重计算与反向求导）：对应于原链第 4–6 号节点的局部子段，三个节点均变为橙色并带有双向箭头——系统以已保存的第 4 号检查点为起点，沿向右箭头重新前向算出缺失的第 5 号中间节点，随即沿向左箭头完成 $6 \to 5 \to 4$ 的梯度回传；完成后释放第 5、6 号节点的临时激活。
+  - **Step 2**（前段重计算与反向求导）：对应于原链第 2–4 号节点的局部子段，三个节点变为橙色并带有双向箭头——以第 2 号检查点为起点重新前向算出第 3 号节点，再沿向左箭头完成 $4 \to 3 \to 2$ 的梯度回传。
+- **底部要点翻译**：
+  - 仅对着色节点保存检查点（*Only checkpoint colored nodes (step 0)*）；
+  - 按小段重新计算缺失的中间节点（*Recompute the missing intermediate nodes in small segments (step 1, 2)*）。
+
+---
+
+### Slide 10 · 亚线性显存开销分析
+
+![Slide 10：每 K 层设置检查点的 O(N/K) + O(K) 显存公式与 K = sqrt(N) 最优解](/assets/slides/lec19/slide-10.jpg)
+
+幻灯片标题为 **Sublinear memory cost**（亚线性显存开销）。
+
+- **上部图示解析**：复用 Slide 09 的三行分段重计算示意图，左侧标签改写为更通用的阶段名称：
+  - 第 1 行：**Forward computation**（前向计算，仅保留每隔 $K$ 层的橙色检查点）；
+  - 第 2–3 行：**Gradient per segment with re-computation**（带重计算的逐段梯度计算）。
+- **下部公式与最优参数推导**：
+  - 条件说明：对于一个 $N$ 层神经网络，如果我们每隔 $K$ 层保存一个检查点（*For a $N$ layer neural network, if we checkpoint every $K$ layers*），其总激活显存开销为：
+
+$$\text{Memory cost} = \underbrace{O\left(\frac{N}{K}\right)}_{\text{Checkpoint cost（检查点开销）}} + \underbrace{O(K)}_{\text{Re-computation cost（段内重计算开销）}}$$
+
+  - 图中两支箭头分别指向两项：第一项 $O(N/K)$ 为 **Checkpoint cost**（全网保存的检查点数量），第二项 $O(K)$ 为 **Re-computation cost**（单段反向求导时需临时展开并保留的局部激活数量）。
+  - 右侧给出最优分段间隔：**Pick $K = \sqrt{N}$**（选取 $K = \sqrt{N}$）。代入后两项达到平衡，总激活显存从 $O(N)$ 降至 **亚线性** 的 $O(\sqrt{N})$，而代价仅仅是额外增加约一次前向传播的计算量（总前向计算次数由 1 次变为约 2 次）。
+
+---
+
+## 二、数据并行训练与通信计算重叠
+
+### Slide 11 · 进入第二部分：并行与分布式训练
+
+![Slide 11：大纲高亮第二部分——并行与分布式训练](/assets/slides/lec19/slide-11.jpg)
+
+幻灯片标题为 **Outline**（大纲），第一项置灰（注：原页幻灯片置灰条目文字写作 *Programming abstractions*，应为沿用旧版大纲模板所致），第二项保持黑色高亮，标志正式进入第二专题：
+
+- *Programming abstractions*（置灰项）
+- **Parallel and distributed training**（并行与分布式训练）——当前主题
+
+---
+
+### Slide 12 · 并行训练问题定义
+
+![Slide 12：并行训练问题定义与多卡 GPU 服务器硬件示意](/assets/slides/lec19/slide-12.jpg)
+
+幻灯片标题为 **Parallel training problem**（并行训练问题）。
+
+- **左侧正文翻译**：
+  > 利用多个（GPU）设备——这些设备可能分布在多个工作节点（worker nodes）上——来协同训练一个模型。（*Leverage multiple (GPU) devices that are possibly distributed over several worker nodes to train a model.*）
+- **右侧配图说明**：展示了一台搭载 4 张 NVIDIA GeForce GTX TITAN 显卡并列插槽的多 GPU 硬件平台，直观对应单机多卡乃至多机多卡集群的并行算力基础设施。
+
+---
+
+### Slide 13 · 数据并行训练
+
+![Slide 13：数据并行训练的小批量梯度更新公式与工作节点分工说明](/assets/slides/lec19/slide-13.jpg)
+
+幻灯片标题为 **Data parallel training**（数据并行训练）。
+
+- **损失函数与小批量梯度更新公式**（*Loss function*；注：幻灯片栅格化图片中存在数学字体渲染乱码，以下依据原始 PDF 文本层还原精确公式）：
+
+$$\theta := \theta - \frac{\alpha}{B} \sum_{i=1}^{B} \nabla_{\theta} \ell\big(h_{\theta}(x^{(i)}), y^{(i)}\big)$$
+
+  其中 $\theta$ 为模型参数，$\alpha$ 为学习率，$B$ 为小批量（minibatch）样本总数，$(x^{(i)}, y^{(i)})$ 为第 $i$ 个训练样本及标签，$h_{\theta}$ 为模型前向函数，$\ell$ 为损失函数。
+- **正文翻译**：
+  - 让每个工作节点（worker）访问该小批量的 $\frac{B}{K}$ 份数据，各自独立执行梯度计算，然后将所有工作节点的梯度汇总相加（*Let each worker access $\frac{B}{K}$ fraction of the minibatch, and run gradient computation then sum up all gradients together.*）。
+  - 每个工作节点运行的都是同一个模型的完整副本（*Every worker runs the same replica of the model*）。
+
+由于总梯度是各样本梯度的线性求和，将数据按 $K$ 路切分后再做梯度求和，在数学上与单卡使用批量大小 $B$ 训练完全等价。
+
+---
+
+### Slide 14 · AllReduce 通信抽象
+
+![Slide 14：AllReduce 接口定义与 Worker 0 / Worker 1 双节点运行示例](/assets/slides/lec19/slide-14.jpg)
+
+幻灯片标题为 **Allreduce abstraction**（AllReduce 抽象）。
+
+- **接口定义**（*Interface*）：
 
 ```c
 result = allreduce(float buffer[size])
 ```
 
-**运行示例（Running Example，两个 Worker 执行求和规约 `op=sum`）**：
+- **运行示例**（*Running Example*）：图中左右并列展示 `Worker 0` 与 `Worker 1` 各自的执行代码，中间的水平虚线表示集合通信同步屏障（barrier）：
 
 ```python
 # Worker 0
 comm = communicator.create()
 a = [1, 2, 3]
 b = comm.allreduce(a, op=sum)
+# ---------- synchronization barrier ----------
 assert b == [2, 2, 4]
+```
 
+```python
 # Worker 1
 comm = communicator.create()
 a = [1, 0, 1]
 b = comm.allreduce(a, op=sum)
+# ---------- synchronization barrier ----------
 assert b == [2, 2, 4]
 ```
 
-调用 `comm.allreduce(a, op=sum)` 后，Worker 0 与 Worker 1 都会在本地获得完全一致的全局求和结果 `[2, 2, 4]`。
+`allreduce` 属于对称的集合通信原语：所有参与节点提供同形状的本地缓冲区，按指定归约算子（此处为逐元素求和 `op=sum`）聚合所有节点的输入，并将相同的归约结果 `[2, 2, 4]` 同步返回给每一个工作节点。
 
 ---
 
-### Slide 15 · 基于 AllReduce 的数据并行训练（Data parallel training via allreduce）
+### Slide 15 · 基于 AllReduce 的数据并行训练
 
-![Slide 15：基于 AllReduce 的数据并行训练流程——多个相同计算图副本并行执行，通过网络对局部梯度 g1 执行跨副本求和规约后在本地同步更新权重 w1](/assets/slides/lec19/slide-15.jpg)
+![Slide 15：基于 AllReduce 实现数据并行训练的多副本计算图与梯度归约更新流程](/assets/slides/lec19/slide-15.jpg)
 
-如图所示，集群中多个完全相同的计算图副本（包含 `data`、`label` 输入，前向 `linear(w1) -> linear(w2) -> loss`，以及反向 `loss-grad -> linear-grad(g2) -> linear-grad(g1)`）在各设备上并行执行：
-1. 各副本基于自身分得的数据子批独立算出权重 $w_1, w_2$ 的局部梯度 $g_1, g_2$；
-2. 以 $w_1$ 为例，各节点将局部梯度 $g_1$ 送入网络（Networks）执行 AllReduce 求和规约，得到全局聚合梯度：
+幻灯片标题为 **Data parallel training via allreduce**（基于 AllReduce 的数据并行训练）。
 
-$$
-G_1 \leftarrow \operatorname{sum}\!\left(g_1 \text{ over replicas}\right)
-$$
+- **顶部说明**：*Many replicas of the same graph run in parallel*（同一个计算图的多个副本并行运行）。
+- **图示解析**：
+  - **左侧重叠虚线框**：代表在多个设备上并行运行的相同模型副本。以前景副本为例：
+    - 左侧纵向路径为前向计算：`data` 经权重 $w_1$（绿色圆）参与第一层 `linear`，经激活层后与权重 $w_2$（绿色圆）参与第二层 `linear`，最后与 `label` 共同算出 `loss`。
+    - 右侧纵向路径自底向上为反向计算：`label` $\to$ `loss-grad` $\to$ 第二层 `linear-grad`（产出局部梯度 $g_2$）$\to$ 激活梯度 $\to$ 第一层 `linear-grad`（产出局部梯度 $g_1$）。
+  - **右侧通信与本地更新流程**：
+    - 各副本将本地算出的梯度 $g_1$ 发送至 **Networks**（网络层）执行 AllReduce 求和：
+      $$G_1 \leftarrow \mathrm{sum}(g_1 \text{ over replicas})$$
+    - 归约后的全局梯度 $G_1$ 返回各副本内部，每个副本在本地执行相同的参数更新：
+      $$w_1 \leftarrow w_1 - \alpha G_1$$
 
-3. 所有副本利用相同的全局梯度 $G_1$ 在本地独立执行参数更新：
-
-$$
-w_1 \leftarrow w_1 - \alpha G_1
-$$
-
-由于初始权重一致且每轮更新量完全相同，各副本的模型权重在每一轮迭代后始终保持严格同步。
+由于所有副本初始权重一致且每步接收完全相同的全局梯度 $G_1$，各副本的参数在本地更新后天然保持一致，无需中心化的参数管理节点。
 
 ---
 
-### Slide 16 · 参数服务器抽象（Parameter server abstraction）
+### Slide 16 · 参数服务器（Parameter Server）抽象
 
-![Slide 16：参数服务器（Parameter Server）抽象接口（push / pull）与基于键值存储的服务端架构示意图](/assets/slides/lec19/slide-16.jpg)
+![Slide 16：Parameter Server 键值存储接口与多 GPU 推拉架构示意图](/assets/slides/lec19/slide-16.jpg)
 
-另一种经典的分布式数据并行编程抽象是**参数服务器（Parameter server）**。与去中心化的 AllReduce 不同，它将模型参数集中托管在远端服务端（**键值存储 / Key-value store**）之上，由服务端直接执行权重更新。
+幻灯片标题为 **Parameter server abstraction**（参数服务器抽象）。
 
-**核心接口（Interface）**：
+- **左侧接口定义**（*Interface*）：
 
 ```python
-ps.push(index, gradient)  # Worker 将指定参数索引对应的局部梯度推送至参数服务器
-ps.pull(index)            # Worker 从参数服务器拉取最新更新后的权重参数
+ps.push(index, gradient)
+ps.pull(index)
 ```
 
-如右侧示意图所示，训练样本（`examples`）被切分送入多台 GPU Worker 计算梯度后，通过 `push` 汇总至顶层的键值存储（`key-value store`）；参数服务器在服务端完成累加与权重更新（图中蓝色自环箭头）后，再由各 Worker 通过 `pull` 获取最新参数进入下一轮计算。
+- **左下角说明翻译**：
+  > 在服务端（键值存储 / key value store）上执行权重更新。（*Performs weight update on the server(key value store)*）
+- **右侧架构图解析**（自底向上）：
+  - 最底部的灰色方块 `examples`（训练样本）通过 4 条灰色箭头分发为 4 份本地数据分片，送入 4 张 GPU。
+  - 每张 GPU 上方配对两个条块：蓝色条块代表从服务端拉取（`pull`）的最新权重副本，绿色条块代表本地计算出的梯度。
+  - 绿色与蓝色箭头向上汇入顶部的蓝色圆角矩形 **key-value store**（键值存储服务器），该服务器右侧带有一条自环箭头，表示参数服务器在收到各工作节点推送（`push`）的梯度后，直接在服务端原地完成权重更新。
 
 ---
 
-### Slide 17 · 基于参数服务器的数据并行训练（Data parallel training via parameter server）
+### Slide 17 · 基于参数服务器的数据并行训练
 
-![Slide 17：基于 Parameter Server 的数据并行训练流程——Worker 将局部梯度 g1 推送至远程参数服务器，服务端汇总求平均/和并更新 w1 后回传给各副本](/assets/slides/lec19/slide-17.jpg)
+![Slide 17：基于 Parameter Server 实现数据并行训练的梯度推送与权重回传流程图](/assets/slides/lec19/slide-17.jpg)
 
-将 Parameter Server 抽象映射到多副本计算图执行流上，步骤如下：
-1. 多个相同的计算图副本并行运行，分别计算出局部梯度 $g_1, g_2$；
-2. 各 Worker 通过 `push` 将局部梯度 $g_1$ 发送至远程 **Parameter server**；
-3. 参数服务器在远端聚合所有副本的梯度并直接完成权重更新：
+幻灯片标题为 **Data parallel training via parameter server**（基于参数服务器的数据并行训练）。
 
-$$
-w_1 \leftarrow w_1 - \alpha \operatorname{sum}\!\left(g_1 \text{ over replicas}\right)
-$$
+- **顶部说明**：*Many replicas of the same graph run in parallel*（同一个计算图的多个副本并行运行）。
+- **图示解析**：
+  - 左侧同样是多个并行执行前反向传播的计算图副本，产出局部梯度 $g_1$ 与 $g_2$。
+  - 右侧为远程 **Parameter server**（参数服务器）节点：
+    - 上方箭头：副本将局部梯度 $g_1$ 推送至参数服务器；
+    - 服务端计算：参数服务器聚合所有副本的梯度并直接更新权重，公式为：
+      $$w_1 \leftarrow w_1 - \alpha\,\mathrm{sum}(g_1 \text{ over replicas})$$
+    - 下方箭头：参数服务器将更新后的新权重 $w_1$ 发送回各个计算副本。
+- **右下角文字翻译**：
+  > 在远程服务器上更新结果，并将更新后的结果发回。（*Update result on remote server and send updated results back*）
 
-4. 更新完成后，参数服务器将最新的权重 $w_1$ 发回（或由 Worker 执行 `pull` 取回）各计算副本，用于下一轮前向计算。
-
----
-
-### Slide 18 · 通信与计算重叠（Communication computation overlap）
-
-![Slide 18：跨迭代通信与计算重叠示意图——Epoch T 反向传播先产生深层梯度 g2 即可异步同步 w2（与计算 g1 重叠）；w1 更新完毕即可立即开启 Epoch T+1 前向第一层计算](/assets/slides/lec19/slide-18.jpg)
-
-在同步数据并行训练中，如果在反向传播完全结束之后才统一发起所有参数的网络通信，网络传输延迟就会直接阻塞关键路径。然而观察跨迭代周期（从 `Epoch T` 到 `Synchronization` 再到 `Epoch T + 1`）的依赖图，可以发现**存在大量在通过网络发送数据的同时继续执行本地计算的重叠机会**：
-1. **后向阶段的重叠（Backward Overlap）**：在 `Epoch T` 的反向传播中，靠近损失函数的深层梯度 $g_2$ 最先算完。此时无需等待浅层梯度 $g_1$ 计算完毕，即可立刻启动 `Sync and update w2` 的网络同步与更新，使其与计算 $g_1$ 的本地 `linear-grad` 算子并行执行；
-2. **前向阶段的重叠（Forward Overlap）**：在进入 `Epoch T + 1` 时，只要浅层权重 $w_1$ 完成 `Sync and update w1`，即可立即启动下一轮的第一层前向算子 `linear(w1)`，而无需等待更深层权重 $w_2$ 的网络同步彻底结束。
+对比 Slide 15 与 Slide 17 可见：AllReduce 架构在每个工作节点本地完成权重更新，而 Parameter Server 架构将聚合与更新集中到远端键值存储中完成。
 
 ---
 
-## 三、模型并行与张量并行（Slides 19–26）
+### Slide 18 · 通信与计算重叠
 
-### Slide 19 · 模型并行训练（Model parallel training）
+![Slide 18：跨 Epoch T、Synchronization 与 Epoch T+1 的层间通信与计算重叠调度图](/assets/slides/lec19/slide-18.jpg)
 
-![Slide 19：模型并行训练示意图——将同一张计算图的不同部分映射到不同工作节点（Worker0、Worker1、Worker2）上协同执行](/assets/slides/lec19/slide-19.jpg)
+幻灯片标题为 **Communication computation overlap**（通信与计算重叠）。
 
-当单个模型本身的体积（权重与中间激活）超出单张 GPU 的显存上限，或者希望跨设备切分单样本计算负载时，需要引入**模型并行训练（Model parallel training）**：
-- **核心思想**：将单个计算图的不同部分（Maps parts of the computation graph）映射到不同的工作节点（例如图中的 `Worker0`、`Worker1`、`Worker2`）上分工执行，节点之间通过纵横相连的依赖边传递中间计算结果。
-
----
-
-### Slide 20 · 为模型并行切分计算图（Breaking up the computation for model parallelism）
-
-![Slide 20：面向模型并行的计算图划分——用垂直虚线将包含前向与反向路径的计算图拆分为 Worker0（输入侧）与 Worker1（标签侧）两部分](/assets/slides/lec19/slide-20.jpg)
-
-考虑一个需要跨两台设备运行的前向—反向训练计算图（包含左侧的 `Data` 输入节点和右侧的 `Label` 监督节点）：
-- 如图所示，可以沿图中垂直虚线将整张计算图划分为左右两个子图，分别分配给 **Worker0**（负责靠近 `Data` 输入的前半段前向层与对应反向梯度层）与 **Worker1**（负责靠近 `Label` 损失的后半段前向层与对应反向梯度层）；
-- 此时，凡是跨越中间虚线的有向边，就构成了必须通过设备间通信来满足的数据依赖边界。
-
----
-
-### Slide 21 · 在计算图切分边界插入 `send` / `recv` 通信对（Breaking up the computation for model parallelism）
-
-![Slide 21：在模型并行计算图切分边界插入成对的 send 与 recv 通信节点，分别负责前向激活传递与反向梯度回传](/assets/slides/lec19/slide-21.jpg)
-
-在完成计算图划分之后，需要在跨设备的切分边界处显式插入成对的点对点通信原语 **`send` / `recv` pairs**（图中绿色椭圆节点）：
-- **前向切分边界**：`Worker0` 完成前半段前向算子后执行 `send`，将边界激活张量发送出去；`Worker1` 通过配对的 `recv` 接收该激活，继续完成后续前向计算与损失求解；
-- **反向切分边界**：`Worker1` 完成局部反向算子后执行 `send`，将边界激活梯度回传；`Worker0` 通过配对的 `recv` 接收梯度，继续完成前半段的反向传播。
+- **图示解析**（从左到右分为三个阶段：`Epoch T`、`Synchronization`、`Epoch T + 1`）：
+  - 左侧为 `Epoch T` 的完整前反向计算图：反向传播自底向上进行，因此靠近损失函数的浅层梯度（第二层权重梯度 $g_2$）**先于** 靠近输入层的权重梯度 $g_1$ 计算完成。
+  - 中间 `Synchronization` 列包含两个独立的同步与更新任务：
+    - 上方灰色圆角框：**Sync and update $w_1$**（由 `Epoch T` 的 $g_1$ 通过虚线连入，完成后通过虚线输出给 `Epoch T + 1` 的 $w_1$）；
+    - 下方灰色圆角框：**Sync and update $w_2$**（由 `Epoch T` 的 $g_2$ 通过虚线连入，完成后通过虚线输出给 `Epoch T + 1` 的 $w_2$）。
+  - 右侧为 `Epoch T + 1` 的前反向计算图：前向传播自顶向下进行，先使用 $w_1$ 计算第一层，随后才需要用到 $w_2$。
+- **底部正文翻译**：
+  > 在通过网络发送数据的同时，存在大量继续执行计算的机会。（*Many opportunities to continue computation while sending data over the network*）
+- **调度优势剖析**：
+  1. 在 `Epoch T` 的反向传播中，一旦 $g_2$ 就绪即可立即发起 `Sync and update` $w_2$ 的网络通信，与正在本地计算的 $g_1$ 反向算子完全重叠；
+  2. 在 `Epoch T + 1` 启动时，只要 $w_1$ 完成同步更新即可立刻开始第一层的前向计算，无需等待 $w_2$ 同步完毕，从而将网络通信延迟最大限度地隐藏在计算流水线背后。
 
 ---
 
-### Slide 22 · 张量并行（Tensor Parallelism, TP）
+## 三、模型并行与计算图切分
 
-![Slide 22：张量并行（TP）原理图——单个线性层 Y = W @ X 中，输入 X 在两张卡上复制，权重 W 按输出维分片至 GPU0 与 GPU1，引出“如何送入下一层”的问题](/assets/slides/lec19/slide-22.jpg)
+### Slide 19 · 模型并行训练
 
-除了按层或子图模块划分模型外，对于大模型中体积庞大的单个矩阵乘法算子（如宽线性层），可以直接**跨设备切分张量数据本身（Partitions tensor data across devices）**，即**张量并行（Tensor Parallelism, TP）**。
+![Slide 19：将多层序列计算图按层映射至 Worker0、Worker1、Worker2 的模型并行示意图](/assets/slides/lec19/slide-19.jpg)
 
-考虑单个线性层计算 $Y = W \mathbin{@} X$：
-- 输入张量 $X$ 在 `GPU0` 与 `GPU1` 上均保留完整副本，处于 **复制（replicated）** 状态；
-- 权重矩阵 $W$ 沿输出维度水平均分，上半块存放在 `GPU0`（橙色），下半块存放在 `GPU1`（黄色）；
-- 两张 GPU 各自完成局部矩阵乘后，输出张量 $Y$ 的上半部分与下半部分分别驻留在 `GPU0` 与 `GPU1` 上，处于分片状态。此时引出关键问题：**如何将该分片结果送入下一层？（How to feed to the next layer?）**
+幻灯片标题为 **Model parallel training**（模型并行训练）。
+
+- **左侧正文翻译**：
+  > 将计算图的不同部分映射到不同的工作节点上。（*Maps parts of the computation graph to workers*）
+- **右侧图示解析**：图中展示了一个 3 层 $\times$ 3 时间步的网格状计算图（典型如多层循环神经网络或深度序列网络）：
+  - 节点之间存在向上的层间数据流箭头，以及各层内部向右的时间步依赖箭头；
+  - 三个横向虚线框将三层算子分别切分并分配给三个独立工作节点：最底层归属 `Worker2`，中间层归属 `Worker1`，最顶层归属 `Worker0`。每个工作节点只需保存其所负责子图的权重与中间激活。
 
 ---
 
-### Slide 23 · AllGather 编程抽象（Allgather abstraction）
+### Slide 20 · 拆解模型并行的计算图
 
-![Slide 23：AllGather 编程抽象接口与双 Worker 拼接示例，将各设备上的局部切片汇总为完整张量](/assets/slides/lec19/slide-23.jpg)
+![Slide 20：使用垂直虚线将完整前反向计算图切分到 Worker0 与 Worker1 两侧](/assets/slides/lec19/slide-20.jpg)
 
-解决上述分片输出拼接问题最直接的集合通信原语是 **AllGather**，它收集所有 Worker 本地的分片缓冲区并按序拼接，使每个 Worker 都获得完整的全量张量。
+幻灯片标题为 **Breaking up the computation for model parallelism**（为模型并行拆解计算）。
 
-**接口定义（Interface）**：
+- **图示解析**：将完整的训练计算图横向展开，并以一条垂直虚线从中部切分为左右两部分——左侧归属 **Worker0**，右侧归属 **Worker1**：
+  - **下排前向路径**（从左到右）：`Data` $\to$ 算子 1 $\to$ 算子 2 $\to$ （跨越虚线边界）$\to$ 算子 3 $\to$ 算子 4 $\to$ 算子 5（同时接收来自 `Label` 的向下箭头）。
+  - **上排反向路径**（从右到左）：`Label` $\to$ 反向算子 4' $\to$ 反向算子 3' $\to$ （跨越虚线边界）$\to$ 反向算子 2' $\to$ 反向算子 1'。
+  - **跨边界依赖观察**：共有三条数据依赖边穿过了 `Worker0` 与 `Worker1` 之间的垂直切分线——底部的正向激活边（算子 2 $\to$ 算子 3）、斜向上的保存激活依赖边（算子 2 $\to$ 反向算子 3'），以及顶部的反向梯度边（反向算子 3' $\to$ 反向算子 2'）。
+
+---
+
+### Slide 21 · 在切分边界插入 Send / Recv 通信节点
+
+![Slide 21：在 Worker0 与 Worker1 的切分边界插入绿色 send/recv 通信节点对](/assets/slides/lec19/slide-21.jpg)
+
+幻灯片标题为 **Breaking up the computation for model parallelism**（为模型并行拆解计算）。
+
+- **图示解析**：在 Slide 20 的垂直切分边界处显式插入两对绿色椭圆形通信原语节点（`send` 与 `recv`），以虚线箭头表示跨设备网络传输：
+  - **前向边界**（下排）：`Worker0` 的算子 2 输出进入绿色 `send` 节点，跨边界发送至 `Worker1` 的绿色 `recv` 节点。注意 `Worker1` 的 `recv` 节点输出同时连向两个去处——前向的算子 3 以及反向的算子 3'，即接收到的边界激活直接在 `Worker1` 本地复用于后续反向求导，避免重复传输。
+  - **反向边界**（上排）：`Worker1` 的反向算子 3' 输出梯度进入绿色 `send` 节点，跨边界传回 `Worker0` 的绿色 `recv` 节点，再继续向左回传给 `Worker0` 的反向算子 2' 与 1'。
+- **底部正文翻译**：
+  > 切分计算图，并在切分边界处放置 send/recv 通信节点对。（*Partition the graph, put send/recv pairs in the boundary*）
+
+通过把跨设备边统一改写为计算图内的 `send` / `recv` 算子，自动微分与执行调度器即可在统一的图抽象下协调分布式模型并行。
+
+---
+
+## 四、张量并行（Tensor Parallelism）
+
+### Slide 22 · 张量并行（TP）与线性层切分
+
+![Slide 22：张量并行在线性层 Y = W @ X 中将权重矩阵 W 按行切分到 GPU0 和 GPU1](/assets/slides/lec19/slide-22.jpg)
+
+幻灯片标题为 **Tensor Parallelism (TP)**（张量并行）。
+
+- **图示解析**：针对单个线性层（`Linear layer:`），采用列向量矩阵乘约定 $Y = W \, @ \, X$：
+  - 输入张量 $X$（白色竖条）标注为 **replicated**（在各 GPU 上完整复制）；
+  - 权重矩阵 $W$ 沿输出维度水平切分为上下两块：上半部分橙色块存放在 `GPU0`，下半部分黄色块存放在 `GPU1`，即 $W = \begin{bmatrix} W_0 \\ W_1 \end{bmatrix}$；
+  - 矩阵乘结果 $Y$ 天然沿对应维度切分：`GPU0` 本地算出上半部分橙色结果 $Y_0 = W_0 X$，`GPU1` 本地算出下半部分黄色结果 $Y_1 = W_1 X$，全程无需通信。
+- **底部正文翻译**：
+  - 将张量数据跨设备进行切分（*Partitions tensor data across devices*）。
+  - 如何将输出结果送入下一层？（*How to feed to the next layer?*）
+
+---
+
+### Slide 23 · AllGather 通信抽象
+
+![Slide 23：AllGather 接口定义与 Worker 0 / Worker 1 拼接示例](/assets/slides/lec19/slide-23.jpg)
+
+幻灯片标题为 **Allgather abstraction**（AllGather 抽象）。
+
+- **接口定义**（*Interface*）：
 
 ```c
 result = allgather(float buffer[size])
 ```
 
-**运行示例（Running Example）**：
+- **运行示例**（*Running Example*）：图中左右并列展示 `Worker 0` 与 `Worker 1` 的代码，水平虚线表示同步屏障：
 
 ```python
 # Worker 0
 comm = communicator.create()
 a = [1, 2]
 b = comm.allgather(a)
+# ---------- synchronization barrier ----------
 assert b == [1, 2, 3, 4]
+```
 
+```python
 # Worker 1
 comm = communicator.create()
 a = [3, 4]
 b = comm.allgather(a)
+# ---------- synchronization barrier ----------
 assert b == [1, 2, 3, 4]
 ```
 
-经过 `allgather` 后，Worker 0 与 Worker 1 都得到了拼接后的完整数组 `[1, 2, 3, 4]`。
+与 `allreduce` 执行逐元素归约不同，`allgather` 会将每个工作节点持有的局部张量分片收集并 **拼接**（concatenate）成完整张量，并让所有工作节点均获得这份完整的拼接结果 `[1, 2, 3, 4]`。
 
 ---
 
-### Slide 24 · 张量并行中使用 AllGather 还原复制视图（Tensor Parallelism with Allgather）
+### Slide 24 · 用 AllGather 将分片视图还原为复制视图
 
-![Slide 24：利用 AllGather 将分片输出（sharded）还原为复制视图（replicated）以喂给后续网络层，并引出“如何避免 allgather”的优化目标](/assets/slides/lec19/slide-24.jpg)
+![Slide 24：通过 AllGather 将张量并行输出的 sharded 激活还原为 replicated 视图](/assets/slides/lec19/slide-24.jpg)
 
-将 AllGather 应用于 Slide 22 的单层切分方案：
-- 复制输入 $X$ 经过按输出维切分的权重 $W$（`GPU0` / `GPU1`）计算后，得到 **分片态（sharded）** 输出；
-- 通过执行 **`allgather`** 通信，将分布在两张卡上的分片结果（sharded）转换为每张卡都持有的完整**复制视图（replicated）**，从而可以无缝接入后续网络层（`...`）；
-- 但 `allgather` 会带来不可忽视的跨卡通信开销，因此幻灯片进一步追问：**如何避免这次 `allgather`？（How to avoid allgather?）**
+幻灯片标题为 **Tensor Parallelism (TP)**（张量并行）。
 
----
+- **流水线图示解析**（从左到右）：
+  1. 输入 $X$（白色竖条，**replicated**）送入按行切分的权重 $W$（上橙 `GPU0`、下黄 `GPU1`）；
+  2. 输出得到分布于两卡上的分片结果（上橙下黄，**sharded**）；
+  3. 经过一次 **allgather** 集合通信后，两张 GPU 均恢复出完整的输出张量（白色竖条，**replicated**），进而可以送入后续网络层（`...`）。
+- **底部正文翻译**：
+  - AllGather 将分片（sharded）视图转换为复制（replicated）视图（*Allgather turns sharded to replicated view*）。
+  - 如何避免这次 AllGather 通信？（*How to avoid allgather?*）
 
-### Slide 25 · 消除 AllGather：分片输入与 AllReduce 规约（Tensor Parallelism with Allreduce）
-
-![Slide 25：从分片输入 X 出发，将权重 W 沿列/输入维切分，各 GPU 计算部分和 Y1 与 Y2，再通过一次 allreduce 求和得到完整输出 Y](/assets/slides/lec19/slide-25.jpg)
-
-为了消去中间层的 `allgather`，可以采用**互补的矩阵切分方式**：不再要求下一层的输入 $X$ 是复制态，而是**直接从分片态的输入 $X$（Start with sharded $X$）出发**：
-- 输入 $X$ 沿特征维切分，上半部分在 `GPU0`（橙色），下半部分在 `GPU1`（黄色）；
-- 权重矩阵 $W$ 相应地沿 **输入/归约维度（列方向）** 切分为左半块（橙色，`GPU0`）与右半块（黄色，`GPU1`）；
-- 两张 GPU 各自使用本地分片完成局部矩阵乘，生成形状完整但数值仅为部分和的结果 $Y_1$ 与 $Y_2$；
-- 最后通过一次 **`allreduce`（求和）** 将所有部分结果相加，直接得到完整的复制态输出：
-
-$$
-Y = Y_1 + Y_2
-$$
+如果在每一个线性层之后都执行一次 `allgather`，层间通信开销将会非常高昂；下一张幻灯片给出了消除该通信的经典切分技巧。
 
 ---
 
-### Slide 26 · 典型两阶段矩阵乘张量并行流水线（Typical TP Pipeline）
+### Slide 25 · 直接消费分片输入的第二种矩阵切分方式
 
-![Slide 26：典型的两阶段矩阵乘张量并行流水线——复制输入经输出维切分权重 W1 得到分片结果，直接送入输入维切分权重 W2 得到部分和，最终仅需一次 allreduce](/assets/slides/lec19/slide-26.jpg)
+![Slide 25：输入 X 与权重 W 分别按分片维度切分，计算部分和 Y1、Y2 后通过 AllReduce 求和得到 Y](/assets/slides/lec19/slide-25.jpg)
 
-将 Slide 24 的“复制输入 $\rightarrow$ 分片输出”层与 Slide 25 的“分片输入 $\rightarrow$ 部分和 + AllReduce”层串联配对，就构成大模型（例如 Transformer 的两层前馈网络 MLP 与多头注意力投影块）中最经典的**两阶段矩阵乘张量并行流水线（A typical tensor parallel pipeline involves two matmuls）**：
-1. **第一阶段矩阵乘（$W_1$）**：输入为**复制态（replicated）**，$W_1$ 沿输出维度水平切分至 `GPU0` 与 `GPU1`，直接产出 **分片态（sharded）** 的中间激活（若两层之间存在 ReLU / GeLU 等逐元素非线性激活，各卡可直接在本地分片上零通信完成）；
-2. **第二阶段矩阵乘（$W_2$）**：直接消费第一层产出的分片中间激活，无需插入 `allgather`；$W_2$ 沿输入/归约维度垂直切分，使 `GPU0` 与 `GPU1` 分别计算出相同形状的**部分结果（partial results）**；
-3. **跨卡规约（`allreduce`）**：仅在第二层矩阵乘之后执行**一次 `allreduce`** 将两卡的部分结果求和，即得到完整一致的复制态输出进入下一个网络模块。
+幻灯片标题为 **Tensor Parallelism (TP)**（张量并行）。
 
-通过这种“输出维切分（行切分/列并行视具体矩阵布局而定）接输入维切分”的互补配对，连续两层线性变换之间的通信次数从两次缩减为一次。
+- **图示与数学原理**：图中自左向右给出如下分块矩阵乘等式：
 
----
+$$Y = \underbrace{Y_1 + Y_2}_{\text{allreduce}} = \begin{bmatrix} W_1 & W_2 \end{bmatrix} @ \begin{bmatrix} X_1 \\ X_2 \end{bmatrix} = W_1 X_1 + W_2 X_2$$
 
-## 四、总结与进阶并行参考文献（Slides 27–29）
-
-### Slide 27 · 并行化策略总结（Parallelization summary）
-
-![Slide 27：并行化方法总结——模型并行按计算图部件切分，数据并行按数据切分，在所有情形下均应挖掘计算与通信重叠的机会](/assets/slides/lec19/slide-27.jpg)
-
-对本讲所讨论的分布式训练核心范式进行高度概括：
-- **模型并行训练（Model parallel training）**：按照**计算图中的不同部分**（如层段、算子子图或张量切片）进行切分；
-- **数据并行训练（Data parallel training）**：按照 **训练数据（Batch 维度）** 进行切分；
-- **通用的系统级黄金准则**：在所有并行训练场景下，都应当充分挖掘并利用 **将计算与通信重叠（overlap compute with communication）** 的机会，把网络同步延迟隐藏在设备算力执行之中。
+  - 输入 $X$ 直接保持 **sharded** 状态（上半部分橙色 $X_1$ 在 `GPU0`，下半部分黄色 $X_2$ 在 `GPU1`），无需提前 `allgather`；
+  - 权重矩阵 $W$ 改为沿输入维度 **垂直切分**（左半橙色 $W_1$ 在 `GPU0`，右半黄色 $W_2$ 在 `GPU1`）；
+  - `GPU0` 本地计算部分结果 $Y_1 = W_1 X_1$（橙色竖条），`GPU1` 本地计算部分结果 $Y_2 = W_2 X_2$（黄色竖条）；
+  - 最后通过一次 **allreduce** 将两张卡上的部分和 $Y_1$ 与 $Y_2$ 逐元素相加，即可在各卡上得到完整的复制输出 $Y$（白色竖条）。
+- **底部正文翻译**：
+  > 从已分片的 $X$ 出发，各自生成部分结果（$Y_1, Y_2$），再将它们求和汇总到一起。（*Start with sharded X, generate partial result(Y1, Y2), then sum them together*）
 
 ---
 
-### Slide 28 · 进阶并行化方法与扩展读物（Advanced parallelization methods）
+### Slide 26 · 典型的两阶段矩阵乘张量并行流水线
 
-![Slide 28：进阶并行化方法与可选扩展阅读文献列表——ZeRO、FlexFlow、GSPMD 与 FSDP](/assets/slides/lec19/slide-28.jpg)
+![Slide 26：由水平切分 W1 与垂直切分 W2 串联而成的经典两阶段张量并行流水线](/assets/slides/lec19/slide-26.jpg)
 
-除了上述基础的数据并行、模型并行与两阶段张量并行之外，还存在更丰富、更自动化的计算图并行切分与显存分片方案。幻灯片列出了四篇极具影响力的可选扩展文献（Optional reference readings）：
-1. **ZeRO**：*ZeRO: Memory Optimizations Toward Training Trillion Parameter Models* —— 通过在数据并行工作节点之间对优化器状态、梯度和模型参数进行三级分片（Stage 1/2/3），彻底消除数据并行中的冗余显存副本，支撑万亿参数级模型训练；
-2. **FlexFlow**：*Beyond Data and Model Parallelism for Deep Neural Networks* —— 提出 SOAP（Sample、Operator、Attribute、Parameter）多维并行搜索空间，利用自动化搜索与代价模型为任意计算图寻找最优混合并行策略；
-3. **GSPMD**：*GSPMD: General and Scalable Parallelization for ML Computation Graphs* —— 基于轻量的张量分片注解，在编译期通过分片传播自动推导并生成通用、可扩展的分布式 SPMD 计算图；
-4. **FSDP**：*FSDP: Fully Sharded Data Parallel* —— PyTorch 生态中对全分片数据并行（ZeRO-3 思想）的工业级实现，在前向与反向按需通过 AllGather 聚合当前层参数并在计算完毕后即时释放，兼顾数据并行的易用性与极高的显存效率。
+幻灯片标题为 **Tensor Parallelism (TP)**（张量并行）。
+
+- **完整流水线图示解析**（从左到右）：
+  1. **输入**（白色竖条，**replicated**）$\to$
+  2. **第一层权重 $W_1$**：沿行水平切分（上橙 `GPU0`、下黄 `GPU1`）$\to$
+  3. **中间激活**（上橙下黄，**sharded**；注意若两层之间存在逐元素非线性激活如 ReLU/GeLU，可直接在各卡的分片上独立执行，零通信开销）$\to$
+  4. **第二层权重 $W_2$**：沿列垂直切分（左橙 `GPU0`、右黄 `GPU1`）$\to$
+  5. **局部输出**（方框内并列的橙色与黄色竖条，**partial results**）$\to$
+  6. **allreduce** 集合通信求和 $\to$
+  7. **最终输出**（白色竖条，**replicated**），恰好恢复为下一组模块所需的复制视图。
+- **底部正文翻译**：
+  > 一个典型的张量并行流水线包含两次矩阵乘法。（*A typical tensor parallel pipeline involves two matmuls*）
+
+这种「第一层按输出维度切分 + 第二层按输入维度切分 + 末尾单次 AllReduce」的配对结构（即 Megatron-LM 中的核心 TP 模式），完美契合 Transformer 中的两层 MLP 以及多头注意力（QKV 投影与输出投影 $W_O$），将两层线性变换的跨卡同步压缩至仅需一次 `allreduce`。
 
 ---
 
-### Slide 29 · 课程回顾与总结（Outline）
+## 五、并行范式总结与进阶扩展阅读
 
-![Slide 29：第 19 讲结尾大纲回顾页——显存节省技术与并行和分布式训练](/assets/slides/lec19/slide-29.jpg)
+### Slide 27 · 并行化总结
 
-课程末尾再次回到开篇大纲（`Techniques for memory saving` 与 `Parallel and distributed training`），完成第 19 讲大模型训练系统全景的闭环：单设备内利用检查点重计算突破激活显存的 $O(N)$ 瓶颈至 $O(\sqrt{N})$；多设备间结合数据并行、通信计算重叠、计算图切分模型并行以及低通信开销的两阶段张量并行，协同实现大规模深度学习模型的高效训练。
+![Slide 27：模型并行与数据并行核心思想及通信计算重叠原则总结](/assets/slides/lec19/slide-27.jpg)
+
+幻灯片标题为 **Parallelization summary**（并行化总结），凝练全讲分布式训练的核心原则：
+
+- **模型并行训练**（Model parallel training）按计算图中的不同部分进行切分（*partition by parts in the computational graph.*）。
+- **数据并行训练**（Data parallel training）按训练数据进行切分（*partition by data.*）。
+- **在所有场景下，都应充分利用一切机会将计算与通信重叠**（*In all cases, leverage the opportunities to overlap compute with communication.*）。
+
+---
+
+### Slide 28 · 进阶并行化方法与参考阅读
+
+![Slide 28：ZeRO、FlexFlow、GSPMD 与 FSDP 四篇进阶分布式训练参考阅读](/assets/slides/lec19/slide-28.jpg)
+
+幻灯片标题为 **Advanced parallelization methods**（进阶并行化方法）。
+
+- **导语翻译**：
+  > 对计算图进行并行化还有更多方式。（*There are more ways to parallelize a computational graph.*）
+  >
+  > 以下为若干可选参考阅读文献（*Some optional reference readings:*）：
+- **参考文献列表**：
+  1. **ZeRO: Memory Optimizations Toward Training Trillion Parameter Models.**（DeepSpeed ZeRO：面向万亿参数模型训练的显存优化，对优化器状态、梯度和参数进行跨数据并行分片）
+  2. **Beyond Data and Model Parallelism for Deep Neural Networks.**（FlexFlow：在 SOAP 多维并行空间中自动搜索超越传统数据/模型并行的最优切分策略）
+  3. **GSPMD: General and Scalable Parallelization for ML Computation Graphs**（Google GSPMD：基于通用张量分片注解与编译器自动推导的大规模计算图并行系统）
+  4. **FSDP: Fully Sharded Data Parallel**（PyTorch 全分片数据并行，借鉴 ZeRO 思想在工程上实现的通信计算重叠分片训练框架）
+
+---
+
+### Slide 29 · 本讲大纲回顾
+
+![Slide 29：本讲结束大纲回顾页——显存节省技术与并行分布式训练](/assets/slides/lec19/slide-29.jpg)
+
+幻灯片标题为 **Outline**（大纲），首尾呼应回顾本讲涵盖的两大核心主题：
+
+1. **Techniques for memory saving**（显存节省技术）
+2. **Parallel and distributed training**（并行与分布式训练）

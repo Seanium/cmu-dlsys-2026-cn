@@ -82,43 +82,53 @@
           <a href="../guide/lec18/">切换至交互精学版 →</a>
         </div>
       </header>
-      <article class="prose"><p>本讲（Lecture 18，Fall 2026，主讲：Tim Dettmers 与 Tianqi Chen，Carnegie Mellon University，授课日期：10/29）聚焦于 <strong>Transformer 架构的系统级代码实现与底层硬件优化</strong>。课程由两部分组成：第一部分通过讲义幻灯片（<code>L18_pdf.pdf</code>，共 11 页）逐页解析 Transformer 模块结构、使用 <code>einsum</code> 与 <code>einops</code> 编写多头自注意力、NVIDIA Blackwell Ultra GPU 与流式多处理器（SM）的硬件架构及存储层次延迟，以及 <strong>FlashAttention</strong> 的分块矩阵乘融合与 <strong>Online Softmax</strong> 推导；第二部分通过现场编程 Notebook（<code>L18_ipynb.ipynb</code>）从零用 NumPy 逐步构建单头自注意力、基于批量矩阵乘法（Batch Matrix Multiply）的小批量注意力、多头注意力以及完整 Transformer Block，并与 PyTorch 官方模块逐一数值对齐，最后从系统性能视角审视“高效 Transformer（Efficient Transformers）”的稀疏化与低秩化路线。</p>
+      <article class="prose"><p>本讲（CMU 10-414 / 10-714 Fall 2026，Lecture 18，主讲：Tim Dettmers、Tianqi Chen）承接 <a href="../lec17/">第 17 讲</a> 的注意力机制理论，聚焦 <strong>Transformer 的工程实现与 GPU 硬件协同优化</strong>。内容涵盖两部分：讲义幻灯片依次解析 Transformer 模块的数学表达、基于 <code>einsum</code> 与 <code>einops</code> 的多头自注意力实现、NVIDIA Blackwell Ultra GPU 与流式多处理器（SM）的存储层次延迟，以及 <strong>FlashAttention</strong> 的分块算子融合与 <strong>Online Softmax</strong> 推导；实战 Notebook（<code>L18_ipynb.ipynb</code>）则用纯 NumPy 从零实现单头自注意力、基于批量矩阵乘法（Batch Matrix Multiply）的小批量注意力、多头注意力及完整 Transformer Block，与 PyTorch 官方模块逐项数值对齐，最后从实际执行速度出发评估稀疏与低秩等“高效 Transformer”路线。</p>
 <hr>
-<h2 id="第一部分讲义幻灯片精讲l18pdfpdf">第一部分：讲义幻灯片精讲（<code>L18_pdf.pdf</code>）</h2>
+<h2 id="一transformer-模块与张量表达slides-0103">一、Transformer 模块与张量表达（Slides 01–03）</h2>
 <h3 id="slide-01-课程标题transformers-的系统实现">Slide 01 · 课程标题：Transformers 的系统实现</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-01.jpg" alt="Slide 01：Deep Learning Systems: Algorithms and Implementation — Transformers implementation" loading="lazy" /><figcaption>Slide 01：Deep Learning Systems: Algorithms and Implementation — Transformers implementation</figcaption></figure>
 <ul>
 <li><strong>课程名称</strong>：<em>Deep Learning Systems: Algorithms and Implementation</em>（深度学习系统：算法与实现）</li>
 <li><strong>本讲主题</strong>：<em>Transformers implementation</em>（Transformers 的实现）</li>
-<li><strong>主讲教师</strong>：Tim Dettmers (this time) and Tianqi Chen, Carnegie Mellon University（Tim Dettmers 本讲主讲，与陈天奇共同授课，卡内基梅隆大学）</li>
+<li><strong>授课教师</strong>：Tim Dettmers（本讲主讲）与 Tianqi Chen，Carnegie Mellon University（卡内基梅隆大学）</li>
+<li><strong>页码</strong>：1</li>
 </ul>
-<p>本讲从算法表达与底层硬件执行两个维度展开，既讨论如何用简洁、无维度歧义的代码构造 Transformer，也解释现代 GPU 存储层次为何成为自注意力算子的性能瓶颈，以及 FlashAttention 如何从数学与硬件协同视角打破这一瓶颈。</p>
-<hr>
-<h3 id="slide-02-transformer-模块transformer-block">Slide 02 · Transformer 模块（Transformer Block）</h3>
+<p>本讲从高层张量编程抽象与底层 GPU 存储层次两条主线切入，说明如何写出简洁且无维度歧义的 Transformer 代码，并解释 FlashAttention 如何通过分块融合与在线归一化突破显存带宽瓶颈。</p>
+<h3 id="slide-02-transformer-模块的定义与计算流图">Slide 02 · Transformer 模块的定义与计算流图</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-02.jpg" alt="Slide 02：Transformer block 数学定义与计算流图" loading="lazy" /><figcaption>Slide 02：Transformer block 数学定义与计算流图</figcaption></figure>
-<p>幻灯片标题为 <strong>Transformer block</strong>，给出标准 Transformer 模块的精确递推定义与结构流图：</p>
+<p>幻灯片标题为 <strong>Transformer block</strong>（Transformer 模块），右侧给出对应计算流图，左侧给出详细数学形式与架构评述：</p>
 <blockquote>
 <p>更详细地说，Transformer 模块具有如下形式（<em>In more detail, the Transformer block has the following form:</em>）：</p>
 </blockquote>
-<p>\[\tilde{Z} := \mathrm{SelfAttention}(Z^{(i)}W_K, Z^{(i)}W_Q, Z^{(i)}W_V)\]</p>
-<p>\[= \mathrm{softmax}\left(\frac{Z^{(i)} W_K W_V^T Z^{(i)^T}}{d^{1/2}}\right) Z^{(i)} W_V\]</p>
-<p>\[\tilde{Z} := \mathrm{LayerNorm}(Z^{(i)} + \tilde{Z})\]</p>
-<p>\[Z^{(i+1)} := \mathrm{LayerNorm}(\mathrm{ReLU}(\tilde{Z}W_1)W_2 + \tilde{Z})\]</p>
-<p><em>(注：幻灯片第二行公式分子中印刷的 $W_V^T$ 为排版笔误，与第一行参数列表对应，Query 投影转置应为 $W_Q^T$，即 $\mathrm{softmax}\left(\frac{Z^{(i)} W_K W_Q^T Z^{(i)^T}}{d^{1/2}}\right) Z^{(i)} W_V$。)</em></p>
+<p>\[
+\tilde{Z} := \mathrm{SelfAttention}\!\left(Z^{(i)}W_K,\; Z^{(i)}W_Q,\; Z^{(i)}W_V\right)
+\]</p>
+<p>\[
+= \mathrm{softmax}\!\left(\frac{Z^{(i)} W_K W_V^T Z^{(i)^T}}{d^{1/2}}\right) Z^{(i)} W_V
+\]</p>
+<p>\[
+\tilde{Z} := \mathrm{LayerNorm}\!\left(Z^{(i)} + \tilde{Z}\right)
+\]</p>
+<p>\[
+Z^{(i+1)} := \mathrm{LayerNorm}\!\left(\mathrm{ReLU}\!\left(\tilde{Z}W_1\right)W_2 + \tilde{Z}\right)
+\]</p>
+<blockquote>
+<p><strong>勘误注</strong>：原幻灯片第二行公式分子中印刷的 $W_V^T$ 属于排版笔误；对照第一行的输入参数 $(Z^{(i)}W_K, Z^{(i)}W_Q, Z^{(i)}W_V)$，此处应为 Query 投影矩阵的转置 $W_Q^T$，即 $\mathrm{softmax}\!\left(\frac{Z^{(i)} W_K W_Q^T Z^{(i)^T}}{d^{1/2}}\right) Z^{(i)} W_V$。</p>
+</blockquote>
 <ul>
-<li><strong>作者总结与架构演进说明</strong>：<em>&quot;A bit complex, but really just self-attention, followed by a linear layer + ReLU, with residual connections and normalization thrown in somewhat arbitrarily (and precisely where these go are often adjusted)&quot;</em>——表面上看公式有些复杂，但本质上只是“自注意力层 + 两层线性层与 ReLU 激活”，并在其中颇为灵活地穿插了残差连接（Residual Connections）与层归一化（Normalization）；在实际应用中，残差连接和归一化层的精确放置位置经常会被调整（例如后续演化出 Pre-LN 与 Post-LN 等变体）。</li>
+<li><strong>底部评述翻译</strong>：<em>“A bit complex, but really just self-attention, followed by a linear layer + ReLU, with residual connections and normalization thrown in somewhat arbitrarily (and precisely where these go are often adjusted)”</em>——表面上公式略显繁琐，但本质上就是“自注意力层，接两层线性层与 ReLU 激活”，并在其中颇为灵活地穿插了残差连接（Residual Connections）与归一化（Normalization），而且在实际模型设计中，这两者的精确安放位置经常会被调整（例如经典 Post-LN 与现代大语言模型普遍采用的 Pre-LN 变体）。</li>
 <li><strong>右侧计算流图解析（自底向上）</strong>：
 <ol>
-<li><code>Input</code>（输入 $Z^{(i)}$）兵分两路：一路进入虚线框内的 <code>Self-attention</code> 模块，分别线性投影生成 <code>Q</code>、<code>K</code>、<code>V</code>；<code>Q</code> 与 <code>K</code> 经 <code>Multiply</code>（点积与缩放）、<code>Softmax</code> 得到注意力权重，再与 <code>V</code> 经 <code>Multiply</code> 加权输出。</li>
-<li>注意力输出与来自 <code>Input</code> 的残差分支汇合后进入 <code>Normalize</code>（层归一化，对应 Post-LN 结构）。</li>
-<li>随后进入两层前馈网络 <code>Feed Forward</code>（线性层 + ReLU + 线性层），并再次与残差旁路相加，最后经 <code>Normalize</code> 得到输出 <code>Output</code>（即 $Z^{(i+1)}$）。</li>
+<li><code>Input</code>（输入 $Z^{(i)}$）兵分两路：左侧引出一条残差旁路，主路径进入虚线框 <code>Self-attention</code>。</li>
+<li>在 <code>Self-attention</code> 内部，输入分别经过线性投影得到 <code>Q</code>、<code>K</code>、<code>V</code>；<code>Q</code> 与 <code>K</code> 先经 <code>Multiply</code>（点积并按 $d^{1/2}$ 缩放）和 <code>Softmax</code> 生成注意力权重矩阵，再与 <code>V</code> 共同进入上方 <code>Multiply</code> 完成加权聚合。</li>
+<li>离开 <code>Self-attention</code> 后，主输出与来自 <code>Input</code> 的残差分支汇合，送入第一个 <code>Normalize</code>（层归一化，输出 $\tilde{Z}$）。</li>
+<li>随后再次分出一条左侧残差旁路，主路径进入 <code>Feed Forward</code>（两层前馈网络 $\mathrm{ReLU}(\tilde{Z}W_1)W_2$），两者相加后经第二个 <code>Normalize</code> 得到最终 <code>Output</code>（即 $Z^{(i+1)}$）。</li>
 </ol>
 </li>
 </ul>
-<hr>
-<h3 id="slide-03-使用-einsum-与-einops-编写自注意力">Slide 03 · 使用 <code>einsum</code> 与 <code>einops</code> 编写自注意力</h3>
+<h3 id="slide-03-使用-einsum-与-einops-实现多头自注意力">Slide 03 · 使用 <code>einsum</code> 与 <code>einops</code> 实现多头自注意力</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-03.jpg" alt="Slide 03：Self-attention with einsum and einops 代码实现" loading="lazy" /><figcaption>Slide 03：Self-attention with einsum and einops 代码实现</figcaption></figure>
-<p>幻灯片标题为 <strong>Self-attention with einsum and einops</strong>，展示如何结合爱因斯坦求和约定（<code>einsum</code>）与声明式维度重排原语（<code>einops.rearrange</code>）写出高可读性、无维度歧义的多头自注意力代码：</p>
+<p>幻灯片标题为 <strong>Self-attention with einsum and einops</strong>（使用 <code>einsum</code> 与 <code>einops</code> 编写自注意力），展示了如何用爱因斯坦求和约定（<code>einsum</code>）和声明式张量重排原语（<code>einops.rearrange</code>）写出紧凑、自解释的多头自注意力代码：</p>
 <pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">self_attention</span>(<span class="hljs-params">x, W_qkv, W_o, n_heads</span>):
     <span class="hljs-comment"># b=batch, s=sequence, h=hidden</span>
     b, s, h = x.shape
@@ -136,165 +146,192 @@
     <span class="hljs-keyword">return</span> out
 </code></pre>
 <ul>
-<li><strong>语义化维度命名</strong>：<code>b</code> 为批大小（batch），<code>s</code> 与 <code>z</code> 均为序列长度（sequence，分别标记 Query 与 Key/Value 的时间步位置），<code>h</code> 为隐藏层总维度（hidden），<code>d</code> 为单个注意力头的维度（head_dim = <code>h // n_heads</code>），<code>o</code> 为线性投影输出维度（output）。</li>
-<li><strong>单次合并投影与显式拆包</strong>：输入 <code>x</code> 与合并权重 <code>W_qkv</code> 相乘得到 <code>qkv</code> 后，<code>rearrange</code> 直接沿着最后一维按照 <code>(kvq heads d)</code> 拆分并提升 <code>kvq</code> 至最前维，解包出形状均为 <code>(b, heads, s, d)</code> 的 <code>q</code>、<code>k</code>、<code>v</code>（按 <code>[q|k|v]</code> 布局顺序）。</li>
-<li><strong>批量缩并与多头重组</strong>：<code>einsum('b heads s d, b heads z d -&gt; b heads s z', q, k)</code> 自动在批量维 <code>(b, heads)</code> 上执行对 <code>d</code> 的内积缩并，省去繁琐的 <code>transpose</code>/<code>swapaxes</code>；沿 <code>z</code> 维计算 <code>softmax</code> 后与 <code>v</code> 缩并得到 <code>(b, heads, s, d)</code>，再通过 <code>rearrange</code> 拼接回 <code>(b, s, h)</code> 并乘以输出投影矩阵 <code>W_o</code>。</li>
+<li><strong>代码逐行解析</strong>：
+<ol>
+<li><strong>语义化维度命名</strong>：<code>b</code> 表示批大小（batch），<code>s</code> 与 <code>z</code> 均表示序列长度（sequence，用不同字母区分 Query 位置 <code>s</code> 与 Key/Value 位置 <code>z</code>），<code>h</code> 表示总隐藏维度（hidden），<code>d = h // n_heads</code> 表示单头维度（head_dim），<code>o</code> 表示线性层输出维度（output）。</li>
+<li><strong>合并 QKV 投影与显式解包</strong>：<code>x</code> 通过单次矩阵乘 <code>W_qkv</code>（形状 <code>(h, 3 * h)</code>）一次性生成拼接张量 <code>qkv</code>，减少核函数启动次数；随后 <code>rearrange</code> 将最后一维按 <code>(kvq heads d)</code> 拆分并把 <code>kvq=3</code> 提升到第 0 维，按 <code>[q|k|v]</code> 布局直接解包出形状均为 <code>(b, heads, s, d)</code> 的 <code>q</code>、<code>k</code>、<code>v</code>。</li>
+<li><strong>多头批量缩并</strong>：<code>einsum('b heads s d, b heads z d -&gt; b heads s z', q, k)</code> 自动在批量维 <code>(b, heads)</code> 上沿 <code>d</code> 维执行内积，无需手动 <code>transpose</code>/<code>swapaxes</code>，除以 <code>d**0.5</code> 后沿最后一维 <code>z</code> 做 <code>softmax</code>。</li>
+<li><strong>值聚合与输出投影</strong>：<code>attn</code> 与 <code>v</code> 沿 <code>z</code> 维缩并得到 <code>(b, heads, s, d)</code>，再经 <code>rearrange</code> 合并回 <code>(b, s, h)</code>，最后乘以输出权重矩阵 <code>W_o</code> 返回结果。</li>
+</ol>
+</li>
 </ul>
 <hr>
-<h3 id="slide-04-nvidia-blackwell-ultra-gpu-芯片架构概览">Slide 04 · NVIDIA Blackwell Ultra GPU 芯片架构概览</h3>
+<h2 id="二现代-gpu-架构与存储层次瓶颈slides-0405">二、现代 GPU 架构与存储层次瓶颈（Slides 04–05）</h2>
+<h3 id="slide-04-nvidia-blackwell-ultra-gpu-芯片架构">Slide 04 · NVIDIA Blackwell Ultra GPU 芯片架构</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-04.jpg" alt="Slide 04：NVIDIA Blackwell Ultra GPU 系统架构图" loading="lazy" /><figcaption>Slide 04：NVIDIA Blackwell Ultra GPU 系统架构图</figcaption></figure>
-<p>幻灯片展示 <strong>NVIDIA Blackwell Ultra GPU</strong> 的完整芯片级硬件架构与互联带宽规格，为后续分析计算与访存瓶颈提供物理背景：</p>
+<p>幻灯片标题为 <strong>NVIDIA Blackwell Ultra GPU</strong>，展示了新一代数据中心 GPU 的双裸片封装架构与全链路带宽规格，为后续分析自注意力的访存瓶颈奠定硬件背景：</p>
 <ul>
-<li><strong>主机与多卡高速互联</strong>：
+<li><strong>主机、片间与多卡互联接口</strong>：
 <ul>
-<li>顶部左侧：<code>x16 PCIe Gen 6</code>，提供 <code>256 GB/s CPU Host Interface</code>（CPU 主机接口）。</li>
-<li>顶部中央：<code>High Bandwidth Interface</code>，高达 <code>10TB/s Die-to-Die</code>（裸片间高带宽互联，对应图中双裸片之间的 <code>NV-HBI</code> 总线）。</li>
-<li>左侧接口：<code>NVLink v5</code>，提供 <code>1,800 GB/s to NVLink Switch</code>（面向 NVLink 交换机的片外高速互联）。</li>
-<li>右侧接口：<code>NVLink-C2C</code>，提供 <code>900GB/s Coherent CPU-GPU Interface</code>（一致性 CPU-GPU 直连接口）。</li>
+<li><strong>左上角</strong>：<code>x16 PCIe Gen 6</code>，提供 <code>256 GB/s CPU Host Interface</code>（连接片内 <code>PCIE GEN 6</code> 控制器，面向主机 CPU 接口）。</li>
+<li><strong>正上方</strong>：<code>High Bandwidth Interface</code>，提供 <code>10TB/s Die-to-Die</code>（片内中央对称排布的两条 <code>NV-HBI</code> 裸片间高带宽互联总线，将左右两颗硅片无缝桥接为单一逻辑 GPU）。</li>
+<li><strong>左侧</strong>：<code>NVLink v5</code>，提供 <code>1,800 GB/s to NVLink Switch</code>（连接 <code>NV LINK</code> 物理层，面向多卡交换网络）。</li>
+<li><strong>右侧</strong>：<code>NVLink-C2C</code>，提供 <code>900GB/s Coherent CPU-GPU Interface</code>（连接 <code>NV LINK C2C</code> 模块，提供内存一致性 CPU-GPU 直连）。</li>
+<li><strong>左下角</strong>：<code>Confidential Computing: TEE-I/O Capable</code>（支持 TEE-I/O 硬件级机密计算）。</li>
 </ul>
 </li>
-<li><strong>算力单元与片内组织</strong>：
+<li><strong>片内计算集群与控制引擎</strong>：
 <ul>
-<li>顶部右侧：<code>160 SMs per GPU: 640 Tensor Cores*, 15 PetaFLOPS Dense NVFP4</code>（每颗 GPU 集成 160 个流式多处理器 SM、640 个张量核心，稠密 NVFP4 算力达 15 PetaFLOPS）。</li>
-<li>芯片内部包含 8 个图形处理集群 <code>GRAPHICS PROCESSOR CLUSTER (GPC)</code>、集中分布的 <code>L2 CACHE</code>、支持多实例虚拟化的 <code>GIGATHREAD ENGINE WITH MIG CONTROL</code>（GigaThread 调度引擎），以及 <code>NVDEC</code> 视频解码单元；底部左侧标注支持 <code>Confidential Computing: TEE-I/O Capable</code>（TEE-I/O 机密计算）。</li>
+<li><strong>右上角</strong>：<code>160 SMs per GPU: 640 Tensor Cores*, 15 PetaFLOPS Dense NVFP4</code>（单颗 GPU 集成 160 个流式多处理器 SM、640 个张量核心，稠密 NVFP4 峰值算力高达 15 PetaFLOPS）。</li>
+<li><strong>双裸片对称布局</strong>：全片共包含 <strong>8 个图形处理集群</strong> <code>GRAPHICS PROCESSOR CLUSTER (GPC)</code>（每颗裸片上下各 2 个）、<strong>4 组片上二级缓存</strong> <code>L2 CACHE</code>（每颗裸片 2 组，夹于 GPC 之间）、<strong>2 套调度引擎</strong> <code>GIGATHREAD ENGINE WITH MIG CONTROL</code>（支持多实例 GPU 切分）以及 <strong>2 个视频解码器</strong> <code>NVDEC</code>。</li>
 </ul>
 </li>
 <li><strong>片外高带宽显存（HBM3E）</strong>：
 <ul>
-<li>底部右侧：<code>288GB HBM3E Memory* (12-Hi Stacks, Up to 8 TB/s)</code>，由位于芯片上下两侧的多组 <code>HBM CTRL</code>（HBM 控制器）驱动。</li>
+<li><strong>右下角</strong>：<code>288GB HBM3E Memory* (12-Hi Stacks, Up to 8 TB/s)</code>（12 层堆叠 HBM3E，总容量 288 GB、峰值带宽最高 8 TB/s），由芯片上下边缘共 8 组 <code>HBM CTRL</code>（HBM 内存控制器）驱动。</li>
 </ul>
 </li>
-<li><strong>系统洞察</strong>：15 PetaFLOPS 的峰值算力与 8 TB/s 的 HBM 显存带宽之间存在接近 2000:1 的算力带宽比（Arithmetic Intensity 要求极高），这意味着任何将大型中间张量反复写回 HBM 的算子都会受限于显存带宽（Memory-Bound）。</li>
+<li><strong>核心硬件矛盾</strong>：15 PetaFLOPS（NVFP4）峰值算力与 8 TB/s HBM 带宽的比值高达约 <strong>1,875 FLOPs/Byte</strong>。算力增长速度远超显存带宽增长，任何频繁将大规模中间矩阵（如 $T \times T$ 注意力矩阵）写回 HBM 再读回的算子，都会严重受限于显存带宽（Memory-Bound），导致张量核心大量空转。</li>
 </ul>
-<hr>
-<h3 id="slide-05-流式多处理器sm与存储层次延迟">Slide 05 · 流式多处理器（SM）与存储层次延迟</h3>
+<h3 id="slide-05-流式多处理器sm微架构与各级访存延迟">Slide 05 · 流式多处理器（SM）微架构与各级访存延迟</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-05.jpg" alt="Slide 05：Streaming Multiprocessor (SM) 结构图与各级存储访问延迟" loading="lazy" /><figcaption>Slide 05：Streaming Multiprocessor (SM) 结构图与各级存储访问延迟</figcaption></figure>
-<p>要理解为何标准自注意力在现代 GPU 上会受到严重的显存带宽瓶颈制约（Memory-Bound），必须先明确 <strong>Streaming Multiprocessor（SM）</strong> 的内部微架构及片上、片外存储层次的访存延迟数量级差异。</p>
+<p>幻灯片标题为 <strong>Streaming Multiprocessor (SM)</strong>，左侧拆解单颗 Blackwell SM 的内部微架构，右侧给出 GPU 存储层次从片外到寄存器级的访问延迟数量级：</p>
 <ul>
-<li><strong>左侧 Blackwell SM 微架构图解析</strong>：
+<li><strong>左侧 SM 微架构图解析（自顶向下）</strong>：
 <ul>
-<li>顶部为共享的 <code>L1 Instruction Cache</code>（L1 指令缓存）。</li>
-<li>核心计算区划分为 <strong>4 个对称子分区</strong>，每个子分区配备：<code>L0 Instruction Cache</code>（L0 指令缓存）、<code>Warp Scheduler (32 thread/clk)</code>（线程束调度器）、<code>Dispatch Unit (32 thread/clk)</code>（分派单元）、<code>Register File (16,384 x 32-bit)</code>（64 KB 寄存器文件）、<code>64KB Tensor Memory (TMEM)</code>（专用于张量计算的片上存储）、<code>CUDA CORES</code>、<code>TENSOR CORES (5TH GEN)</code>（第 5 代张量核心）、<code>LD/ST</code>（访存单元）与 <code>SFU</code>（特殊函数单元，执行指数等超越函数）。</li>
-<li>底部为跨子分区共享的 <code>Tensor Memory Accelerator (TMA)</code>（张量内存加速器，负责高吞吐异步分块搬运）、<code>256 KB L1 Data Cache / Shared Memory</code>（256 KB 统一 L1 数据缓存与片上共享内存）以及 4 个 <code>Tex</code> 纹理单元。</li>
+<li><strong>顶部共享缓存</strong>：<code>L1 Instruction Cache</code>（一级指令缓存）。</li>
+<li><strong>4 个对称处理子分区（2×2 阵列）</strong>，每个子分区包含：
+<ul>
+<li><code>L0 Instruction Cache</code>（零级指令缓存）</li>
+<li><code>Warp Scheduler (32 thread/clk)</code>（线程束调度器，每周期发射 32 线程）与 <code>Dispatch Unit (32 thread/clk)</code>（指令分派单元）</li>
+<li><code>Register File (16,384 x 32-bit)</code>（单分区 64 KB 寄存器文件，全 SM 共 256 KB）</li>
+<li><code>64KB Tensor Memory (TMEM)</code>（Blackwell 新增的专用张量片上存储，全 SM 共 256 KB）</li>
+<li>并列排布的 <code>CUDA CORES</code> 与 <code>TENSOR CORES (5TH GEN)</code>（第 5 代张量核心）</li>
+<li>底部一排共 8 个 <code>LD/ST</code>（加载/存储单元）与 1 个 <code>SFU</code>（特殊函数单元，负责计算指数 <code>exp</code> 等超越函数）</li>
 </ul>
 </li>
-<li><strong>右侧存储层次与访存延迟（Latency）</strong>：</li>
+<li><strong>底部共享数据通道</strong>：
+<ul>
+<li><code>Tensor Memory Accelerator (TMA)</code>（张量内存加速器，硬件加速多维分块异步搬运）</li>
+<li><code>256 KB L1 Data Cache / Shared Memory</code>（统一的 256 KB L1 数据缓存与片上共享内存）</li>
+<li>4 个 <code>Tex</code>（纹理单元）</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong>右侧存储层次与访存延迟原文对照</strong>：</li>
 </ul>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th style="text-align:left">存储层级（Memory Hierarchy）</th>
-<th style="text-align:left">典型访存延迟（Latency）</th>
-<th style="text-align:left">硬件角色说明</th>
+<th style="text-align:left">幻灯片原文层级</th>
+<th style="text-align:left">典型访存延迟</th>
+<th style="text-align:left">中文说明与硬件角色</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="text-align:left"><strong>HBM / global memory</strong>（高带宽显存 / 全局显存）</td>
+<td style="text-align:left"><strong>HBM / global memory</strong></td>
 <td style="text-align:left"><strong>~700 cycles</strong></td>
-<td style="text-align:left">片外大容量显存，延迟比寄存器高出近三个数量级</td>
+<td style="text-align:left">高带宽片外显存 / 全局内存；容量最大，但延迟比寄存器高出近三个数量级</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>L2 cache / shared memory</strong>（L2 缓存层级）</td>
+<td style="text-align:left"><strong>L2 cache / shared memory</strong></td>
 <td style="text-align:left"><strong>~200 to ~400 cycles</strong></td>
-<td style="text-align:left">多 SM 共享片上二级缓存（幻灯片标注区间约 200–400 周期）</td>
+<td style="text-align:left">二级缓存（跨全部 SM 共享的片上缓存；注：硬件上各 SM 私有 Shared Memory 位于下方 ~25 周期的片上 SRAM 层级）</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>L1 cache / shared memory</strong>（L1 缓存 / 片上共享内存）</td>
+<td style="text-align:left"><strong>L1 cache / shared memory</strong></td>
 <td style="text-align:left"><strong>~25 cycles</strong></td>
-<td style="text-align:left">SM 片上高速 SRAM，支持线程块内协作复用分块数据</td>
+<td style="text-align:left">SM 片上 L1 数据缓存与共享内存（高速 SRAM），支持线程块内协作复用分块</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>Registers / tensor cores</strong>（寄存器 / 张量核心）</td>
+<td style="text-align:left"><strong>Registers / tensor cores</strong></td>
 <td style="text-align:left"><strong>1 cycle</strong></td>
-<td style="text-align:left">线程私有最高速存储与矩阵乘加计算单元</td>
+<td style="text-align:left">线程私有寄存器与张量核心，单周期访问，是最高吞吐计算所在层级</td>
 </tr>
 </tbody>
 </table></div>
-<p>正因为 HBM 全局显存访问延迟（~700 cycles）远高于片上 SRAM（~25 cycles）与寄存器（1 cycle），将巨大的 $T \times T$ 中间注意力矩阵反复写回 HBM 再读出是标准注意力实现的主要性能瓶颈。</p>
+<p>正是 <strong>~700 cycles（HBM）</strong> 与 <strong>~25 cycles（SRAM）/ 1 cycle（寄存器）</strong> 之间数十到数百倍的延迟鸿沟，决定了高性能注意力实现必须尽量把中间计算留在 SM 片上，避免往返 HBM。</p>
 <hr>
-<h3 id="slide-06-flashattention一q-与-k-的分块矩阵乘法">Slide 06 · FlashAttention（一）：$Q$ 与 $K$ 的分块矩阵乘法</h3>
+<h2 id="三flashattention-与-online-softmax-推导slides-0611">三、FlashAttention 与 Online Softmax 推导（Slides 06–11）</h2>
+<p>以下六页幻灯片以逐步递进的动画形式，完整呈现 <strong>FlashAttention</strong> 如何通过<strong>分块矩阵乘融合</strong>与 <strong>Online Softmax</strong> 消除 $T \times T$ 注意力矩阵的 HBM 读写。</p>
+<h3 id="slide-06-flashattentionq-与-k-的分块矩阵乘法">Slide 06 · FlashAttention：$Q$ 与 $K$ 的分块矩阵乘法</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-06.jpg" alt="Slide 06：FlashAttention 中 Q 与 K 的分块矩阵乘法示意" loading="lazy" /><figcaption>Slide 06：FlashAttention 中 Q 与 K 的分块矩阵乘法示意</figcaption></figure>
-<p>幻灯片标题为 <strong>FlashAttention</strong>，首先从第一阶段 $Q$ 与 $K$ 的<strong>分块矩阵乘法（Tiled GEMM）</strong>切入：</p>
+<p>幻灯片标题为 <strong>FlashAttention</strong>，首先展示第一阶段 $Q$ 与 $K$ 的<strong>分块矩阵乘法</strong>（Tiled GEMM）：</p>
 <ul>
-<li><strong>图示组件对应关系</strong>：
+<li><strong>图示元素对应</strong>：
 <ul>
-<li>左侧绿色矩阵 <code>Q</code> 对应 <code>Matrix A (MxK) Active Row</code>（当前活跃行分块），内部深绿色块 <code>A(k)</code> 沿红色箭头方向 <code>Loop K</code> 推进；</li>
-<li>上方橙色矩阵 <code>K</code> 对应 <code>Matrix B (KxN) Active Col</code>（当前活跃列分块），内部深橙色块 <code>B(k)</code> 沿红色箭头方向 <code>Loop K</code> 同步推进；</li>
-<li>右下角蓝色矩阵对应 <code>Matrix C (MxN) Target Tile</code>（目标输出分块 <code>C Tile</code>，即 $Q K^T$ 注意力得分矩阵中的对应子块）。</li>
+<li><strong>左下绿色网格 <code>Q</code></strong>：标注为 <code>Matrix A (MxK) Active Row</code>（当前活跃行带）。深绿色子块 <code>A(k)</code> 沿红色箭头 <code>Loop K</code> 从左向右依次滑过该行带。</li>
+<li><strong>上方橙色网格 <code>K</code></strong>：标注为 <code>Matrix B (KxN) Active Col</code>（当前活跃列带）。深橙色子块 <code>B(k)</code> 沿红色箭头 <code>Loop K</code> 从上向下同步滑过该列带。</li>
+<li><strong>右下蓝色网格（输出 $QK^T$）</strong>：标注为 <code>Matrix C (MxN) Target Tile</code>（目标输出分块），深蓝色子块 <code>C Tile</code> 位于活跃行与活跃列的交点（由两条虚线对齐标出）。</li>
 </ul>
 </li>
-<li><strong>硬件映射含义</strong>：通过将大矩阵拆分为适配 SM 片上 L1/Shared Memory（~25 cycles）与寄存器容量的子块（Tile），每次仅沿着缩并维 <code>Loop K</code> 加载少量 <code>Q</code> 和 <code>K</code> 分块即可在片上累加计算出目标 <code>C Tile</code>，避免重复读取 HBM。</li>
+<li><strong>分块收益</strong>：每次仅将少量适配片上 L1/Shared Memory（~25 cycles）与寄存器（1 cycle）的 <code>A(k)</code> 和 <code>B(k)</code> 块读入 SM，沿缩并维度 <code>Loop K</code> 逐步累加得到目标 <code>C Tile</code>，显著减少对 HBM（~700 cycles）的重复访存。</li>
 </ul>
-<hr>
-<h3 id="slide-07-flashattention二串联-v-矩阵的分块输出累加">Slide 07 · FlashAttention（二）：串联 $V$ 矩阵的分块输出累加</h3>
+<h3 id="slide-07-flashattention片上融合串联-v-的分块累加">Slide 07 · FlashAttention：片上融合串联 $V$ 的分块累加</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-07.jpg" alt="Slide 07：FlashAttention 将 QK 分块结果直接乘以 V 的融合数据流" loading="lazy" /><figcaption>Slide 07：FlashAttention 将 QK 分块结果直接乘以 V 的融合数据流</figcaption></figure>
-<p>进一步引入值矩阵 <code>V</code>，展示 <strong>FlashAttention</strong> 如何将两次连续矩阵乘法（$Q K^T$ 与 $\mathrm{softmax}(\cdot) V$）在片上融合：</p>
+<p>在 Slide 06 的基础上引入值矩阵 <code>V</code>，展示 <strong>FlashAttention</strong> 的核心系统思想——<strong>将两次连续矩阵乘法在片上融合，不再把中间注意力矩阵写回 HBM</strong>：</p>
 <ul>
-<li><strong>融合数据流解析</strong>：
+<li><strong>五组网格的融合数据流</strong>：
 <ul>
-<li>左侧蓝色矩阵 <code>Q</code> 与上方蓝色矩阵 <code>K</code> 产出的注意力分数分块 <code>C Tile</code>，不再写回 HBM（~700 cycles），而是<strong>直接留在片上高速存储中</strong>，转化为下一级矩阵乘法的左矩阵 <code>Matrix A (MxK) Active Row</code> 中的当前分块 <code>A(k)</code>；</li>
-<li>随后沿着 <code>Loop K</code>（Key/Value 序列维度）同步流式加载上方橙色值矩阵 <code>V</code>（<code>Matrix B (KxN) Active Col</code>）的对应分块 <code>B(k)</code>；</li>
-<li>两者直接相乘并累加到右下角最终输出矩阵的 <code>Target Tile</code>（<code>C Tile</code>）上。</li>
+<li><strong>最左侧蓝色网格 <code>Q</code></strong> 与 <strong>中上方蓝色网格 <code>K</code></strong>：各自高亮当前参与计算的分块（图中沿用蓝色子块标示），两者相乘在片上即时生成注意力分数块。</li>
+<li><strong>中下方绿色网格</strong>：此刻代表刚刚在片上算出的中间注意力矩阵，直接充当第二级矩阵乘法的左矩阵 <code>Matrix A (MxK) Active Row</code>；随着 <code>Loop K</code>（此时沿 Key/Value 序列维度推进），当前分块 <code>A(k)</code> 无需落盘 HBM，直接保留在 SM 片上 SRAM/寄存器中。</li>
+<li><strong>右上方橙色网格 <code>V</code></strong>：充当第二级矩阵乘法的右矩阵 <code>Matrix B (KxN) Active Col</code>，沿 <code>Loop K</code> 同步流式加载对应的 Value 子块 <code>B(k)</code>。</li>
+<li><strong>右下方蓝色网格</strong>：代表最终注意力输出矩阵 <code>Matrix C (MxN) Target Tile</code>，每个分块乘积 <code>A(k) @ B(k)</code> 直接累加到目标 <code>C Tile</code> 上。</li>
 </ul>
 </li>
-<li><strong>核心挑战</strong>：在这两次矩阵乘法的连接处存在一个按行计算的 <code>softmax</code> 归一化步骤——若不处理好跨分块的归一化依赖，就无法直接对输出 <code>C Tile</code> 进行单遍流式累加。</li>
+<li><strong>关键难题</strong>：两级矩阵乘法之间还夹着按整行计算的 <code>softmax</code> 归一化；如果不解决跨分块的 Softmax 依赖，就无法在不物化整行分数的前提下直接完成单遍累加。</li>
 </ul>
-<hr>
-<h3 id="slide-08-flashattention三引入-softmax-归一化分母-sum-z">Slide 08 · FlashAttention（三）：引入 Softmax 归一化分母 <code>Sum Z</code></h3>
+<h3 id="slide-08-flashattention引入-softmax-归一化分母-sum-z">Slide 08 · FlashAttention：引入 Softmax 归一化分母 <code>Sum Z</code></h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-08.jpg" alt="Slide 08：FlashAttention 引入 Softmax 归一化分母 Sum Z" loading="lazy" /><figcaption>Slide 08：FlashAttention 引入 Softmax 归一化分母 Sum Z</figcaption></figure>
-<p>在保持左侧分块融合数据流的同时，幻灯片右侧引入了 <code>Sum Z</code>，正式写出 Softmax 的归一化形式：</p>
-<p>\[\mathrm{softmax}(x)_i = \frac{e^{x_i}}{Z}, \qquad Z = \sum_{j=1}^{N} e^{x_j}.\]</p>
+<p>左侧保留完整的五网格片上融合数据流，右侧新增第一行推导 <strong>Sum Z</strong>，明确点出 Softmax 的全局归一化依赖：</p>
+<p>\[
+\mathrm{softmax}(x)_i = \frac{e^{x_i}}{Z}, \qquad Z = \sum_{j=1}^{N} e^{x_j}.
+\]</p>
 <ul>
-<li><strong>融合障碍的数学本质</strong>：Softmax 对第 $i$ 个元素输出的结果不仅取决于当前分块中的分子 $e^{x_i}$，还取决于整行所有 $N$ 个元素的指数和（归一化分母 $Z = \sum_{j=1}^{N} e^{x_j}$）。只有当 <code>Loop K</code> 扫描完一整行的全部分块后，最终准确的全局分母 $Z$ 才能确定。</li>
+<li><strong>融合障碍的本质</strong>：Softmax 的每个输出分量不仅依赖当前元素 $x_i$，还依赖整行所有 $N$ 个元素构成的归一化分母 $Z = \sum_{j=1}^N e^{x_j}$。在沿 <code>Loop K</code> 分块流式扫描的过程中，尚未遍历到后续分块时，整行的真实分母 $Z$ 还是未知的。</li>
 </ul>
-<hr>
-<h3 id="slide-09-flashattention四simple-softmax">Slide 09 · FlashAttention（四）：Simple Softmax</h3>
+<h3 id="slide-09-flashattentionsimple-softmax-的分母形式">Slide 09 · FlashAttention：Simple Softmax 的分母形式</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-09.jpg" alt="Slide 09：FlashAttention 中的 Simple Softmax 分母累加形式" loading="lazy" /><figcaption>Slide 09：FlashAttention 中的 Simple Softmax 分母累加形式</figcaption></figure>
-<p>幻灯片在右侧进一步列出 <strong>Simple softmax</strong>（朴素 Softmax）的分母计算形式：</p>
-<p>\[Z = \sum_{j} e^{x_j}\]</p>
+<p>左侧融合示意图与右侧第一行 <strong>Sum Z</strong>（$\mathrm{softmax}(x)_i = \frac{e^{x_i}}{Z},\; Z = \sum_{j=1}^{N} e^{x_j}$）保持不变，右侧新增第二行 <strong>Simple softmax</strong>（朴素 Softmax）：</p>
+<p>\[
+Z = \sum_{j} e^{x_j}
+\]</p>
 <ul>
-<li><strong>含义与缺陷</strong>：如果仅考虑累加形式，Simple Softmax 的分母 $Z$ 可以通过逐块求指数再相加完成，看似可以直接嵌入 <code>Loop K</code> 循环；但直接计算 $e^{x_j}$ 在大输入值下会迅速发生<strong>浮点数上溢（Overflow）</strong>，导致结果变为 <code>inf</code> 或 <code>NaN</code>，在半精度（FP16/BF16）训练与推理中完全不可用。</li>
+<li><strong>直觉与致命缺陷</strong>：如果只看求和结构，朴素 Softmax 的分母 $Z$ 似乎天然支持流式逐项累加（边扫描分块边把 $e^{x_j}$ 加进 $Z$，最后再统一除以 $Z$）。但在实际浮点运算中（尤其是 FP16 / BF16 半精度），直接计算 $e^{x_j}$ 在 $x_j$ 较大时会立刻发生<strong>数值上溢（Overflow）</strong>，产生 <code>inf</code> 或 <code>NaN</code>，因此 Simple Softmax 在工程上不可用。</li>
 </ul>
-<hr>
-<h3 id="slide-10-flashattention五stable-softmax">Slide 10 · FlashAttention（五）：Stable Softmax</h3>
+<h3 id="slide-10-flashattentionstable-softmax-与数值稳定性">Slide 10 · FlashAttention：Stable Softmax 与数值稳定性</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-10.jpg" alt="Slide 10：FlashAttention 中引入最大值平移的 Stable Softmax" loading="lazy" /><figcaption>Slide 10：FlashAttention 中引入最大值平移的 Stable Softmax</figcaption></figure>
-<p>为了保证数值稳定性，幻灯片右侧接着给出工业界标准的 <strong>Stable softmax</strong>（数值稳定 Softmax）：</p>
-<p>\[m = \max_{j} x_j, \qquad Z = \sum_{j} e^{x_j - m},\]</p>
+<p>左侧融合示意图与右侧前两行（<strong>Sum Z</strong>、<strong>Simple softmax</strong>）保持不变，右侧新增第三行 <strong>Stable softmax</strong>（数值稳定 Softmax）：</p>
+<p>\[
+m = \max_{j} x_j, \qquad Z = \sum_{j} e^{x_j - m},
+\]</p>
 <ul>
-<li><strong>数值稳定机制</strong>：先找出整行的最大值 $m = \max_j x_j$，再将所有元素减去 $m$ 后取指数。由于 $x_j - m \le 0$，因此 $e^{x_j - m} \in (0, 1]$，彻底杜绝了指数上溢风险。</li>
-<li><strong>与单遍分块的矛盾</strong>：按照常规两遍扫描方式，必须先遍历完整行求得全局最大值 $m$，再进行第二遍遍历计算 $Z$ 与加权和——这看似迫使我们必须先在 HBM 中物化（Materialize）完整的 $T \times T$ 注意力分数矩阵，重新引入高昂的 HBM 读写开销。</li>
+<li><strong>数值稳定原理</strong>：先求整行最大值 $m = \max_j x_j$，再对每个元素减去 $m$ 后取指数。因为 $x_j - m \le 0$，所以 $e^{x_j - m} \in (0, 1]$，彻底消除上溢风险，且分子分母同乘 $e^{-m}$ 保持数学结果严格不变。</li>
+<li><strong>与单遍融合的矛盾</strong>：标准 Stable Softmax 需要<strong>两遍扫描</strong>整行——第一遍求全局最大值 $m$，第二遍才能用 $m$ 计算 $e^{x_j - m}$、分母 $Z$ 以及与 $V$ 的加权和。若按传统做法先算完完整 $QK^T$ 存回 HBM 再做两遍扫描，就会破坏 Slide 07 的片上融合目标。</li>
 </ul>
-<hr>
-<h3 id="slide-11-flashattention六online-softmax-递推公式">Slide 11 · FlashAttention（六）：Online Softmax 递推公式</h3>
+<h3 id="slide-11-flashattentiononline-softmax-在线重标定递推">Slide 11 · FlashAttention：Online Softmax 在线重标定递推</h3>
 <figure class="book-figure"><img src="../assets/slides/lec18/slide-11.jpg" alt="Slide 11：FlashAttention 核心推导 —— Online Softmax 重标定递推" loading="lazy" /><figcaption>Slide 11：FlashAttention 核心推导 —— Online Softmax 重标定递推</figcaption></figure>
-<p>幻灯片最终给出破解两遍扫描困境的核心数学工具——<strong>Online softmax</strong>（在线 Softmax）：</p>
-<p>\[\underbrace{Z_k^{[m_k]}}_{\text{new } Z,\;\text{new unit}} = \underbrace{Z_{k-1}^{[m_{k-1}]} \cdot e^{m_{k-1} - m_k}}_{\text{old } Z \text{ converted to the new unit}} + \underbrace{e^{x_k - m_k}}_{\text{new term, already in the new unit}}.\]</p>
+<p>左侧融合示意图与右侧前三行（<strong>Sum Z</strong>、<strong>Simple softmax</strong>、<strong>Stable softmax</strong>）保持不变，右侧底部给出破局的核心公式 <strong>Online softmax</strong>（在线 Softmax）：</p>
+<p>\[
+\underbrace{Z_k^{[m_k]}}_{\text{new } Z,\;\text{new unit}} = \underbrace{Z_{k-1}^{[m_{k-1}]} \cdot e^{m_{k-1} - m_k}}_{\text{old } Z \text{ converted to the new unit}} + \underbrace{e^{x_k - m_k}}_{\text{new term, already in the new unit}}.
+\]</p>
 <ul>
-<li><strong>公式逐项拆解</strong>：
+<li><strong>公式逐项翻译与含义</strong>：
 <ul>
-<li>记第 $k$ 步（或第 $k$ 个分块）时的当前局部最大值为 $m_k = \max(m_{k-1}, x_k)$；</li>
-<li>$\underbrace{Z_k^{[m_k]}}_{\text{new } Z,\;\text{new unit}}$：以最新最大值 $m_k$ 作为“新基准单位”计算得到的累积归一化分母；</li>
-<li>$\underbrace{Z_{k-1}^{[m_{k-1}]} \cdot e^{m_{k-1} - m_k}}_{\text{old } Z \text{ converted to the new unit}}$：将在旧最大值 $m_{k-1}$ 基准下累加得到的部分分母 $Z_{k-1}^{[m_{k-1}]}$，乘以重标定因子 $e^{m_{k-1} - m_k} \le 1$，无损换算到新基准 $m_k$ 下；</li>
-<li>$\underbrace{e^{x_k - m_k}}_{\text{new term, already in the new unit}}$：当前新项直接以新基准 $m_k$ 计算的指数贡献。</li>
+<li>维护截至第 $k$ 步（或第 $k$ 个分块）的当前局部最大值 $m_k = \max(m_{k-1}, x_k)$；</li>
+<li>$\underbrace{Z_k^{[m_k]}}_{\text{new } Z,\;\text{new unit}}$（<strong>新的 $Z$，采用新基准单位</strong>）：以更新后的最大值 $m_k$ 为基准的累积归一化分母；</li>
+<li>$\underbrace{Z_{k-1}^{[m_{k-1}]} \cdot e^{m_{k-1} - m_k}}_{\text{old } Z \text{ converted to the new unit}}$（<strong>将旧的 $Z$ 换算到新基准单位</strong>）：把此前在旧最大值 $m_{k-1}$ 基准下累计的分母乘以重标定因子 $e^{m_{k-1} - m_k} \le 1$，无损对齐到新基准 $m_k$；</li>
+<li>$\underbrace{e^{x_k - m_k}}_{\text{new term, already in the new unit}}$（<strong>新加入的项，已处于新基准单位下</strong>）：当前元素直接减去最新最大值 $m_k$ 后取指数并累加。</li>
 </ul>
 </li>
-<li><strong>对 FlashAttention 的决定性意义</strong>：利用这一精确递推（Rescaling）恒等式，算法无需预先知道整行的全局最大值，即可在单遍 <code>Loop K</code> 分块扫描中动态修正分母 $Z$ 并同步按相同比例缩放已累加的输出 <code>C Tile</code>。最终，两次矩阵乘与 Softmax 归一化被完整融合在 SM 的片上高速内存与寄存器（1–25 cycles）中完成，彻底消除 $T \times T$ 中间矩阵的 HBM 读写开销。</li>
+<li><strong>单遍融合闭环</strong>：由于注意力输出累加器（分子 $\sum_j e^{x_j - m_k} v_j$）与分母 $Z_k^{[m_k]}$ 具有完全相同的指数平移基准，每当新分块更新局部最大值 $m_k$ 时，只需同步将片上寄存的旧输出累加块 <code>C Tile</code> 与旧分母 $Z_{k-1}$ 一同乘以 $e^{m_{k-1} - m_k}$ 再加上当前分块贡献，最后在 <code>Loop K</code> 结束时除以最终 $Z$ 即可。由此，FlashAttention 在<strong>严格等价于标准精确注意力</strong>的前提下，将 $QK^T$、Stable Softmax 与 $\times V$ 完全融合于 SM 片上 SRAM 与寄存器中单遍完成，把 HBM 显存占用从 $O(T^2)$ 降至 $O(T)$ 并大幅减少 HBM 读写流量。</li>
 </ul>
 <hr>
-<h2 id="第二部分现场实现-notebookl18ipynbipynb">第二部分：现场实现 Notebook（<code>L18_ipynb.ipynb</code>）</h2>
-<blockquote>
-<p>官方参考脚本链接：<a href="https://dlsyscourse.org/lectures/./scripts/transformers.py"><code>https://dlsyscourse.org/lectures/./scripts/transformers.py</code></a></p>
-</blockquote>
-<p>本 Notebook 将带你逐步剖析自注意力（Self-Attention）与 Transformer 网络的内部实现细节。与循环神经网络（RNN）类似（但与卷积网络不同），Transformer 的实现在底层几乎没有本质上全新的算子——它很大程度上只是对你已在自动微分框架中实现过的基础原语的组合应用。不过，若要实现高效的 Transformer，仍有一个方面需要对我们此前讨论过的内容做轻微推广：<strong>批量版本的矩阵乘法（Batch Matrix Multiply）</strong>。无论是支持小批量（Minibatch）版本的注意力，还是工业界普遍使用的“多头（Multihead）”版本注意力，都离不开批量矩阵乘法。此外，我们还将简要探讨几种提升 Transformer 效率的方法。</p>
-<hr>
-<h2 id="实现自注意力implementing-self-attention">实现自注意力（Implementing Self-Attention）</h2>
-<p>让我们先从最基础的自注意力实现开始。本质上，它只是实现如下基本公式：</p>
-<p>\[Y = \mathrm{softmax}\left(\frac{KQ^T}{\sqrt{d}}\right)V\]</p>
-<p>然而按照惯例，工程上通常直接以原始输入 $X$ 为参数来实现自注意力层，而不是将 $K$、$Q$、$V$ 作为已投影好的独立输入传入（即把线性投影层包含在自注意力模块内部，而不是拆到外部单独声明）。此外，通常还会附带一个输出投影权重矩阵 $W_o$（尽管从纯线性代数角度看它理论上可与 $W_V$ 等合并），对整个注意力机制的输出再施加一层线性变换。也就是说，完整的自注意力操作定义为：</p>
-<p>\[Y = \left(\mathrm{softmax}\left(\frac{X W_K W_Q^T X^T}{\sqrt{d}}\right) X W_V \right) W_o.\]</p>
-<p>我们也可以为每个线性投影加上偏置项（Bias），但这里暂不引入——除了输出投影层外，在 $K/Q/V$ 投影中加偏置在实际中并不常见，且只会增加实现复杂度。</p>
-<p>下面来看具体代码实现。</p>
+<h2 id="四实战-notebook-精讲从零实现-transformerl18ipynbipynb">四、实战 Notebook 精讲：从零实现 Transformer（<code>L18_ipynb.ipynb</code>）</h2>
+<p>本 Notebook 将逐步拆解自注意力与 Transformer 网络的内部代码实现。与循环神经网络（RNN）类似（但与卷积网络不同），Transformer 的底层实现几乎没有本质上全新的算子——很大程度上只是对自动微分框架中已有基础原语的组合调用。不过，若要写出高效的 Transformer，仍有一项此前讨论过的基础运算需要轻微推广：<strong>批量矩阵乘法</strong>（Batch Matrix Multiply）。无论是支持小批量（Minibatch）输入，还是工业界标配的多头（Multihead）注意力，都依赖这一运算。文末还将简要评述几种旨在提升 Transformer 效率的近似方法。</p>
+<h3 id="1-实现自注意力implementing-self-attention">1. 实现自注意力（Implementing Self-Attention）</h3>
+<p>先从最基础的自注意力实现出发。本质上，它只需计算如下核心方程：</p>
+<p>\[
+Y = \mathrm{softmax}\!\left(\frac{KQ^T}{\sqrt{d}}\right)V
+\]</p>
+<p>但按工程惯例，自注意力层通常直接接收原始输入 $X$，而把线性投影矩阵 $W_K, W_Q, W_V$ 封装在层内部（而不是在外部单独建线性层再传入 $K, Q, V$）。同时，通常还会附带一个输出投影矩阵 $W_o$（尽管从线性代数角度看它理论上可并入前面投影中），对整个注意力模块的输出再做一次线性变换。完整操作写作：</p>
+<p>\[
+Y = \left(\mathrm{softmax}\!\left(\frac{X W_K W_Q^T X^T}{\sqrt{d}}\right) X W_V \right) W_o.
+\]</p>
+<p>也可以为这些线性投影加入偏置项（Bias），但除了输出投影层外，在 $K/Q/V$ 投影中使用偏置在实际架构中并不常见，只会徒增代码复杂度，这里暂不引入。</p>
+<p>导入依赖并实现数值稳定 <code>softmax</code> 与 <code>self_attention</code>：</p>
 <pre><code class="hljs language-python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
 <span class="hljs-keyword">import</span> torch
 <span class="hljs-keyword">import</span> torch.nn <span class="hljs-keyword">as</span> nn
@@ -308,10 +345,22 @@
     attn = softmax(K@Q.swapaxes(-<span class="hljs-number">1</span>,-<span class="hljs-number">2</span>) / np.sqrt(X.shape[-<span class="hljs-number">1</span>]) + mask)
     <span class="hljs-keyword">return</span> attn@V@W_out, attn
 </code></pre>
-<p>我们可以将上述实现与 PyTorch 官方的自注意力层 <code>nn.MultiheadAttention</code> 进行对比验证（稍后我们会详细讲解“多头”的含义）。请注意：默认情况下（主要是为了与 RNN 及其他序列模型的接口保持一致），<code>nn.MultiheadAttention</code> 层<em>同样</em>期望输入张量采用 $(T, N, d)$ 布局（即批量维度 $N$ 位于第二维）。但与 RNN 不同，这种维度顺序对自注意力与 Transformer 并不合理：我们在计算自注意力时是跨越所有时间步“并行”执行的，而非像 RNN 那样按时间步顺序串行推进。因此，我们显式传入 <code>batch_first=True</code> 参数，使输入采用更自然的 $(N, T, d)$ 维度顺序。</p>
+<blockquote>
+<p><strong>实现细节注</strong>：Notebook 采用 $KQ^T$ 的记法（对应 <code>K@Q.swapaxes(-1,-2)</code>）。在 PyTorch <code>nn.MultiheadAttention</code> 中，<code>in_proj_weight</code> 的内部切片顺序实际为 <code>[W_Q; W_K; W_V]</code>；当对同一个输入 $X$ 做自注意力（<code>attn(X, X, X)</code>）时，<code>np.split</code> 拆出的第一块 <code>K</code> 恰好拿到 PyTorch 的 <code>W_Q</code>、第二块 <code>Q</code> 恰好拿到 PyTorch 的 <code>W_K</code>，因此 <code>K @ Q.swapaxes(-1, -2)</code> 在数值上与 PyTorch 内部的 $Q_{\text{pt}} K_{\text{pt}}^T$ 严格一致。</p>
+</blockquote>
+<p>接下来将该实现与 PyTorch 官方的 <code>nn.MultiheadAttention</code> 进行数值比对（下一节会详细解释“多头”概念）。注意：默认情况下（主要为与 RNN 及其他序列模型接口保持历史一致），<code>nn.MultiheadAttention</code> 期望输入形状为 $(T, N, d)$（即把批维放在第二维）。但与按时间步串行推进的 RNN 不同，这种布局对自注意力与 Transformer 并不合理——自注意力在所有时间步上是“并行”计算的。因此这里传入 <code>batch_first=True</code>，使用更自然的 $(N, T, d)$ 维度顺序。</p>
+<p>先构造一个 $T=5$ 的因果掩码（上三角填充 $-\infty$，禁止当前时间步关注未来位置）：</p>
 <pre><code class="hljs language-python">T = <span class="hljs-number">5</span>
 M = torch.triu(-<span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>)*torch.ones(T,T),<span class="hljs-number">1</span>)
 </code></pre>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">tensor([[0., -inf, -inf, -inf, -inf],
+        [0., 0., -inf, -inf, -inf],
+        [0., 0., 0., -inf, -inf],
+        [0., 0., 0., 0., -inf],
+        [0., 0., 0., 0., 0.]])
+</code></pre>
+<p>在 $T=100, d=64$、单头无偏置条件下对比 PyTorch 与手写 NumPy 实现：</p>
 <pre><code class="hljs language-python">T, d = <span class="hljs-number">100</span>, <span class="hljs-number">64</span>
 attn = nn.MultiheadAttention(d, <span class="hljs-number">1</span>, bias=<span class="hljs-literal">False</span>, batch_first=<span class="hljs-literal">True</span>)
 M = torch.triu(-<span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>)*torch.ones(T,T),<span class="hljs-number">1</span>)
@@ -321,41 +370,51 @@ Y_, A_ = attn(X,X,X, attn_mask=M)
 <pre><code class="hljs language-python">Y, A = self_attention(X[<span class="hljs-number">0</span>].numpy(), M.numpy(), 
                       attn.in_proj_weight.detach().numpy().T,
                       attn.out_proj.weight.detach().numpy().T)
-
 </code></pre>
 <pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(np.linalg.norm(A - A_[<span class="hljs-number">0</span>].detach().numpy()))
 <span class="hljs-built_in">print</span>(np.linalg.norm(Y - Y_[<span class="hljs-number">0</span>].detach().numpy()))
 </code></pre>
-<p>运行上述误差校验后，注意力矩阵误差 $\|A - A'_0\|_F$ 与输出误差 $\|Y - Y'_0\|_F$ 均处于浮点舍入误差量级（约 $10^{-7}$），证明我们的手工 NumPy 实现与 PyTorch 单头自注意力严格等价。</p>
-<hr>
-<h2 id="基于批量矩阵乘法的小批量处理minibatching-with-batch-matrix-multiply">基于批量矩阵乘法的小批量处理（Minibatching with Batch Matrix Multiply）</h2>
-<p>当我们从单个样本扩展到小批量（Minibatch）样本时，自注意力会浮现出一个额外的微妙问题。回想一下，对于小批量中的<strong>每一个样本</strong>，我们都必须计算一次矩阵乘积，例如 $KQ^T$ 项。因此，为了并行处理小批量中的所有样本，我们需要针对批量中的每个样本各自独立执行一次矩阵乘法——这一运算被称为<strong>批量矩阵乘法（Batch Matrix Multiply）</strong>。</p>
-<p>乍一看，这似乎没什么新鲜的。诚然，对于多层感知机（MLP），我们可以把整个批量的前向方程合并成一次矩阵乘法；但在卷积神经网络（经过 <code>im2col</code> 变换之后）或 RNN 中，难道我们之前不需要批量矩阵乘法吗？</p>
-<p>答案其实是否定的——在此之前，我们<strong>从未真正需要过</strong>批量矩阵乘法功能。此前遇到的所有场景本质上都是将一个“批量”张量乘以<strong>同一个共享权重矩阵</strong> $W$。例如在卷积神经网络中，单样本形式为：</p>
-<p>\[y = \mathrm{im2col}(x) W\]</p>
-<p>在小批量情形下，第 $i$ 个样本满足：</p>
-<p>\[y^{(i)} = \mathrm{im2col}\left(x^{(i)}\right) W.\]</p>
-<p>这一运算完全可以通过“普通”二维矩阵乘法来完成，只需把多个样本的矩阵在左侧沿行方向纵向堆叠即可：</p>
-<p>\[\begin{bmatrix}
+<p>输出结果：</p>
+<pre><code class="hljs language-text">1.8741974e-07
+1.3277154e-06
+</code></pre>
+<p>注意力权重矩阵与输出张量的 Frobenius 范数误差均处于 FP32 浮点舍入误差量级（$10^{-7}$ 到 $10^{-6}$），验证两者数值等价。</p>
+<h3 id="2-基于批量矩阵乘法的小批量处理minibatching-with-batch-matrix-multiply">2. 基于批量矩阵乘法的小批量处理（Minibatching with Batch Matrix Multiply）</h3>
+<p>从单个样本扩展到小批量（Minibatch）时，自注意力引入了一个新细节：对于小批量中的<strong>每一个样本</strong>，都必须各自计算一次矩阵乘积（例如 $KQ^T$）。为了并行处理整个小批量，我们需要针对批量内的每个样本分别执行独立的矩阵乘法——这正是<strong>批量矩阵乘法</strong>（Batch Matrix Multiply）。</p>
+<p>乍看之下似乎并无新意：诚然，MLP 可以把整个小批量的计算合并成一次矩阵乘法，但卷积神经网络（经 <code>im2col</code> 展开后）或 RNN 难道之前没用到批量矩阵乘法吗？</p>
+<p>答案是<strong>没有</strong>——在此之前从未真正需要过批量矩阵乘法。此前所有场景本质上都是把一个“批量”张量右乘<strong>同一个共享权重矩阵</strong> $W$。以卷积网络为例，单样本形式为：</p>
+<p>\[
+y = \mathrm{im2col}(x) W
+\]</p>
+<p>小批量中第 $i$ 个样本为：</p>
+<p>\[
+y^{(i)} = \mathrm{im2col}\!\left(x^{(i)}\right) W.
+\]</p>
+<p>这一运算只需把多个样本的矩阵沿行方向纵向堆叠在左侧，就能化归为一次“普通”的二维矩阵乘法：</p>
+<p>\[
+\begin{bmatrix}
 y^{(1)} \\ y^{(2)} \\ \vdots \\ y^{(N)}
 \end{bmatrix}
-= 
+=
 \begin{bmatrix}
-\mathrm{im2col}\left(x^{(1)}\right) \\
-\mathrm{im2col}\left(x^{(2)}\right) \\
+\mathrm{im2col}\!\left(x^{(1)}\right) \\
+\mathrm{im2col}\!\left(x^{(2)}\right) \\
 \vdots \\
-\mathrm{im2col}\left(x^{(N)}\right) \\
+\mathrm{im2col}\!\left(x^{(N)}\right) \\
 \end{bmatrix}
-W.\]</p>
-<p>这依然只是一次标准的二维矩阵乘法，因此完全可以用你迄今为止搭建的框架（其中矩阵乘法仅作用于 2 维 <code>NDArray</code>）来实现。</p>
-<p>幸运的是，NumPy 的 <code>@</code> 运算符对于维度大于 2（且批量维度兼容）的多维数组，<em>已经原生支持</em>批量矩阵乘法。</p>
+W.
+\]</p>
+<p>这依然是标准二维矩阵乘，完全可以用仅支持二维 <code>NDArray</code> 矩阵乘法的框架完成；而在自注意力中，左矩阵 $K^{(i)}$ 与右矩阵 $Q^{(i)^T}$ 都随样本 $i$ 变化，无法通过纵向堆叠消去批维。</p>
+<p>好在 NumPy 的 <code>@</code> 运算符对于维度大于 2（且前导批量维一致）的多维数组，已经原生支持批量矩阵乘法：</p>
 <pre><code class="hljs language-python"><span class="hljs-comment"># illustration of batch matmul</span>
 B = np.random.randn(<span class="hljs-number">10</span>,<span class="hljs-number">3</span>,<span class="hljs-number">5</span>,<span class="hljs-number">4</span>)
 C = np.random.randn(<span class="hljs-number">10</span>,<span class="hljs-number">3</span>,<span class="hljs-number">4</span>,<span class="hljs-number">3</span>)
 (B@C).shape
 </code></pre>
-<p>（上述代码输出 <code>(10, 3, 5, 3)</code>，即对前两个批量维度 <code>(10, 3)</code> 上的共 30 对 <code>(5, 4)</code> 与 <code>(4, 3)</code> 矩阵各自独立执行矩阵乘法。）</p>
-<p>让我们看看它在自注意力层中的表现。事实上，由于我们在前面的实现中审慎地使用了 <code>axis=-1</code> 和 <code>swapaxes(-1, -2)</code> 这类相对末尾维度的索引写法，我们的 <code>self_attention</code> 函数无需任何修改即可<strong>完全原样</strong>工作在小批量输入上。</p>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">(10, 3, 5, 3)
+</code></pre>
+<p>再检验前面写好的 <code>self_attention</code> 函数：由于实现中审慎采用了 <code>axis=-1</code> 和 <code>swapaxes(-1, -2)</code> 这类相对末尾维度的索引写法，该函数<strong>无需修改任何一行代码</strong>就能直接处理小批量输入：</p>
 <pre><code class="hljs language-python">N = <span class="hljs-number">10</span>
 M = torch.triu(-<span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>)*torch.ones(T,T),<span class="hljs-number">1</span>)
 X = torch.randn(N,T,d)
@@ -368,15 +427,25 @@ Y_, A_ = attn(X,X,X, attn_mask=M)
 <pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(np.linalg.norm(A - A_.detach().numpy()))
 <span class="hljs-built_in">print</span>(np.linalg.norm(Y - Y_.detach().numpy()))
 </code></pre>
-<hr>
-<h2 id="多头注意力multihead-attention">多头注意力（Multihead Attention）</h2>
-<p>实际工程中的注意力机制几乎全部采用<strong>多头注意力（Multihead Attention）</strong>。它的核心思想非常直观：在 $K$、$Q$、$V$ 的不同特征子集（子空间）上并行运行多组独立的自注意力机制，然后将各组输出拼接在一起。形式化地，我们将 $K$（以及同理对 $Q$ 和 $V$）沿特征维划分为 $\mathrm{heads}$ 份：</p>
-<p>\[K = \begin{bmatrix} K_1 & K_2 & \cdots & K_{\mathrm{heads}} \end{bmatrix}\]</p>
-<p>接着对每个头 $i \in \{1, \dots, \mathrm{heads}\}$ 分别计算缩放点积自注意力输出：</p>
-<p>\[Y_i = \mathrm{softmax}\left(\frac{K_i Q_i^T}{\sqrt{d/\mathrm{heads}}}\right)V_i\]</p>
-<p>最后将所有头的输出沿特征维拼接，并乘以输出投影矩阵 $W_o$ 得到最终输出：</p>
-<p>\[Y = \begin{bmatrix} Y_1 & Y_2 & \cdots & Y_{\mathrm{heads}} \end{bmatrix} W_o.\]</p>
-<p>多头注意力的优势在于：如果直接对高维隐藏状态（即 $d$ 很大）施加单一自注意力层，会造成隐藏层中大量信息的浪费。回想一下，单头注意力矩阵中的每个权重项都取决于标量内积 $k_t^T q_s$。当 $k_t$ 与 $q_s$ 维度很高时，它们之间丰富的“内部结构”最终都会被压缩为单一一个标量加权系数。通过将特征维拆分为多个子空间并计算多组不同的注意力矩阵，每一组分别对 $V$ 的不同维度切片进行加权聚合，我们就能避免这种信息坍缩问题，并在实践中取得显著更优的模型性能。不过需要注意，注意力头数（<code>heads</code>）与隐藏维度 $d$ 之间的“最佳”权衡目前在很大程度上仍属于经验启发式选择。</p>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">5.5253105e-07
+3.97839e-06
+</code></pre>
+<h3 id="3-多头注意力multihead-attention">3. 多头注意力（Multihead Attention）</h3>
+<p>实际应用中的注意力层普遍采用<strong>多头注意力</strong>（Multihead Attention），其本质是在 $K, Q, V$ 的不同特征子集上并行运行多组独立的自注意力，最后再拼接在一起。形式化地，沿特征维将 $K$（以及同理对 $Q$ 和 $V$）切分为 $\mathrm{heads}$ 份：</p>
+<p>\[
+K = \begin{bmatrix} K_1 & K_2 & \cdots & K_{\mathrm{heads}} \end{bmatrix}
+\]</p>
+<p>对每个头 $i \in \{1, \dots, \mathrm{heads}\}$ 分别计算缩放点积注意力输出：</p>
+<p>\[
+Y_i = \mathrm{softmax}\!\left(\frac{K_i Q_i^T}{\sqrt{d/\mathrm{heads}}}\right) V_i
+\]</p>
+<p>最后将各头输出横向拼接并乘以输出投影矩阵 $W_o$：</p>
+<p>\[
+Y = \begin{bmatrix} Y_1 & Y_2 & \cdots & Y_{\mathrm{heads}} \end{bmatrix} W_o.
+\]</p>
+<p>多头注意力的优势在于：直接对高维隐藏状态（即 $d$ 很大）施加单个自注意力头，会浪费隐藏层中蕴含的大量结构信息。单头注意力矩阵中的每个权重都来自标量内积 $k_t^T q_s$——若 $k_t$ 与 $q_s$ 维度很高，丰富的内部结构最终会被压缩成唯一一个标量加权系数。拆分为多头并计算多张不同的注意力矩阵，让每个头分别对 $V$ 的对应特征切片加权，可以避免这种信息损失，在实践中稳定带来更好的性能。不过，注意力头数 <code>heads</code> 与隐藏维度 $d$ 之间的“最佳”配比目前仍高度依赖经验启发式调参。</p>
+<p>借助批量矩阵乘法，将 <code>(N, T, d)</code> 重排为 <code>(N, heads, T, d // heads)</code> 即可把多头维度并入批量维并行计算：</p>
 <pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">multihead_attention</span>(<span class="hljs-params">X, mask, heads, W_KQV, W_out</span>):
     N,T,d = X.shape
     K,Q,V = np.split(X@W_KQV, <span class="hljs-number">3</span>, axis=-<span class="hljs-number">1</span>)
@@ -385,7 +454,7 @@ Y_, A_ = attn(X,X,X, attn_mask=M)
     attn = softmax(K@Q.swapaxes(-<span class="hljs-number">1</span>,-<span class="hljs-number">2</span>) / np.sqrt(d//heads) + mask)
     <span class="hljs-keyword">return</span> (attn@V).swapaxes(<span class="hljs-number">1</span>,<span class="hljs-number">2</span>).reshape(N,T,d) @ W_out, attn
 </code></pre>
-<p>下面将其与 4 头 PyTorch <code>nn.MultiheadAttention</code> 进行数值比对：</p>
+<p>与 PyTorch 的 4 头 <code>nn.MultiheadAttention</code> 对比验证：</p>
 <pre><code class="hljs language-python">heads = <span class="hljs-number">4</span>
 attn = nn.MultiheadAttention(d, heads, bias=<span class="hljs-literal">False</span>, batch_first=<span class="hljs-literal">True</span>)
 Y_, A_ = attn(X,X,X, attn_mask=M)
@@ -394,17 +463,27 @@ Y_, A_ = attn(X,X,X, attn_mask=M)
                            attn.in_proj_weight.detach().numpy().T, 
                            attn.out_proj.weight.detach().numpy().T)
 </code></pre>
+<p>查看两者返回的注意力权重张量形状：</p>
 <pre><code class="hljs language-python">A_.shape
+</code></pre>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">torch.Size([10, 100, 100])
 </code></pre>
 <pre><code class="hljs language-python">A.shape
 </code></pre>
-<p>（这里 <code>A_.shape</code> 为 <code>(10, 100, 100)</code>，而 <code>A.shape</code> 为 <code>(10, 4, 100, 100)</code>，因为 PyTorch 的 <code>nn.MultiheadAttention</code> 默认开启 <code>average_attn_weights=True</code>，返回跨所有注意力头取平均后的权重矩阵，因此校验注意力权重时需取 <code>A.mean(1)</code>。）</p>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">(10, 4, 100, 100)
+</code></pre>
+<p>由于 PyTorch <code>nn.MultiheadAttention</code> 默认开启 <code>average_attn_weights=True</code>，返回的 <code>A_</code> 是跨 4 个头取平均后的 <code>(N, T, T)</code> 矩阵，因此比对注意力权重时对 <code>A</code> 沿头维度求均值 <code>A.mean(1)</code>：</p>
 <pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(np.linalg.norm(Y - Y_.detach().numpy()))
 <span class="hljs-built_in">print</span>(np.linalg.norm(A.mean(<span class="hljs-number">1</span>) - A_.detach().numpy()))
 </code></pre>
-<hr>
-<h2 id="完整-transformer-模块transformer-block">完整 Transformer 模块（Transformer Block）</h2>
-<p>最后，我们将上述全部组件组装成一个完整的 Transformer 模块（Transformer Block）。一个标准的 Transformer 模块本质上就是：一层多头自注意力层，配合残差连接（Residual Layer）与层归一化（Layer Norm）；随后接一个两层前馈神经网络（Feedforward Network），再配合第二组残差连接与层归一化。我们仅需寥寥几行代码即可完成实现。请注意：在“真实”生产实现中，层归一化（LayerNorm）等组件还包含可学习的缩放（Scale）与偏置（Bias）参数，以赋予模型更强的表达能力；而我们这里展示的无仿射参数版本仅在模型初始化状态（$\gamma=1, \beta=0$）下与 PyTorch 模块输出完全一致。</p>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">4.0823516e-06
+4.2045417e-07
+</code></pre>
+<h3 id="4-完整-transformer-模块transformer-block">4. 完整 Transformer 模块（Transformer Block）</h3>
+<p>最后将上述组件组装成完整的 Transformer Block：一层多头自注意力接残差连接与层归一化（Layer Norm），再接一个两层前馈网络（Feedforward Network）配合第二组残差连接与层归一化。几行代码即可完成。需要注意：在真实训练实现中，LayerNorm 通常带有可学习的仿射缩放（Scale）与偏置（Bias）参数以提升模型表达能力；下方无仿射参数的简化版仅在模型初始化状态（即 $\gamma = 1, \beta = 0$）下与 PyTorch 模块输出一致。</p>
 <pre><code class="hljs language-python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">layer_norm</span>(<span class="hljs-params">Z, eps</span>):
     <span class="hljs-keyword">return</span> (Z - Z.mean(axis=-<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>)) / np.sqrt(Z.var(axis=-<span class="hljs-number">1</span>, keepdims=<span class="hljs-literal">True</span>) + eps)
     
@@ -415,7 +494,7 @@ Y_, A_ = attn(X,X,X, attn_mask=M)
     Z = layer_norm(multihead_attention(X, mask, heads, W_KQV, W_out)[<span class="hljs-number">0</span>] + X, eps)
     <span class="hljs-keyword">return</span> layer_norm(Z + relu(Z@W_ff1)@W_ff2, eps)
 </code></pre>
-<p>下面与 PyTorch 的 <code>nn.TransformerEncoderLayer</code> 进行数值一致性验证（将两层线性层的偏置清零，关闭 Dropout，并设置 <code>batch_first=True</code>）：</p>
+<p>与 PyTorch 的 <code>nn.TransformerEncoderLayer</code> 对齐验证（将前馈层两处偏置清零，设置 <code>dropout=0.0</code> 与 <code>batch_first=True</code>）：</p>
 <pre><code class="hljs language-python">trans = nn.TransformerEncoderLayer(d, heads, dim_feedforward=<span class="hljs-number">128</span>, dropout=<span class="hljs-number">0.0</span>, batch_first=<span class="hljs-literal">True</span>)
 trans.linear1.bias.data.zero_()
 trans.linear2.bias.data.zero_();
@@ -427,22 +506,36 @@ Y_ = trans(X, M)
                 trans.linear1.weight.detach().numpy().T,
                 trans.linear2.weight.detach().numpy().T,
                 trans.norm1.eps)
-
 </code></pre>
 <pre><code class="hljs language-python"><span class="hljs-built_in">print</span>(np.linalg.norm(Y - Y_.detach().numpy()))
 </code></pre>
-<hr>
-<h2 id="关于高效-transformer的思考the-question-for-quotefficient-transformersquot">关于“高效 Transformer”的思考（The Question for &quot;Efficient Transformers&quot;）</h2>
-<p>自 Transformer 架构问世以来，学界与工业界涌现了数不胜数的所谓“高效（Efficient）”变体。正如我们所见，标准 Transformer 的核心缺陷在于必须显式构造 $T \times T$ 的注意力矩阵并将其与 $V$ 相乘，这一过程的时间复杂度为 $O(T^2 d)$：</p>
-<p>\[\mathrm{softmax}\left(\frac{KQ^T}{\sqrt{d}}\right)V\]</p>
-<p>当序列长度 $T$ 远大于隐藏维度 $d$（例如超长文本或长序列建模场景）时，这一平方级开销就会变得极为昂贵。</p>
-<p>总体而言，加速注意力机制主要有两条经典思路：尝试用<strong>稀疏性（Sparsity）</strong>或<strong>低秩（Low Rank）</strong>结构来近似表示注意力矩阵</p>
-<p>\[A = \mathrm{softmax}\left(\frac{KQ^T}{\sqrt{d}}\right).\]</p>
-<p>在一般情况下，该矩阵既非稀疏也非低秩。但我们可以直接人为规定只计算注意力权重矩阵中的一个子集，从而减少需要执行的内积次数——这正是所谓“稀疏注意力（Sparse Attention）”层的基础（类似方法已被多次提出，例如 <a href="https://arxiv.org/abs/1904.10509">Generating Long Sequences with Sparse Transformers (arXiv:1904.10509)</a> 便是其中代表）。另一种思路是尝试利用几何性质自动推断某种硬稀疏结构，例如借助三角不等式或其他度量界（因为本质上我们在计算不同时间步的 $x$ 之间的某种相似度度量）。</p>
-<p>另一条路线则是尝试以<strong>低秩（Low Rank）</strong>形式表示 $A$。为了理解这种做法的吸引力，不妨考虑完全去掉 Softmax、退化为如下线性形式的“注意力”层：</p>
-<p>\[\left(\frac{KQ^T}{\sqrt{d}}\right)V\]</p>
-<p>在这种情况下，如果 $T \gg d$，我们可以利用矩阵乘法的结合律改变计算顺序，改为先算右侧的 $Q^T V$ 再左乘 $K$，即 $K(Q^T V)$。如此一来，计算复杂度从 $O(T^2 d)$ 骤降至 $O(T d^2)$，在长序列下可能小上几个数量级。事实上，确有不少论文直接主张采用这种线性核化注意力，或者尝试寻找真实注意力权重的低秩分解近似以达到类似效果。</p>
-<p>在面对所有这些“高效”替代方案时（如果你一直关注 Transformer 文献，想必已经见过<em>铺天盖地</em>的同类论文），最需要牢记的系统原则是：<strong>在同等模型性能水平下，结合真实硬件上的实际执行速度，它们究竟是否真的更高效？</strong> 根据当前对整个领域的最佳工程认知可以归结为两点：（1）对于需要极长历史上下文的模型，<strong>显式稀疏自注意力</strong>在实践中确实具有一定价值；（2）绝大多数依赖低秩结构或自动推断稀疏结构的“高效 Transformer”机制，在真实硬件执行中相比传统标准注意力并未带来实质性的整体收益。</p>
+<p>输出结果：</p>
+<pre><code class="hljs language-text">2.7750326e-05
+</code></pre>
+<h3 id="5-关于高效-transformer的思考the-question-for-quotefficient-transformersquot">5. 关于“高效 Transformer”的思考（The Question for &quot;Efficient Transformers&quot;）</h3>
+<p>自 Transformer 提出以来，学术界涌现了海量试图打造“高效（Efficient）”变体的工作。如前所述，标准 Transformer 的核心瓶颈在于必须构造 $T \times T$ 的注意力矩阵并与 $V$ 相乘，时间复杂度为 $O(T^2 d)$：</p>
+<p>\[
+\mathrm{softmax}\!\left(\frac{KQ^T}{\sqrt{d}}\right)V
+\]</p>
+<p>当序列长度 $T$ 远大于隐藏维度 $d$（例如超长上下文序列）时，这一平方级计算开销非常昂贵。</p>
+<p>构造近似高效注意力的经典思路大体可分为两类：尝试用<strong>稀疏性</strong>（Sparsity）或<strong>低秩</strong>（Low Rank）结构来表示注意力矩阵</p>
+<p>\[
+A = \mathrm{softmax}\!\left(\frac{KQ^T}{\sqrt{d}}\right).
+\]</p>
+<p>在一般情况下，矩阵 $A$ 既不稀疏也不低秩。</p>
+<ul>
+<li><strong>稀疏化路线</strong>：人为指定只计算注意力权重矩阵中的一个子集，从而削减需要执行的内积数量——这正是“稀疏注意力（Sparse Attention）”层的基本思路（类似设计被多次提出，<a href="https://arxiv.org/abs/1904.10509">Sparse Transformers (arXiv:1904.10509)</a> 是代表性工作之一）。另一种变体则是试图自动推断某种硬稀疏模式，例如利用三角不等式或其他几何界来剪枝（因为注意力打分本质上是在计算不同时间步输入 $x$ 之间的某种相似度度量）。</li>
+<li><strong>低秩化路线</strong>：尝试将 $A$ 表达为低秩形式。为了看清其吸引力，不妨假设去掉 <code>softmax</code>，退化为线性“注意力”层：</li>
+</ul>
+<p>\[
+\left(\frac{KQ^T}{\sqrt{d}}\right)V
+\]</p>
+<p>当 $T \gg d$ 时，利用矩阵乘法结合律将计算顺序改写为 $K(Q^T V)$，计算复杂度便从 $O(T^2 d)$ 降至 $O(T d^2)$，在长序列下可小上几个数量级。不少论文正是直接采用此类线性注意力，或尝试为真实注意力权重构造低秩近似以达到同等渐近复杂度。</p>
+<p>评估所有这些层出不穷的“高效”替代方案时，最关键的系统准绳是：<strong>在同等模型效果下，计入真实硬件上的实际运行时间，它们究竟是否真的更高效？</strong> 结合工程实践的共识可归纳为两点：</p>
+<ol>
+<li>对于需要极长历史上下文的模型，<strong>显式稀疏自注意力</strong>在实践中确实具有一定价值；</li>
+<li>绝大多数依赖低秩近似或动态推断稀疏结构的“高效 Transformer”方案，在真实 GPU 执行效率与精度权衡上，相比（经由 FlashAttention 等硬件感知内核优化后的）标准注意力并未带来显著的实际优势。</li>
+</ol>
 </article>
       
       <nav class="chapter-pager" aria-label="章节导航">
@@ -450,7 +543,7 @@ Y_ = trans(X, M)
         <a class="pager-card next" href="../lec19/"><span class="pager-dir">下一节 (Lec 19) →</span><span class="pager-title">L19 大模型分布式训练</span></a>
       </nav>
     </main>
-    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#第一部分讲义幻灯片精讲l18pdfpdf">第一部分：讲义幻灯片精讲（L18_pdf.pdf）</a></li><li class="toc-h3"><a href="#slide-01-课程标题transformers-的系统实现">Slide 01 · 课程标题：Transformers 的系统实现</a></li><li class="toc-h3"><a href="#slide-02-transformer-模块transformer-block">Slide 02 · Transformer 模块（Transformer Block）</a></li><li class="toc-h3"><a href="#slide-03-使用-einsum-与-einops-编写自注意力">Slide 03 · 使用 einsum 与 einops 编写自注意力</a></li><li class="toc-h3"><a href="#slide-04-nvidia-blackwell-ultra-gpu-芯片架构概览">Slide 04 · NVIDIA Blackwell Ultra GPU 芯片架构概览</a></li><li class="toc-h3"><a href="#slide-05-流式多处理器sm与存储层次延迟">Slide 05 · 流式多处理器（SM）与存储层次延迟</a></li><li class="toc-h3"><a href="#slide-06-flashattention一q-与-k-的分块矩阵乘法">Slide 06 · FlashAttention（一）：$Q$ 与 $K$ 的分块矩阵乘法</a></li><li class="toc-h3"><a href="#slide-07-flashattention二串联-v-矩阵的分块输出累加">Slide 07 · FlashAttention（二）：串联 $V$ 矩阵的分块输出累加</a></li><li class="toc-h3"><a href="#slide-08-flashattention三引入-softmax-归一化分母-sum-z">Slide 08 · FlashAttention（三）：引入 Softmax 归一化分母 Sum Z</a></li><li class="toc-h3"><a href="#slide-09-flashattention四simple-softmax">Slide 09 · FlashAttention（四）：Simple Softmax</a></li><li class="toc-h3"><a href="#slide-10-flashattention五stable-softmax">Slide 10 · FlashAttention（五）：Stable Softmax</a></li><li class="toc-h3"><a href="#slide-11-flashattention六online-softmax-递推公式">Slide 11 · FlashAttention（六）：Online Softmax 递推公式</a></li><li class="toc-h2"><a href="#第二部分现场实现-notebookl18ipynbipynb">第二部分：现场实现 Notebook（L18_ipynb.ipynb）</a></li><li class="toc-h2"><a href="#实现自注意力implementing-self-attention">实现自注意力（Implementing Self-Attention）</a></li><li class="toc-h2"><a href="#基于批量矩阵乘法的小批量处理minibatching-with-batch-matrix-multiply">基于批量矩阵乘法的小批量处理（Minibatching with Batch Matrix Multiply）</a></li><li class="toc-h2"><a href="#多头注意力multihead-attention">多头注意力（Multihead Attention）</a></li><li class="toc-h2"><a href="#完整-transformer-模块transformer-block">完整 Transformer 模块（Transformer Block）</a></li><li class="toc-h2"><a href="#关于高效-transformer的思考the-question-for-quotefficient-transformersquot">关于“高效 Transformer”的思考（The Question for &amp;quot;Efficient Transformers&amp;quot;）</a></li></ul></aside>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一transformer-模块与张量表达slides-0103">一、Transformer 模块与张量表达（Slides 01–03）</a></li><li class="toc-h3"><a href="#slide-01-课程标题transformers-的系统实现">Slide 01 · 课程标题：Transformers 的系统实现</a></li><li class="toc-h3"><a href="#slide-02-transformer-模块的定义与计算流图">Slide 02 · Transformer 模块的定义与计算流图</a></li><li class="toc-h3"><a href="#slide-03-使用-einsum-与-einops-实现多头自注意力">Slide 03 · 使用 einsum 与 einops 实现多头自注意力</a></li><li class="toc-h2"><a href="#二现代-gpu-架构与存储层次瓶颈slides-0405">二、现代 GPU 架构与存储层次瓶颈（Slides 04–05）</a></li><li class="toc-h3"><a href="#slide-04-nvidia-blackwell-ultra-gpu-芯片架构">Slide 04 · NVIDIA Blackwell Ultra GPU 芯片架构</a></li><li class="toc-h3"><a href="#slide-05-流式多处理器sm微架构与各级访存延迟">Slide 05 · 流式多处理器（SM）微架构与各级访存延迟</a></li><li class="toc-h2"><a href="#三flashattention-与-online-softmax-推导slides-0611">三、FlashAttention 与 Online Softmax 推导（Slides 06–11）</a></li><li class="toc-h3"><a href="#slide-06-flashattentionq-与-k-的分块矩阵乘法">Slide 06 · FlashAttention：$Q$ 与 $K$ 的分块矩阵乘法</a></li><li class="toc-h3"><a href="#slide-07-flashattention片上融合串联-v-的分块累加">Slide 07 · FlashAttention：片上融合串联 $V$ 的分块累加</a></li><li class="toc-h3"><a href="#slide-08-flashattention引入-softmax-归一化分母-sum-z">Slide 08 · FlashAttention：引入 Softmax 归一化分母 Sum Z</a></li><li class="toc-h3"><a href="#slide-09-flashattentionsimple-softmax-的分母形式">Slide 09 · FlashAttention：Simple Softmax 的分母形式</a></li><li class="toc-h3"><a href="#slide-10-flashattentionstable-softmax-与数值稳定性">Slide 10 · FlashAttention：Stable Softmax 与数值稳定性</a></li><li class="toc-h3"><a href="#slide-11-flashattentiononline-softmax-在线重标定递推">Slide 11 · FlashAttention：Online Softmax 在线重标定递推</a></li><li class="toc-h2"><a href="#四实战-notebook-精讲从零实现-transformerl18ipynbipynb">四、实战 Notebook 精讲：从零实现 Transformer（L18_ipynb.ipynb）</a></li><li class="toc-h3"><a href="#1-实现自注意力implementing-self-attention">1. 实现自注意力（Implementing Self-Attention）</a></li><li class="toc-h3"><a href="#2-基于批量矩阵乘法的小批量处理minibatching-with-batch-matrix-multiply">2. 基于批量矩阵乘法的小批量处理（Minibatching with Batch Matrix Multiply）</a></li><li class="toc-h3"><a href="#3-多头注意力multihead-attention">3. 多头注意力（Multihead Attention）</a></li><li class="toc-h3"><a href="#4-完整-transformer-模块transformer-block">4. 完整 Transformer 模块（Transformer Block）</a></li><li class="toc-h3"><a href="#5-关于高效-transformer的思考the-question-for-quotefficient-transformersquot">5. 关于“高效 Transformer”的思考（The Question for &amp;quot;Efficient Transformers&amp;quot;）</a></li></ul></aside>
   </div>
   <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
   <script src="../assets/app.js"></script>

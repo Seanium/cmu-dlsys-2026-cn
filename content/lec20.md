@@ -1,384 +1,447 @@
-本讲为 CMU 10-414 / 10-714 *Deep Learning Systems: Algorithms and Implementation*（Fall 2026）第 20 讲，由 **Tianqi Chen** 主讲（课程共同讲师为 Tim Dettmers），主题为 **深度生成模型（Generative Models）**。本讲从判别式分类模型过渡到生成式建模，系统讲解两大核心范式——**生成对抗网络（GAN）**与**扩散模型（Diffusion Models）**——的数学原理、训练与采样机制，最后从深度学习系统“模块化组合（Composability）”的视角剖析 DCGAN 与 CycleGAN 的架构设计。
+本讲为 CMU 10-414 / 10-714 *Deep Learning Systems: Algorithms and Implementation*（Fall 2026）第 20 讲，由 Tianqi Chen 主讲（课程共同讲师为 Tim Dettmers），主题为**生成模型**（Generative Models）。课程围绕**生成对抗训练**（GAN）与**扩散模型**（Diffusion Models）两大核心范式展开，系统推导对抗博弈目标、基于随机微分方程（SDE）的前向加噪与反向去噪分数匹配机制及潜在空间扩散架构，并从深度学习系统的模块化组合视角剖析 DCGAN 与 CycleGAN 的设计。
 
 ---
 
-## 一、课程概览与问题定义（Slides 01–05）
+## 一、课程概览与生成建模问题定义（Slides 01–05）
 
-### Slide 01 · 课程标题页
+### Slide 01 · 课程标题页：生成模型
 
 ![Slide 01：10-414/714 Deep Learning Systems —— Generative Models 课程封面页](/assets/slides/lec20/slide-01.jpg)
 
-- **课程信息**：CMU 10-414 / 714 *Deep Learning Systems: Algorithms and Implementation*（Fall 2026）
-- **本讲主题**：**生成模型（Generative Models）**
-- **主讲教师**：Tianqi Chen（本讲主讲）与 Tim Dettmers，Carnegie Mellon University
+- **课程名称**：10-414/714 – Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）
+- **本讲主题**：Generative Models（生成模型）
+- **学期与讲师**：Fall 2026，Tianqi Chen（本讲主讲）与 Tim Dettmers，Carnegie Mellon University（卡内基梅隆大学）
 
-### Slide 02 · 课程大纲（总览）
+### Slide 02 · 本讲大纲
 
-![Slide 02：本讲核心大纲 —— 生成对抗训练（GAN）与扩散模型（Diffusion Models）](/assets/slides/lec20/slide-02.jpg)
+![Slide 02：课程大纲 —— 生成对抗训练（GAN）与扩散模型（Diffusion Models）](/assets/slides/lec20/slide-02.jpg)
 
-本讲围绕深度生成建模的两大核心技术路线展开：
+本讲**大纲**（Outline）包含两大主线：
 
-1. **生成对抗训练（Generative adversarial training, GAN）**：通过生成器与判别器的极小极大博弈学习目标数据分布，并将其作为可组合的模块化组件应用于图像生成与非配对图像翻译任务。
-2. **扩散模型（Diffusion models）**：基于随机微分方程（SDE）的前向加噪与反向去噪过程、分数匹配（Score Matching）目标推导、噪声预测训练与潜在空间扩散（Latent Diffusion）。
+1. **生成对抗训练**（Generative adversarial training, GAN）
+2. **扩散模型**（Diffusion models）
 
 ### Slide 03 · 第一部分导引：生成对抗训练
 
-![Slide 03：大纲高亮 —— 第一部分聚焦生成对抗训练（Generative adversarial training）](/assets/slides/lec20/slide-03.jpg)
+![Slide 03：大纲高亮 —— 进入第一部分“生成对抗训练”](/assets/slides/lec20/slide-03.jpg)
 
-本页作为章节切换页，标示课程首先进入第一部分：**生成对抗训练（Generative adversarial training）**。
+本页为章节切换页，高亮第一部分主题：**生成对抗训练**（Generative adversarial training），第二部分**扩散模型**（Diffusion models）置灰待讲。
 
 ### Slide 04 · 从分类器到生成器
 
-![Slide 04：从分类器到生成器的范式转换。上方为类别概率预测器，输入数字图像 $x$ 并输出接近真实标签 $y=6$ 的预测 $\hat{y}$；下方为数字生成器，多次采样随机向量经上采样网络生成样本集合，目标是逼近目标数据分布](/assets/slides/lec20/slide-04.jpg)
+![Slide 04：从分类器到生成器的范式转换示意图，上方为类别概率预测器，下方为数字生成器与目标数据分布对比](/assets/slides/lec20/slide-04.jpg)
 
-对比监督学习中的**类别概率预测器（Class probability predictor）**与生成建模中的**数字生成器（Digits generator）**：
+本页通过对比监督分类任务与无监督生成任务，说明两者在输入输出形态与优化目标上的根本差异：
 
-1. **类别概率预测器（监督分类）**：
-   - 输入图像样本 $x$（例如手写数字 $6$ 的图像），经过卷积下采样编码网络得到模型输出 $h_\theta(x)$，并进一步产生预测类别 $\hat{y}$，与真实标签 $y = 6$ 进行对比。
-   - **目标（Goal）**：让模型预测的类别 $\hat{y}$ 尽可能接近真实标签 $y$（predicted class get close to the label）。
-2. **数字生成器（生成建模）**：
-   - 虚线框内部表示一个**多次运行（Run multiple times）**的采样过程：输入一个**随机向量（Random vector）**，经过上采样生成网络输出一张合成数字图像；重复多次即可得到一批**生成样本（Generated samples）**。
-   - 右侧对照的是**目标数据分布（Target data distribution）**中的真实手写数字样本网格。
-   - **目标（Goal）**：让生成样本集合的概率分布“接近（close）”于目标数据分布（make the distribution of generated samples "close" to target data distribution）。
+- **类别概率预测器**（Class probability predictor，图示上半部分）：
+  - **数据流**：输入单张手写数字图像 $x$（图示为黑底白字的数字 `6`）$\rightarrow$ 经由空间尺寸逐步压缩的下采样神经网络（图中蓝色梯形体与红色虚线感受野示意）$\rightarrow$ 输出特征/概率分布 $h_\theta(x)$ $\rightarrow$ 得到**预测结果**（Prediction）$\hat{y}$，并与真实**标签**（Label）$y = 6$ 对比。
+  - **目标**（Goal）：使预测类别尽可能接近真实标签（predicted class get close to the label）。
+- **数字生成器**（Digits generator，图示下半部分）：
+  - **数据流**：虚线框内为生成器前向过程，下方标注**多次运行**（Run multiple times）——输入一个**随机向量**（Random vector，竖直矩形示意）$\rightarrow$ 经由空间尺寸逐步放大的上采样神经网络 $\rightarrow$ 输出单张合成数字图像。重复多次采样后，汇总构成左侧 $10 \times 10$ 网格的**生成样本**（Generated samples），右侧对照真实 MNIST 数据集的 $10 \times 10$ 网格，代表**目标数据分布**（Target data distribution）。
+  - **目标**（Goal）：使生成样本集合的概率分布“接近”目标数据分布（make the distribution of generated samples "close" to target data distribution）。
 
 ### Slide 05 · 定义概率分布之间的“距离”
 
-![Slide 05：定义概率分布之间的距离 —— 对比生成样本分布与目标数据分布，说明生成训练需要衡量分布间差异并让生成样本看起来像真的](/assets/slides/lec20/slide-05.jpg)
+![Slide 05：定义概率分布之间的距离，并列展示生成样本分布与目标数据分布](/assets/slides/lec20/slide-05.jpg)
 
-与有监督分类任务不同，生成式建模的训练“目标”并不像逐样本标签那样直观：
+右侧并列展示**生成样本**（Generated samples）与**目标数据分布**（Target data distribution）两组手写数字网格，左侧给出生成建模的核心问题陈述：
 
-- 与监督分类场景不同，生成模型的“目标”没那么显而易见（Unlike supervised classification setting, the "goal" is less obvious）。
-- 为了构建有效的训练机制，我们需要在**生成数据集（Generated samples）**与**真实数据集（Target data distribution）**之间定义一种分布“距离（distance）”，并利用这种距离来驱动模型训练。
-- 用自然语言来直白描述我们真正想要的性质：**确保生成出来的样本“看起来像真的（looks real）”**。
+- 与有监督分类场景不同，生成任务的“目标”并不那么显而易见（Unlike supervised classification setting, the "goal" is less obvious）。
+- 为了构建有效的训练机制，我们需要在生成数据集与真实数据集之间定义一种“距离”（distance），并用这一距离来驱动模型训练。
+- 用自然语言直白地说，我们真正想要的是：**确保生成出来的样本“看起来像真的”**（make sure that the generated samples "looks real"）。
 
 ---
 
-## 二、生成对抗网络（GAN）（Slides 06–09）
+## 二、生成对抗网络基础与训练算法（Slides 06–09）
 
 ### Slide 06 · 借助神谕判别器学习生成器
 
-![Slide 06：借助神谕判别器学习生成器 —— $z \sim \mathcal{N}(0, 1)$ 经生成器 $G$ 输出伪造数据 $G(z)$，与真实数据 $x$ 分别送入神谕判别器得到真假概率 $D(G(z))$ 与 $D(x)$](/assets/slides/lec20/slide-06.jpg)
+![Slide 06：借助神谕判别器学习生成器的数据流与优化目标](/assets/slides/lec20/slide-06.jpg)
 
-假设我们拥有一个理想的**神谕判别器（Oracle Discriminator）**，它能够准确分辨输入数据究竟来自真实数据集还是伪造样本：
-
-- **两条数据通路**：
-  - **伪造数据分支**：从标准正态分布采样随机向量 $z \sim \mathcal{N}(0, 1)$，输入**生成器 $G$（Generator $G$）** 生成伪造数据（fake data）$G(z)$，再送入神谕判别器输出 $D(G(z))$（判定为真实或伪造，Real or fake）。
-  - **真实数据分支**：直接将真实数据（real data）$x$ 送入神谕判别器输出 $D(x)$（Real or fake）。
-- **判别器输出含义**：$D(\cdot)$ 表示“输入来自真实数据集的概率（Probability that input comes from the real dataset）”，其通过 Sigmoid 函数参数化为：
+- **结构图解析**（两条并行通路）：
+  - **伪造数据通路**：从标准正态分布采样**随机向量**（Random vector）$z \sim \mathcal{N}(0, 1)$ $\rightarrow$ 输入**生成器** $G$（Generator $G$）生成**伪造数据**（fake data）$G(z)$ $\rightarrow$ 输入**神谕判别器**（Oracle Discriminator）$\rightarrow$ 输出 $D(G(z))$，判定真假（Real or fake）。
+  - **真实数据通路**：将**真实数据**（real data）$x$ 直接送入**神谕判别器** $\rightarrow$ 输出 $D(x)$，判定真假（Real or fake）。
+  - **输出语义与参数化**：判别器输出表示**输入来自真实数据集的概率**（Probability that input comes from the real dataset），由 Sigmoid 函数定义为：
 
 $$D(x) = \frac{1}{1 + e^{-h(x)}}$$
 
-既然神谕判别器能够区分真假，我们就可以训练生成器 $G$ 去“欺骗（fool）”神谕判别器——也就是**最大化判别器的损失**。由此得到**生成器目标（Generator objective）**：
+- **核心思想与生成器目标**：
+  - 假设我们拥有一个能准确分辨真实数据与伪造数据的神谕判别器，那么训练生成器 $G$ 的任务就是去“欺骗”（fool）这个神谕判别器。
+  - 等价地，我们需要**最大化判别器的损失**（maximize the discriminator loss），即**生成器目标**（Generator objective）：
 
-$$\max_{G} \left\{ -\mathbb{E}_{z \sim \text{Noise}} \big[ \log(1 - D(G(z))) \big] \right\}$$
+$$\max_{G} \left\{ -\mathbb{E}_{z \sim \text{Noise}} \log\big(1 - D(G(z))\big) \right\}$$
 
 ### Slide 07 · 学习判别器
 
-![Slide 07：学习判别器 —— 将神谕判别器替换为可学习的判别器 $D$，利用真实数据 $x$ 与生成伪造数据 $G(z)$ 通过二元交叉熵目标训练 $D$](/assets/slides/lec20/slide-07.jpg)
+![Slide 07：将神谕判别器替换为可学习的判别器 D 并给出其二元交叉熵目标](/assets/slides/lec20/slide-07.jpg)
 
-在现实中，我们并没有现成的神谕判别器，但完全可以利用真实数据 $x$ 和生成器当前产生的伪造数据 $G(z)$ 来**从数据中学习一个判别器 $D$（Discriminator $D$）**。
+- **结构图变化**：将 Slide 06 中的“神谕判别器”替换为参数化、可训练的**判别器** $D$（Discriminator $D$），其余两条数据流与 $D(x) = 1 / (1 + e^{-h(x)})$ 保持不变。
+- **核心思想**：现实中并不存在现成的神谕判别器，但我们可以利用真实数据 $x$ 与生成器当前产生的伪造数据 $G(z)$ 来从数据中学习它（We do not have an oracle discriminator, but we can learn it using the real and generated fake data）。
+- **判别器目标**（Discriminator objective，标准二元交叉熵损失，真实样本标签为 $1$、伪造样本标签为 $0$）：
 
-将真实样本标签设为 $1$、伪造样本标签设为 $0$，通过标准二元交叉熵损失训练判别器区分真假，由此得到**判别器目标（Discriminator objective）**：
+$$\min_{D} \left\{ -\mathbb{E}_{x \sim \text{Data}} \log D(x) - \mathbb{E}_{z \sim \text{Noise}} \log\big(1 - D(G(z))\big) \right\}$$
 
-$$\min_{D} \left\{ -\mathbb{E}_{x \sim \text{Data}} \big[ \log D(x) \big] - \mathbb{E}_{z \sim \text{Noise}} \big[ \log(1 - D(G(z))) \big] \right\}$$
+### Slide 08 · 生成对抗网络与极小极大博弈
 
-### Slide 08 · 生成对抗网络（极小极大博弈）
+![Slide 08：将判别器与生成器目标整合为极小极大博弈，并给出实践中的非饱和生成器目标](/assets/slides/lec20/slide-08.jpg)
 
-![Slide 08：生成对抗网络（GAN）—— 将生成器与判别器目标统一为极小极大（minimax）博弈，并给出实践中的非饱和生成器目标](/assets/slides/lec20/slide-08.jpg)
+顶部保留完整的 GAN 双分支数据流图（$z \sim \mathcal{N}(0, 1) \rightarrow G \rightarrow G(z) \rightarrow D \rightarrow D(G(z))$ 与 $x \rightarrow D \rightarrow D(x)$），下方给出联合训练目标：
 
-将判别器 $D$ 与生成器 $G$ 的优化目标合并到一起，便构成了 $D$ 与 $G$ 之间的**极小极大（Minimax）博弈**：
+- **极小极大博弈**（Minimax game）：将判别器与生成器的目标合并，形成 $D$ 与 $G$ 之间的“极小极大”博弈：
 
-$$\min_{D} \max_{G} \left\{ -\mathbb{E}_{x \sim \text{Data}} \big[ \log D(x) \big] - \mathbb{E}_{z \sim \text{Noise}} \big[ \log(1 - D(G(z))) \big] \right\}$$
+$$\min_{D} \max_{G} \left\{ -\mathbb{E}_{x \sim \text{Data}} \log D(x) - \mathbb{E}_{z \sim \text{Noise}} \log\big(1 - D(G(z))\big) \right\}$$
 
-**实践中的重要修正（非饱和生成器目标）**：
+- **实践中的生成器替代目标**：在实际工程训练中，我们通常改用如下目标优化 $G$：
 
-在实际训练中，我们通常**不**直接最大化 $-\log(1 - D(G(z)))$，而是改用以下目标来优化生成器 $G$：
+$$\min_{G} \left\{ -\mathbb{E}_{z \sim \text{Noise}} \log\big(D(G(z))\big) \right\}$$
 
-$$\min_{G} \left\{ -\mathbb{E}_{z \sim \text{Noise}} \big[ \log D(G(z)) \big] \right\}$$
-
-其核心含义是：**最大化判别器将生成图像预测为“真实”的概率**（在训练初期生成器较弱、$D(G(z)) \approx 0$ 时，该非饱和目标能提供更强的梯度信号，避免梯度消失）。
+其物理含义是**直接最大化判别器将生成图像预测为真实的概率**（maximize the probability that discriminator predicts generated image is real）。在训练初期 $D(G(z)) \approx 0$ 时，该非饱和目标能避免 $\log(1 - D(G(z)))$ 的梯度消失问题。
 
 ### Slide 09 · 生成对抗训练的工程实践流程
 
-![Slide 09：生成对抗训练的工程实践流程 —— 交替执行判别器小批量更新与生成器小批量更新（可通过传入 label=1 实现）](/assets/slides/lec20/slide-09.jpg)
+![Slide 09：生成对抗训练的迭代更新流程，交替执行判别器更新与生成器更新](/assets/slides/lec20/slide-09.jpg)
 
-GAN 的训练是一个**交替迭代过程（Iterative process）**，每轮迭代依次执行两个步骤：
+本页在 GAN 结构图下方给出具体的**迭代过程**（Iterative process），按小批量（minibatch）交替更新判别器与生成器：
 
-1. **判别器更新（Discriminator update）**：
-   - 采样一个小批量（minibatch）的伪造样本判别输出 $D(G(z))$，并抽取一个小批量的真实样本判别输出 $D(x)$；
-   - 固定 $G$ 的参数，更新 $D$ 以最小化：
-
-$$\min_{D} \left\{ -\mathbb{E}_{x \sim \text{Data}} \big[ \log D(x) \big] - \mathbb{E}_{z \sim \text{Noise}} \big[ \log(1 - D(G(z))) \big] \right\}$$
-
-2. **生成器更新（Generator update）**：
-   - 采样一个小批量的 $D(G(z))$；
-   - 固定 $D$ 的参数，更新 $G$ 以最小化：
-
-$$\min_{G} \left\{ -\mathbb{E}_{z \sim \text{Noise}} \big[ \log D(G(z)) \big] \right\}$$
-
-   - 在工程实现中，这一步可以通过**直接向二元交叉熵损失传入 $\text{label} = 1$** 轻松完成。
+- **判别器更新**（Discriminator update）：
+  - 采样一个小批量的伪造样本输出 $D(G(z))$，并获取一个小批量的真实样本输出 $D(x)$。
+  - 更新参数以最小化判别器损失：
+    $$\min_{D} \left\{ -\mathbb{E}_{x \sim \text{Data}} \log D(x) - \mathbb{E}_{z \sim \text{Noise}} \log\big(1 - D(G(z))\big) \right\}$$
+- **生成器更新**（Generator update）：
+  - 采样一个小批量的生成样本输出 $D(G(z))$。
+  - 更新 $G$ 的参数以最小化：
+    $$\min_{G} \left\{ -\mathbb{E}_{z \sim \text{Noise}} \log\big(D(G(z))\big) \right\}$$
+  - 实现技巧：在二元交叉熵损失接口中，只需直接向模型传入真实标签 `label = 1` 即可完成上述目标计算（同时冻结判别器参数，仅将梯度反传回生成器 $G$）。
 
 ---
 
-## 三、扩散模型（Diffusion Models）（Slides 10–19）
+## 三、扩散模型：SDE 视角、分数匹配与潜在扩散（Slides 10–19）
 
 ### Slide 10 · 第二部分导引：扩散模型
 
-![Slide 10：大纲高亮 —— 第二部分聚焦扩散模型（Diffusion models）](/assets/slides/lec20/slide-10.jpg)
+![Slide 10：大纲高亮 —— 进入第二部分“扩散模型”](/assets/slides/lec20/slide-10.jpg)
 
-本页作为章节切换页，标示课程进入第二部分：**扩散模型（Diffusion models）**。
+本页为章节切换页，第一部分**生成对抗训练**（Generative adversarial training）置灰，高亮进入第二部分：**扩散模型**（Diffusion models）。
 
-### Slide 11 · 随机微分方程（SDE）基础
+### Slide 11 · 随机微分方程基础
 
-![Slide 11：随机微分方程（SDE）及其离散数值模拟 —— 拆解漂移项 $f(x_t)$、扩散项 $\sqrt{2D(x_t,t)}$ 与维纳过程 $dW_t$ 的物理意义](/assets/slides/lec20/slide-11.jpg)
+![Slide 11：随机微分方程（SDE）的连续形式、漂移项与扩散项语义以及离散欧拉-丸山模拟形式](/assets/slides/lec20/slide-11.jpg)
 
-**随机微分方程（Stochastic Differential Equation, SDE）**描述了状态变量 $x_t$ 在空间中的随机演化运动（Describes a stochastic movement of $x_t$ in the space），其连续时间形式为：
+本页引入**随机微分方程**（Stochastic Differential Equation, SDE），用于描述随机变量 $x_t$ 在空间中的随机运动（Describes a stochastic movement of $x_t$ in the space）：
+
+- **连续时间 SDE 形式**：
 
 $$dx_t = f(x_t)\,dt + \sqrt{2 D(x_t, t)}\,dW_t$$
 
-其中各项物理意义如下：
+- **各项含义**（对应图中三条箭头标注）：
+  - **漂移项**（Drift term）$f(x_t)$：确定性牵引方向，将状态拉向概率分布的众数区域（pulls towards modes）。
+  - **扩散项**（Diffusion term）$\sqrt{2 D(x_t, t)}$：控制随机扰动强度，向状态注入噪声（inject noise）。
+  - **维纳过程**（Wiener process）$dW_t$：高斯白噪声增量（gaussian white noise, see the discrete view）。
+- **小步长 $\eta_t$ 下的离散时间模拟**（Discrete simulation of the process, with small step size $\eta_t$）：
 
-- **漂移项（Drift term）** $f(x_t)$：确定性方向项，将状态拉向分布的高密度众数（pulls towards modes）；
-- **扩散项（Diffusion term）** $\sqrt{2 D(x_t, t)}$：随机扩散项，向系统持续注入噪声（inject noise）；
-- **维纳过程（Wiener process）** $W_t$：连续时间高斯白噪声过程（gaussian white noise, see the discrete view）。
+$$x_{t+1} \leftarrow x_t + \eta_t f(x_t) + \mathcal{N}\big(0, 2\eta_t D(x_t, t)\big)$$
 
-在离散视角下，取足够小的步长 $\eta_t$，该随机过程的**离散模拟（Discrete simulation of the process）**写为：
-
-$$x_{t+1} \leftarrow x_t + \eta_t f(x_t) + \mathcal{N}\!\left(0,\, 2\eta_t D(x_t, t)\right)$$
-
-其中 $\eta_t f(x_t)$ 对应漂移更新，$\mathcal{N}(0, 2\eta_t D(x_t, t))$ 对应扩散噪声注入。
+图中箭头分别将 $\eta_t f(x_t)$ 对应回漂移项、将 $\mathcal{N}(0, 2\eta_t D(x_t, t))$ 对应回扩散项。
 
 ### Slide 12 · 前向扩散过程
 
-![Slide 12：前向扩散过程 —— 从真实图像分布 $q(x_0)$ 出发，随时间向右逐步注入高斯噪声直至接近标准正态白噪声 $q(x_T)$，并给出前向 SDE 与离散化形式](/assets/slides/lec20/slide-12.jpg)
+![Slide 12：前向扩散过程示意图，展示猫咪图像从数据分布 q(x_0) 逐步加入高斯噪声直至逼近标准正态分布 q(x_T)，并给出前向 SDE 与离散化公式](/assets/slides/lec20/slide-12.jpg)
 
-**前向扩散过程（Forward Diffusion Process）**将来自真实数据分布 $q(x_0)$ 的原始图像 $x_0$ 逐步注入高斯噪声（Gradually add gaussian noise），最终生成近似标准正态分布的白噪声 $x_T \sim q(x_T)$（Close to standard normal distribution；插图来源：[CVPR 2022 Diffusion Models Tutorial](https://cvpr2022-tutorial-diffusion-models.github.io/)）。
-
-其**前向 SDE（Forward SDE）** 定义为：
+- **顶部演进图**：从左到右共 7 帧图像，下方右向箭头标注**逐步加入高斯噪声**（Gradually add gaussian noise）：
+  - 最左侧为真实**数据分布**（Data distribution）$q(x_0)$ 中的清晰猫咪图像；
+  - 随着时间步推进，图像结构被噪声逐步淹没；
+  - 最右侧成为纯彩色白噪声，其分布 $q(x_T)$ **接近标准正态分布**（Close to standard normal distribution）。
+- **前向 SDE**（Forward SDE，方差保持型 VP-SDE）：
 
 $$dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$$
 
-对应的**离散化形式（Discretized form）** 为：
+- **离散化形式**（Discretized form）：
 
-$$x_{t+1} \leftarrow \left(1 - \frac{1}{2}\eta_t \beta(t)\right) x_t + \mathcal{N}\!\left(0,\, \eta_t \beta(t)\right)$$
+$$x_{t+1} \leftarrow \left(1 - \frac{1}{2}\eta_t \beta(t)\right) x_t + \mathcal{N}\big(0, \eta_t \beta(t)\big)$$
 
-- 第一项 $\left(1 - \frac{1}{2}\eta_t\beta(t)\right) x_t$ 使状态向原点 $0$ 收缩（Drifts toward 0）；
-- 第二项 $\mathcal{N}(0, \eta_t\beta(t))$ 注入高斯随机噪声（Add noise）。
-
-经过前向扩散过程后，原始图像 $x_0$ 被转化为白噪声 $x_T$。
+- **箭头标注与总结**：
+  - 缩放项 $\left(1 - \frac{1}{2}\eta_t \beta(t)\right) x_t$：**向原点 $0$ 漂移**（Drifts toward 0）。
+  - 随机项 $\mathcal{N}(0, \eta_t \beta(t))$：**叠加噪声**（Add noise）。
+  - 右侧说明：前向扩散过程接收原始图像 $x_0$，最终生成白噪声 $x_T$（Forward diffusion process takes image $x_0$ and generate white noise $x_T$）。
+- **图片来源脚注**：`Image source: https://cvpr2022-tutorial-diffusion-models.github.io/`
 
 ### Slide 13 · 反向（去噪）过程
 
-![Slide 13：反向去噪过程 —— 从白噪声 $q(x_T)$ 沿时间反方向通过包含分数函数 $\nabla_{x_t}\log q(x_t)$ 的反向 SDE 恢复数据分布 $q(x_0)$](/assets/slides/lec20/slide-13.jpg)
+![Slide 13：反向去噪过程示意图与反向 SDE 方程，引出对数概率梯度即分数函数](/assets/slides/lec20/slide-13.jpg)
 
-给定原始样本 $x_0$，从前向联合分布 $q(x_0, \dots, x_t, \dots, x_T \mid x_0)$ 中采样十分容易。而在生成阶段，我们需要沿着时间反方向运行轨迹 $x_T, \dots, x_t, \dots, x_0$，该反向过程可以由如下**反向 SDE（Reverse SDE）** 描述：
+- **顶部演进图**：与 Slide 12 相同的 7 帧图像序列，但底部箭头反转指向左侧，表示从噪声分布 $q(x_T)$ 逆向还原回数据分布 $q(x_0)$。
+- **前向过程回顾**：
+
+$$dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$$
+
+右侧备注：从前向条件联合分布 $q(x_0, \dots, x_t, \dots, x_T \mid x_0)$ 中采样非常容易（It is easy to sample from $q(x_0, \dots, x_t, \dots, x_T \mid x_0)$）。
+
+- **反向 SDE**（Reverse SDE）：时间反转后的过程 $x_T, \dots, x_t, \dots, x_0$ 可由如下随机微分方程描述：
 
 $$dx_t = -\left[\frac{1}{2}\beta(t) x_t - \beta(t)\nabla_{x_t}\log q(x_t)\right] dt + \sqrt{\beta(t)}\,dW_t$$
 
-其中关键项 $\nabla_{x_t}\log q(x_t)$ 被称为**分数函数（Score function）**。如果我们能够数值模拟这个反向过程，就可以从纯噪声 $x_T$ 出发生成真实数据分布 $q(x_0)$。<d-footnote>注：关于反向 SDE 的符号约定，按 Anderson (1982) 反向时间定理，当时间步增量 $dt < 0$（从 $T$ 逆向积分至 $0$）时，前向 SDE $dx_t = -\frac{1}{2}\beta(t)x_t\,dt + \sqrt{\beta(t)}\,dW_t$ 对应的严格反向 SDE 为 $dx_t = \left[-\frac{1}{2}\beta(t)x_t - \beta(t)\nabla_{x_t}\log q(x_t)\right]dt + \sqrt{\beta(t)}\,d\bar{W}_t = -\left[\frac{1}{2}\beta(t)x_t + \beta(t)\nabla_{x_t}\log q(x_t)\right]dt + \sqrt{\beta(t)}\,d\bar{W}_t$。将其与 Slide 15 的参数化 $\nabla_{x_t}\log q(x_t) \approx s_\theta(x_t, t) = -\frac{\epsilon_\theta(x_t, t)}{\sigma_t}$ 代入，即可精准得到 Slide 17 的生成方程 $dx_t = -\left[\frac{1}{2}\beta(t)x_t - \beta(t)\frac{\epsilon_\theta(x_t, t)}{\sigma_t}\right]dt + \sqrt{\beta(t)}\,dW_t$。此处正文中忠实保留原讲义 Slides 13–14 的书写。</d-footnote>
+- **关键要素标注**：
+  - 箭头指向 $\nabla_{x_t}\log q(x_t)$：**分数函数**（Score function），即时刻 $t$ 边缘分布对数概率密度关于状态 $x_t$ 的梯度。
+  - 右下角说明：只要能够数值模拟这一反向过程，就能从纯噪声 $x_T$ 生成服从目标数据分布的样本（If we simulate this reverse process, we can generate data distribution from noise $x_T$）。
+- **图片来源脚注**：`Image source: https://cvpr2022-tutorial-diffusion-models.github.io/`
 
-### Slide 14 · 反向过程的分数匹配与计算障碍
+### Slide 14 · 反向过程的分数匹配
 
-![Slide 14：反向过程的分数匹配 —— 用神经网络 $s_\theta(x_t, t)$ 近似红框标出的分数函数 $\nabla_{x_t}\log q(x_t)$，并指出边缘分数没有闭式解析解的问题](/assets/slides/lec20/slide-14.jpg)
+![Slide 14：用神经网络 s_theta(x_t, t) 近似分数函数的分数匹配目标及其无法闭式求解的难题](/assets/slides/lec20/slide-14.jpg)
 
-为了求解反向 SDE，最直接的思路是引入神经网络 $s_\theta(x_t, t)$ 来近似未知的分数函数 $\nabla_{x_t}\log q(x_t)$，最小化以下均方误差：
+- **顶部与方程回顾**：保留左向去噪图像条带、前向 SDE 与反向 SDE，并用**红色方框**高亮反向 SDE 中的分数函数 $\nabla_{x_t}\log q(x_t)$。
+- **神经网络近似**：用参数化神经网络 $s_\theta(x_t, t)$ 近似未知的分数函数（Approximate with neural network $s_\theta(x_t, t)$），得到直接分数匹配目标：
 
-$$\min_{\theta}\; \mathbb{E}_{t \sim U(0, T),\, x_t \sim q(x_t)} \Big[ \big\| s_\theta(x_t, t) - \nabla_{x_t}\log q(x_t) \big\|^2 \Big]$$
+$$\min_{\theta} \mathbb{E}_{t \sim U(0, T),\, x_t \sim q(x_t)} \big\| s_\theta(x_t, t) - \nabla_{x_t}\log q(x_t) \big\|^2$$
 
-**面临的问题（Issue）**：我们无法写出边缘对数密度梯度 $\nabla_{x_t}\log q(x_t)$ 的闭式解析公式（we don't have close-form formula for $\nabla_{x_t}\log q(x_t)$），因此该目标无法直接计算优化。
+- **核心障碍**（Issue）：我们没有边缘分布分数函数 $\nabla_{x_t}\log q(x_t)$ 的闭式解析表达式（we don't have close-form formula for $\nabla_{x_t}\log q(x_t)$），因此无法直接计算该回归目标。
+- **图片来源脚注**：`Image source: https://cvpr2022-tutorial-diffusion-models.github.io/`
 
-### Slide 15 · 条件分数匹配与噪声预测参数化推导
+### Slide 15 · 条件分数匹配与噪声预测等价推导
 
-![Slide 15：条件分数匹配推导全流程 —— 从前向 SDE 推导出闭式条件分布 $q(x_t \mid x_0) = \mathcal{N}(\gamma_t x_0, \sigma_t^2\mathbf{I})$，通过重参数化采样将条件分数化简为 $-\epsilon/\sigma_t$，最终转化为噪声预测目标](/assets/slides/lec20/slide-15.jpg)
+![Slide 15：通过闭式条件高斯核 q(x_t | x_0) 改写分数匹配目标并化简为噪声预测损失的完整推导](/assets/slides/lec20/slide-15.jpg)
 
-虽然边缘分布 $q(x_t)$ 没有闭式解，但由线性前向 SDE $dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$ 可以严格推导出给定 $x_0$ 时的**条件转移分布**为精确高斯分布：
+本页解决 Slide 14 提出的闭式求解难题，完整给出从条件分数匹配（Denoising Score Matching）到噪声预测的数学推导：
 
-$$q(x_t \mid x_0) = \mathcal{N}\!\left(\gamma_t x_0,\, \sigma_t^2 \mathbf{I}\right)$$
+1. **从前向 SDE 推导闭式条件转移核**（图中箭头标注 `can derive` 并以方框标出）：
+   给定前向 SDE $dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$，在任意时刻 $t$，以 $x_0$ 为条件的转移分布是闭式高斯分布：
 
-其中系数满足：
+   $$q(x_t \mid x_0) = \mathcal{N}\big(\gamma_t x_0, \sigma_t^2 I\big)$$
 
-$$\gamma_t = e^{-\frac{1}{2}\int_0^t \beta(s)\,ds}, \qquad \sigma_t^2 = 1 - e^{-\int_0^t \beta(s)\,ds}$$
+   其中信号衰减系数与噪声方差分别为：
 
-于是我们可以将目标替换为可计算的**修正匹配目标（Modified matching objective）**：
+   $$\gamma_t = e^{-\frac{1}{2}\int_0^t \beta(s)\,ds}, \qquad \sigma_t^2 = 1 - e^{-\int_0^t \beta(s)\,ds}$$
 
-$$\min_{\theta}\; \mathbb{E}_{t \sim U(0, T),\, x_0 \sim q(x_0),\, x_t \sim q(x_t \mid x_0)} \Big[ \big\| s_\theta(x_t, t) - \nabla_{x_t}\log q(x_t \mid x_0) \big\|^2 \Big]$$
+2. **修改后的匹配目标**（Modified matching objective）：将不可计算的边缘分数 $\nabla_{x_t}\log q(x_t)$ 替换为条件分数 $\nabla_{x_t}\log q(x_t \mid x_0)$（二者关于 $\theta$ 的梯度等价）：
 
-进一步通过以下三步化简：
+   $$\min_{\theta} \mathbb{E}_{t \sim U(0, T),\, x_0 \sim q(x_0),\, x_t \sim q(x_t \mid x_0)} \big\| s_\theta(x_t, t) - \nabla_{x_t}\log q(x_t \mid x_0) \big\|^2$$
 
-1. **采样 $x_t$（Sample $x_t$）**：利用重参数化技巧：
+3. **重参数化采样** $x_t$（Sample $x_t$）：
 
-$$x_t = \gamma_t x_0 + \sigma_t \epsilon, \qquad \epsilon \sim \mathcal{N}(0, \mathbf{I})$$
+   $$x_t = \gamma_t x_0 + \sigma_t \epsilon, \qquad \epsilon \sim \mathcal{N}(0, I)$$
 
-2. **化简分数函数（Simplify the score）**：
+4. **化简条件分数函数**（Simplify the score）：
 
-$$\nabla_{x_t}\log q(x_t \mid x_0) = -\nabla_{x_t} \frac{(x_t - \gamma_t x_0)^2}{2\sigma_t^2} = -\frac{x_t - \gamma_t x_0}{\sigma_t^2} = -\frac{\epsilon}{\sigma_t}$$
+   $$\nabla_{x_t}\log q(x_t \mid x_0) = -\nabla_{x_t}\frac{(x_t - \gamma_t x_0)^2}{2\sigma_t^2} = -\frac{x_t - \gamma_t x_0}{\sigma_t^2} = -\frac{\epsilon}{\sigma_t}$$
 
-3. **噪声预测参数化（Parameterize）**：令分数网络参数化为 $s_\theta(x_t, t) = -\frac{\epsilon_\theta(x_t, t)}{\sigma_t}$，代入目标函数即得：
+5. **噪声预测参数化**（Parameterize）：令神经网络按如下方式参数化分数函数：
 
-$$\min_{\theta}\; \mathbb{E}_{t \sim U(0, T),\, x_0 \sim q(x_0),\, \epsilon \sim \mathcal{N}(0, \mathbf{I})} \left[ \frac{1}{\sigma_t^2} \big\| \epsilon_\theta(x_t, t) - \epsilon \big\|^2 \right]$$
+   $$s_\theta(x_t, t) = -\frac{\epsilon_\theta(x_t, t)}{\sigma_t}$$
 
-### Slide 16 · 扩散模型的训练流程
+   代入目标函数（图中以空心右箭头 $\Longrightarrow$ 连接），得到最终的**噪声预测均方误差目标**：
 
-![Slide 16：训练扩散模型 —— 随机采样时间步 $t \sim U(0, T)$ 与高斯噪声 $\epsilon$ 一步构造 $x_t$，通过时间步加权损失 $\frac{\lambda_t}{\sigma_t^2}\|\epsilon_\theta(x_t, t) - \epsilon\|^2$ 更新噪声预测网络](/assets/slides/lec20/slide-16.jpg)
+   $$\min_{\theta} \mathbb{E}_{t \sim U(0, T),\, x_0 \sim q(x_0),\, \epsilon \sim \mathcal{N}(0, I)} \frac{1}{\sigma_t^2} \big\| \epsilon_\theta(x_t, t) - \epsilon \big\|^2$$
 
-基于上一页推导出的闭式条件分布 $q(x_t \mid x_0) = \mathcal{N}(\gamma_t x_0, \sigma_t^2 \mathbf{I})$，训练过程无需多步迭代加噪，每一步只需：
+- **图片来源脚注**：`Image source: https://cvpr2022-tutorial-diffusion-models.github.io/`
 
-1. **采样（Sample）**：均匀采样时间步 $t \sim U(0, T)$，采样高斯噪声 $\epsilon \sim \mathcal{N}(0, \mathbf{I})$，直接计算加噪样本：
+### Slide 16 · 扩散模型训练算法
 
-$$x_t = \gamma_t x_0 + \sigma_t \epsilon$$
+![Slide 16：扩散模型的完整训练流程，采样时间步与噪声并最小化加权噪声预测误差](/assets/slides/lec20/slide-16.jpg)
 
-2. **更新参数**：更新噪声预测网络 $\epsilon_\theta(x_t, t)$ 以最小化加权损失：
+本页将 Slide 15 的推导整理为简洁的训练步骤，右侧方框再次列出闭式核 $q(x_t \mid x_0) = \mathcal{N}(\gamma_t x_0, \sigma_t^2 I)$、$\gamma_t = e^{-\frac{1}{2}\int_0^t \beta(s)\,ds}$ 与 $\sigma_t^2 = 1 - e^{-\int_0^t \beta(s)\,ds}$：
+
+- **前向 SDE**：$dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$
+- **采样步骤**（Sample）：
+  1. 从均匀分布采样时间步 $t \sim U(0, T)$；
+  2. 采样标准高斯噪声 $\epsilon \sim \mathcal{N}(0, I)$，一步构造加噪样本 $x_t = \gamma_t x_0 + \sigma_t \epsilon$。
+- **参数更新**：更新噪声预测网络 $\epsilon_\theta(x_t, t)$ 以最小化：
 
 $$\frac{\lambda_t}{\sigma_t^2} \big\| \epsilon_\theta(x_t, t) - \epsilon \big\|^2$$
 
-   其中 $\lambda_t$ 为**时间步权重（Time step weighting）**，实践中通常取 $\lambda_t = \sigma_t^2$（从而消去分母 $\sigma_t^2$，简化为无权重均方误差）。
+- **权重说明与核心直觉**：
+  - 箭头指向系数 $\frac{\lambda_t}{\sigma_t^2}$：**时间步权重，通常令 $\lambda_t = \sigma_t^2$**（Time step weighting, usually set $\lambda_t = \sigma_t^2$），使系数约简为 $1$，直接优化简洁的 unweighted MSE 损失 $\|\epsilon_\theta(x_t, t) - \epsilon\|^2$。
+  - **直觉**（Intuition）：**我们本质上是在预测加入的噪声 $\epsilon$！**（we are predicting the noise $\epsilon$ !）
+- **图片来源脚注**：`Image source: https://cvpr2022-tutorial-diffusion-models.github.io/`
 
-- **核心直觉（Intuition）**：**我们本质上就是在预测注入的噪声 $\epsilon$（we are predicting the noise $\epsilon$）！**
+### Slide 17 · 扩散模型生成采样过程
 
-### Slide 17 · 扩散模型的生成（采样）过程
+![Slide 17：基于噪声预测网络 epsilon_theta(x_t, t) 的反向生成 SDE 与去噪步进直觉](/assets/slides/lec20/slide-17.jpg)
 
-![Slide 17：扩散模型的生成过程 —— 将学到的噪声预测网络 $\epsilon_\theta(x_t, t)$ 代入反向 SDE，在每个时间步沿着预测噪声的反方向迈出一小步](/assets/slides/lec20/slide-17.jpg)
+- **顶部演进图**：左向去噪序列，展示从纯噪声 $q(x_T)$ 逐步采样回到清晰数据分布 $q(x_0)$。
+- **前向 SDE**：
 
-对比前向 SDE $dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$，将训练好的噪声预测网络代入后，得到**生成过程（Generation process）**：
+$$dx_t = -\frac{1}{2}\beta(t) x_t\,dt + \sqrt{\beta(t)}\,dW_t$$
+
+- **生成过程**（Generation process，原幻灯片书写形式）：
 
 $$dx_t = -\left[\frac{1}{2}\beta(t) x_t - \frac{\beta(t)\epsilon_\theta(x_t, t)}{\sigma_t}\right] dt + \sqrt{\beta(t)}\,dW_t$$
 
-- **核心直觉（Intuition）**：在每一步迭代中，沿着**预测噪声 $\epsilon_\theta(x_t, t)$ 的反方向**迈出一小步（take a small step in reverse direction of predicted noise）。
-- **数值求解灵活性**：在实际系统中，存在多种不同的数值方法（如 Euler-Maruyama、DDPM、DDIM 及高阶 ODE/SDE 求解器）来离散运行这一生成过程（Different ways to numerically run the generation process）。
+（注：原页在此直接展示反向时间演化的形式以突出与前向项的对照；在反向积分 $dt < 0$ 中，将 $s_\theta(x_t, t) = -\epsilon_\theta(x_t, t)/\sigma_t$ 代入标准反向 SDE $dx_t = \left[-\frac{1}{2}\beta(t)x_t - \beta(t)s_\theta(x_t,t)\right]dt + \sqrt{\beta(t)}\,d\bar{W}_t$ 后，由 $t \to t - \Delta t$ 的单步更新即沿着预测噪声 $-\epsilon_\theta(x_t, t)$ 的反方向迈出一小步。）
 
-### Slide 18 · 潜在空间扩散模型（Latent Diffusion Models）
+- **箭头标注与底部说明**：
+  - 箭头指向噪声项：**直觉上是沿着预测噪声的反方向迈出一小步**（Intuition take a small step in reverse direction of predicted noise）。
+  - 底部结论：**存在多种不同的数值求解方式来运行生成过程**（Different ways to numerically run the generation process），例如欧拉-丸山（Euler-Maruyama）SDE 求解器、概率流 ODE（DDIM、DPM-Solver）等高阶采样器。
+- **图片来源脚注**：`Image source: https://cvpr2022-tutorial-diffusion-models.github.io/`
 
-![Slide 18：潜在空间扩散模型（LDM）架构图 —— 先通过编码器 $\mathcal{E}$ 将像素空间图像 $x$ 压缩至潜在空间 $z$，在潜在空间内结合条件编码器 $\tau_\theta$ 与交叉注意力 U-Net 完成 $\times(T-1)$ 步去噪，最后由解码器 $\mathcal{D}$ 还原为高分辨率像素图像 $\tilde{x}$](/assets/slides/lec20/slide-18.jpg)
+### Slide 18 · 潜在空间扩散模型
 
-引用自 Rombach et al., *"High-Resolution Image Synthesis with Latent Diffusion Models"*, CVPR 2022（Stable Diffusion 核心架构）：
+![Slide 18：潜在扩散模型（LDM）架构图，展示像素空间编解码器、潜在空间 U-Net 去噪扩散过程与多模态条件交叉注意力机制](/assets/slides/lec20/slide-18.jpg)
 
-- **图解工作流**：
-  - **像素空间（Pixel Space）**：原始高分辨率图像 $x$ 经编码器 $\mathcal{E}$ 压缩为低维潜在表示 $z$；去噪完成后的潜在向量再由解码器 $\mathcal{D}$ 重建为高分辨率输出图像 $\tilde{x}$。
-  - **潜在空间（Latent Space）**：前向扩散过程（$z \to z_T$）与基于 **Denoising U-Net** $\epsilon_\theta$ 的 $\times(T-1)$ 步反向去噪循环（$z_T \to z_{T-1} \to \dots \to z$）全部在紧凑的潜在空间内执行。U-Net 内部包含跳跃连接（skip connection）与多组交叉注意力（crossattention，$Q, K, V$）模块。
-  - **条件控制（Conditioning）**：语义分割图（Semantic Map）、文本（Text）、表征（Representations）或参考图像（Images）等条件输入经特定模态编码器 $\tau_\theta$ 编码后，通过特征拼接（concat）或交叉注意力切换开关（switch）注入 U-Net，从而实现可控生成。
-- **核心思想**：
-  1. 在低维潜在空间中运行扩散过程（Running diffusion process in latent space），大幅降低高分辨率生成的计算与显存开销；
-  2. 去噪完成后解码回高分辨率像素空间（Decode back to higher resolution pixel space）。
+本页展示经典 **Latent Diffusion Models**（LDM / Stable Diffusion 核心架构）的完整系统框图，由三大功能区构成：
 
-### Slide 19 · GAN 与扩散模型的对比
+1. **像素空间**（Pixel Space，左侧红色区域）：
+   - 感知压缩编码器 $\mathcal{E}$ 将高分辨率输入图像 $x$ 压缩为低维潜在表示 $z$；
+   - 潜在空间去噪完成后，解码器 $\mathcal{D}$ 将去噪得到的潜在表示 $z$ 还原为高分辨率重构图像 $\tilde{x}$。
+2. **潜在空间**（Latent Space，中间绿色区域）：
+   - 上方路径：前向**扩散过程**（Diffusion Process）在低维潜在空间中将 $z$ 逐步加噪为 $z_T$。
+   - 下方路径：**去噪 U-Net**（Denoising U-Net）$\epsilon_\theta$ 接收 $z_T$，内部由多尺度编码-解码特征层、**跳跃连接**（skip connection，灰色虚线箭头）以及嵌入在多分辨率层中的**交叉注意力模块**（crossattention，标注 $Q$ 与 $K, V$ 的黄色卡片）组成。
+   - U-Net 输出一步去噪结果 $z_{T-1}$，并通过**去噪步进模块**（denoising step）循环执行 $\times (T - 1)$ 次，逐步恢复出洁净潜在编码 $z$。
+3. **条件控制区**（Conditioning，右侧灰色区域）：
+   - 支持多种条件模态输入：**语义分割图**（Semantic Map）、**文本**（Text）、**表征向量**（Representations）与**图像**（Images）。
+   - 条件信号经由领域专用编码器 $\tau_\theta$ 编码后，通过**切换开关**（switch）选择两种注入方式之一：输入至 U-Net 各层的**交叉注意力**（crossattention，作为 $K, V$），或通过**通道拼接**（concat）直接与潜在特征融合。
 
-![Slide 19：对比 GAN 与扩散模型 —— GAN 通过生成器 $G(z)$ 单步生成结果，而扩散模型学习多步迭代细化过程](/assets/slides/lec20/slide-19.jpg)
+- **右下角核心要点**：
+  - **在潜在空间中运行扩散过程**（Running diffusion process in latent space），大幅降低高分辨率像素级去噪的计算与显存开销；
+  - **解码回更高分辨率的像素空间**（Decode back to higher resolution pixel space）。
+- **文献引用脚注**：`Rombach et al., “High-Resolution Image Synthesis with Latent Diffusion Models”, CVPR 2022`
 
-从生成机制与系统特性两个层面对比两类生成范式：
+### Slide 19 · GAN 与扩散模型范式对比
 
-- **GAN**：输入 $z \sim \mathcal{N}(0, 1)$ 经过生成器 $G$ 直接输出 $G(z)$，即**通过单步 $G$ 生成输出（Generate output by single step $G$）**。
-- **Diffusion Models**：从白噪声出发逐步去除噪声还原清晰图像，即**学习迭代细化过程而非单步生成（Learning iterative refinement instead of single step generation）**。
+![Slide 19：对比 GAN 单步直接生成与扩散模型多步迭代精炼两种生成范式](/assets/slides/lec20/slide-19.jpg)
 
-| 对比维度 | GAN（生成对抗网络） | 扩散模型（Diffusion Models） |
-| :--- | :--- | :--- |
-| **生成机制** | $z \sim \mathcal{N}(0, 1) \xrightarrow{G} G(z)$，**单步（Single-step）** 前向传播直接产出结果 | 学习**多步迭代细化（Iterative refinement）** 过程，从噪声逐步去噪为目标样本 |
-| **核心范式** | 生成器与判别器的对抗极小极大博弈 | 基于 SDE / 分数匹配的逐步去噪与噪声预测 |
-| **训练与推理特点** | 推理极快（单次前向），但对抗博弈存在训练不稳定与模式坍塌挑战 | 训练目标稳定（简单的均方误差回归），但推理需多次迭代调用神经网络 |
+本页从推理生成机制的角度直观对比两类模型：
+
+- **GAN**（图示上半部分）：
+  - 数据流：$z \sim \mathcal{N}(0, 1) \rightarrow \text{Generator } G \rightarrow G(z)$。
+  - 核心特征：**通过单步前向传播 $G$ 直接生成输出**（Generate output by single step $G$）。
+- **扩散模型**（Diffusion Models，图示下半部分）：
+  - 数据流：7 帧从纯高斯白噪声逐步清晰化为猫咪图像的逆向序列（左向箭头）。
+  - 核心特征：**学习迭代精炼过程，而非单步生成**（Learning iterative refinement instead of single step generation）。
 
 ---
 
-## 四、深度学习的模块化组合：从 DCGAN 到 CycleGAN（Slides 20–29）
+## 四、模块化深度学习系统视角：DCGAN 与 CycleGAN（Slides 20–29）
 
-### Slide 20 · 大纲回顾与系统视角切换
+### Slide 20 · 大纲回顾与系统组合过渡
 
-![Slide 20：大纲回顾 —— 结合 GAN 与扩散模型基础，进一步从模块化系统视角剖析 GAN 的组合应用](/assets/slides/lec20/slide-20.jpg)
+![Slide 20：本讲大纲再次展示，作为核心范式回顾并过渡到 GAN 的模块化组合应用](/assets/slides/lec20/slide-20.jpg)
 
-在掌握了 GAN 与扩散模型的核心原理后，本页作为过渡，引出最后一部分内容：如何站在**深度学习系统模块化（Modularity）**的视角，把 GAN 当作一种通用“积木”嵌入复杂的网络架构中（以 DCGAN 与 CycleGAN 为例）。
+本页再次展示课程**大纲**（Outline）：
 
-### Slide 21 · 深度学习本质上是模块化的
+1. **生成对抗训练**（Generative adversarial training, GAN）
+2. **扩散模型**（Diffusion models）
 
-![Slide 21：深度学习的层次化模块化结构 —— 从多层残差网络、单个残差块逐级拆解到底层 Linear（transpose + matmul）与 ReLU（max）算子](/assets/slides/lec20/slide-21.jpg)
+在完成 GAN 与扩散模型两大基础原理后，课程接下来回到深度学习系统的核心工程思想——模块化与可组合性（Composability），演示如何将 GAN 封装为可复用模块来构建更复杂的生成系统。
 
-深度学习系统之所以具备极强的表达与工程复用能力，是因为它天然具有**层次化的模块化结构（Deep learning is modular in nature）**：
+### Slide 21 · 深度学习的模块化本质
 
-- **高层架构（Multi-layer Residual Net）**：输入 $x$ 依次经过多个 `Residual Block`，再接 `Linear` 与 `Softmax CrossEntropy` 输出损失；
-- **中层模块（Residual block）**：每个 `Residual Block` 内部封装了 $h_1 \to \text{Linear} \to \text{ReLU} \to \text{Linear} \to (+) \to h_2$ 以及从 $h_1$ 到 $+$ 的恒等跳跃连接；
-- **底层算子（Linear & ReLU）**：
-  - `Linear` 模块进一步拆解为权重 $w_1$ 经 `transpose` 得到 $h_2$，再与输入 $h_1$ 执行 `matmul` 得到 $h_3$；
-  - `ReLU` 模块拆解为将输入 $h_1$ 与常量 $0$ 取 `max` 得到 $h_2$。
+![Slide 21：深度学习三层模块化分解示意图——多层残差网络、残差块内部结构、Linear 与 ReLU 底层计算图](/assets/slides/lec20/slide-21.jpg)
 
-### Slide 22 · 将 GAN 作为一个可组合模块
+（注：原幻灯片右下角页码标注为 `22`。）本页以残差网络为例，展示深度学习系统自顶向下的三层模块化抽象：
 
-![Slide 22：将 GAN 用作可组合模块 —— 多次运行生成器 $G$ 产生生成数据集合，与真实数据集合一同送入判别器 $D$ 构成即插即用的 GAN “loss”](/assets/slides/lec20/slide-22.jpg)
+1. **顶层网络架构**（Multi-layer Residual Net）：
+   - 输入 $x \rightarrow$ `Residual Block` $\rightarrow$ `Residual Block` $\rightarrow$ `Residual Block` $\rightarrow$ `Linear` $\rightarrow$ `Softmax CrossEntropy`。
+2. **中层复合模块**（Residual block，虚线框封装）：
+   - 输入节点 $h_1$ 分两路：主干分支依次经过 `Linear` $\rightarrow$ `ReLU` $\rightarrow$ `Linear`，与来自 $h_1$ 的恒等快捷连接在末端执行加法 `+`，汇总得到输出节点 $h_2$。
+3. **底层基础算子计算图**（虚线框封装）：
+   - **Linear 模块**：输入激活节点 $h_1$ 与绿色权重参数节点 $w_1$；先对 $w_1$ 执行 `transpose` 得到 $h_2$，再将 $h_1$ 与 $h_2$ 执行 `matmul` 得到输出 $h_3$。
+   - **ReLU 模块**：将输入节点 $h_1$ 与常数节点 $0$ 共同送入逐元素 `max` 算子，得到输出 $h_2$。
 
-把模块化思想推广到生成建模中，我们可以把 GAN 封装为一个类似损失函数的可组合组件：
+### Slide 22 · 将 GAN 作为可组合模块使用
 
-- 多次运行生成器 $G$（Run multiple times）产出**生成数据集合（Collection of generated data）**；
-- 将生成数据集合与**真实数据集合（Collection of real data）**一同输入判别器 $D$，作为一个 **GAN “loss”** 模块。
-- **核心设计思想**：
-  - GAN 严格意义上并不完全等同于静态的数学损失函数，因为它内部包含了一个交替迭代更新流程（involves an iterative update recipe）；但我们依然可以像使用普通损失函数一样，将它与其他神经网络模块自由组合。
-  - **使用准则**：每当我们希望**一个数据集合在分布上“看起来像（look like）”另一个数据集合**时，就可以接入一个 GAN “loss” 模块。
+![Slide 22：将判别器封装为 GAN“损失”模块，驱动生成数据集合在分布上逼近真实数据集合](/assets/slides/lec20/slide-22.jpg)
+
+（注：原幻灯片页码 `23`。）
+
+- **模块抽象图**：
+  - 左侧虚线框封装**生成器** $G$（Generator $G$），下方标注**多次运行**（Run multiple times），输出椭圆形代表的**生成数据集合**（Collection of generated data）；
+  - 下方并行给出**真实数据集合**（Collection of real data）；
+  - 两个集合共同输入右侧虚线框标注的 **GAN“损失”**（GAN "loss"），其内部封装着**判别器** $D$（Discriminator $D$）。
+- **核心设计理念**：
+  - GAN 并不完全等同于普通静态损失函数，因为它内部包含交替迭代的更新流程（GAN is not exactly like a loss function, as it involves an iterative update recipe）。但我们可以用与损失函数高度相似的方式，将它与其他神经网络模块自由组合（compose it with other neural network modules in a similar way like loss function）。
+  - **组合原则**：**每当我们希望一个数据集合“看起来像”另一个数据集合时，就可以接入一个 GAN“损失”模块**（Use GAN "loss" whenever we want a collection of data to "look like" another collection）。
 
 ### Slide 23 · DCGAN：深度卷积生成对抗网络
 
-![Slide 23：DCGAN 架构 —— 生成器使用包含 Conv2dTranspose 的卷积上采样单元从 $z \sim \mathcal{N}(0, 1)$ 生成伪造图像，判别器使用卷积下采样网络输出真假预测](/assets/slides/lec20/slide-23.jpg)
+![Slide 23：DCGAN 架构示意图，生成器采用 Conv2dTranspose 上采样卷积单元，判别器采用下采样卷积网络输出预测](/assets/slides/lec20/slide-23.jpg)
 
-**DCGAN（Deep Convolutional Generative Adversarial Networks）** 是将卷积神经网络模块化地嵌入 GAN 的经典范例：
+（注：原幻灯片页码 `24`。）本页以 **DCGAN**（Deep convolutional generative adversarial networks）说明如何将卷积神经网络模块直接装配进 GAN 框架：
 
-- **生成器（Generator）**：以高斯随机向量 $z \sim \mathcal{N}(0, 1)$ 为输入，经由一系列基于**二维转置卷积（`Conv2dTranspose`，幻灯片标注为 `Convolutional units with Conv2dTranpose`）**的上采样卷积单元逐步放大空间特征图，输出伪造图像（Fake image）。
-- **判别器（Discriminator）**：接收真实图像或伪造图像（Fake image），通过标准卷积下采样网络提取特征并输出真假概率预测（Prediction）。
+- **生成器**（Generator，图示上半部分）：
+  - 输入隐向量 $z \sim \mathcal{N}(0, 1)$ $\rightarrow$ 经由带转置卷积的**卷积单元**（原页标注 `Convolutional units with Conv2dTranpose`，标准算子名为 `Conv2dTranspose`），将空间维度从小到大逐步上采样展开 $\rightarrow$ 输出**伪造图像**（Fake image）。
+- **判别器**（Discriminator，图示下半部分）：
+  - 输入**伪造图像**（Fake image，训练时同样接收真实图像）$\rightarrow$ 经由空间维度从大到小逐层下采样的标准卷积网络 $\rightarrow$ 输出真假**预测结果**（Prediction）。
 
-### Slide 24 · CycleGAN：图像到图像翻译效果展示
+### Slide 24 · CycleGAN：图像到图像翻译
 
-![Slide 24：CycleGAN 图像翻译效果示例 —— 展示莫奈画作与真实照片、斑马与马、夏季与冬季风景互转，以及同一风景照转换为莫奈、梵高、塞尚与浮世绘四种艺术风格](/assets/slides/lec20/slide-24.jpg)
+![Slide 24：CycleGAN 非配对图像翻译示例，展示莫奈画作与照片、斑马与马、夏季与冬季双向转换及多种绘画风格迁移](/assets/slides/lec20/slide-24.jpg)
 
-**CycleGAN**（Zhu et al., *Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks*, ICCV 2017）展示了在**无成对训练数据**的条件下实现高质量跨域图像翻译的效果：
+（注：原幻灯片页码 `25`。）本页展示 **CycleGAN** 在无配对图像翻译（Image to image translation）任务上的代表性视觉效果：
 
-- **双向风格/域互转（上两行）**：
-  - **莫奈画作 $\leftrightarrow$ 真实照片（Monet $\leftrightarrow$ Photos）**：支持 `Monet -> photo` 与 `photo -> Monet`；
-  - **斑马 $\leftrightarrow$ 马（Zebras $\leftrightarrow$ Horses）**：支持 `zebra -> horse` 与 `horse -> zebra`；
-  - **夏季 $\leftrightarrow$ 冬季（Summer $\leftrightarrow$ Winter）**：支持 `summer -> winter` 与 `winter -> summer`。
-- **多画家风格迁移（第三行）**：将同一张真实风景照片（Photograph）分别翻译为 **Monet（莫奈）**、**Van Gogh（梵高）**、**Cezanne（塞尚）** 与 **Ukiyo-e（浮世绘）** 风格。
+- **上方两行（三组双向域间转换）**：
+  1. **莫奈画作 $\leftrightarrow$ 实景照片**（Monet $\leftrightarrow$ Photos）：`Monet → photo` 将印象派河岸油画转为真实自然风光照片；`photo → Monet` 将滨水建筑照片转为莫奈画风。
+  2. **斑马 $\leftrightarrow$ 马**（Zebras $\leftrightarrow$ Horses）：`zebra → horse` 将草地上的两匹斑马转为棕色马匹；`horse → zebra` 将奔跑中的棕色马转为斑马，同时保持背景草地与姿势不变。
+  3. **夏季 $\leftrightarrow$ 冬季**（Summer $\leftrightarrow$ Winter）：`summer → winter` 将优胜美地夏日翠绿林景转为冬日雪景；`winter → summer` 将冬日雪山转为夏日绿意景观。
+- **底部一行（单张照片转多流派艺术画风）**：
+  - 将同一张虞美人花田实景**照片**（Photograph）分别翻译为**莫奈**（Monet）、**梵高**（Van Gogh）、**塞尚**（Cezanne）与**浮世绘**（Ukiyo-e）四种风格。
+- **文献引用脚注**：`Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks, ICCV 2017`
 
-### Slide 25 · CycleGAN：非配对问题定义与结构目标
+### Slide 25 · CycleGAN：配对与非配对问题结构
 
-![Slide 25：CycleGAN 问题设定 —— 对比成对数据集 $\{(x_i, y_i)\}$ 与非配对数据集 $\{X\}, \{Y\}$，阐明 CycleGAN 的目标是学习两个非配对集合之间的双向翻译器](/assets/slides/lec20/slide-25.jpg)
+![Slide 25：对比配对数据集与非配对数据集结构，阐明 CycleGAN 的目标是学习两个非配对集合之间的双向翻译器](/assets/slides/lec20/slide-25.jpg)
 
-本页对比了两种图像翻译的数据前提：
+（注：原幻灯片页码 `26`。）
 
-- **配对数据（Paired）**：样本一一对应成对出现 $\{(x_i, y_i)\}$（如左侧鞋履线稿 $x_i$ 与对应实物彩色图 $y_i$）；
-- **非配对数据（Unpaired）**：仅有各自独立收集的两个图像集合 $X$ 与 $Y$（如左侧欧洲风景实拍照片集合 $X$ 与莫奈/印象派画作集合 $Y$），样本之间不存在逐一对应关系。
-- **CycleGAN 核心目标**：在两个**非配对（unpaired）数据集合** $X$ 和 $Y$ 之间学习一个**双向翻译器（bi-directional translator）**。
+- **左侧数据设定对比图**：
+  - **配对数据**（Paired）：样本以严格一一对应的二元组 $\{x_i, y_i\}$ 给出（图中为鞋类线稿 $x_i$ 与同款真实皮鞋/靴子照片 $y_i$ 逐对配齐）。
+  - **非配对数据**（Unpaired）：仅给出两个独立的图像集合 $\{X\}$（若干实景建筑/风景照片）与 $\{Y\}$（若干油画作品），集合元素之间**不存在一一对应关系**。
+- **右侧核心目标**：**CycleGAN 的目标是在两个非配对（unpaired）数据集合之间学习一个双向翻译器**（The goal of CycleGAN is to learn bi-directional translator between two unpaired collections of data）。
+- **文献引用脚注**：`Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks, ICCV 2017`
 
-### Slide 26 · CycleGAN 模型结构（一）：双向分布对抗模块
+### Slide 26 · CycleGAN 模型结构：双向对抗损失
 
-![Slide 26：CycleGAN 双向对抗模块 —— 翻译器 $G: X \to Y$ 配合 $\text{GAN}_Y$ 约束 $\hat{Y}$ 像 $Y$，翻译器 $F: Y \to X$ 配合 $\text{GAN}_X$ 约束 $\hat{X}$ 像 $X$](/assets/slides/lec20/slide-26.jpg)
+![Slide 26：CycleGAN 的两个对抗模块，分别通过 GAN_Y 与 GAN_X 约束翻译集合在分布上逼近目标域](/assets/slides/lec20/slide-26.jpg)
 
-利用前面建立的“GAN 作为可组合模块”思想，CycleGAN 首先构造双向分布匹配分支：
+（注：原幻灯片页码 `27`。）左侧保留非配对集合 $X, Y$ 缩略图，右侧直接利用 Slide 22 抽象出的 GAN“损失”模块组装出两条双向翻译对抗分支：
 
-1. **$X \to Y$ 分支**：
-   - 输入集合 $X$ 经过翻译器 $G$（$X \to Y \text{ translator } G$）映射得到生成集合 $\hat{Y}$；
-   - 将 $\hat{Y}$ 与真实集合 $Y$ 一同送入对抗模块 $\text{GAN}_Y$，迫使**$\hat{Y}$ 的集合在分布上“看起来像” $Y$ 的集合**（Collection of $\hat{Y}$ should look like collection of $Y$）。
-2. **$Y \to X$ 分支**：
-   - 输入集合 $Y$ 经过翻译器 $F$（$Y \to X \text{ translator } F$）映射得到生成集合 $\hat{X}$；
-   - 将 $\hat{X}$ 与真实集合 $X$ 一同送入对抗模块 $\text{GAN}_X$，迫使**$\hat{X}$ 的集合在分布上“看起来像” $X$ 的集合**（Collection of $\hat{X}$ should look like collection of $X$）。
+1. **正向翻译与目标域对抗约束**（$X \rightarrow Y$）：
+   - 集合 $X$ 经过 **$X \rightarrow Y$ 翻译器 $G$**（$X \rightarrow Y$ translator $G$）生成翻译集合 $\hat{Y}$；
+   - 将 $\hat{Y}$ 与真实集合 $Y$ 共同输入对抗模块 $\text{GAN}_Y$，约束 **$\hat{Y}$ 的集合应该看起来像 $Y$ 的集合**（Collection of $\hat{Y}$ should look like collection of $Y$）。
+2. **反向翻译与源域对抗约束**（$Y \rightarrow X$）：
+   - 集合 $Y$ 经过 **$Y \rightarrow X$ 翻译器 $F$**（$Y \rightarrow X$ translator $F$）生成翻译集合 $\hat{X}$；
+   - 将 $\hat{X}$ 与真实集合 $X$ 共同输入对抗模块 $\text{GAN}_X$，约束 **$\hat{X}$ 的集合应该看起来像 $X$ 的集合**（Collection of $\hat{X}$ should look like collection of $X$）。
 
-### Slide 27 · CycleGAN 模型结构（二）：循环一致性约束
+- **文献引用脚注**：`Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks, ICCV 2017`
 
-![Slide 27：CycleGAN 循环一致性模块 —— 样本 $X$ 经 $G$ 映射至 $Y$ 域再经 $F$ 映射回 $X'$，通过 $L_1$ 距离约束往返映射还原原始图像](/assets/slides/lec20/slide-27.jpg)
+### Slide 27 · CycleGAN 模型结构：循环一致性约束
 
-仅有分布级别的 $\text{GAN}_Y$ 和 $\text{GAN}_X$ 损失还不足以保证图像语义内容的对应（生成器可能忽略输入图像内容，把所有 $X$ 坍塌映射到 $Y$ 中的任意几张图）。为此，CycleGAN 引入了第二类核心模块——**循环一致性（Cycle consistency）**：
+![Slide 27：CycleGAN 的循环一致性模块，将原图 X 依次经 G 与 F 映射回 X' 并通过 L1 距离约束还原原图](/assets/slides/lec20/slide-27.jpg)
 
-- **前向再反向映射路径**：输入图像 $X$ 先经过 $X \to Y$ 翻译器 $G$，紧接着再经过 $Y \to X$ 翻译器 $F$，得到重构图像 $X' = F(G(X))$。
-- **$L_1$ 重构距离（$L_1$ distance）**：将 $X'$ 与原始输入 $X$ 一同送入 **$L_1$ 距离**损失模块，强制要求**前向映射后再反向映射应当回到原始图像**（map forward and back should map back to the original image）。同理，对 $Y \xrightarrow{F} \hat{X} \xrightarrow{G} Y'$ 也施加对称的循环一致性约束。
+（注：原幻灯片页码 `28`。）仅有域级对抗损失时，翻译器可能将源域所有图像坍塌映射为目标域中毫无内容关联的样本，因此需要引入结构化的内容保持模块：
 
-### Slide 28 · CycleGAN 完整系统组合架构
+- **循环一致性数据流**：
+  - 源域图像 $X$ $\rightarrow$ 经 **$X \rightarrow Y$ 翻译器 $G$** $\rightarrow$ 再经 **$Y \rightarrow X$ 翻译器 $F$** $\rightarrow$ 得到重构图像 $X' = F(G(X))$；
+  - 将 $X'$ 与底部跳跃连接传来的原始图像 $X$ 共同送入 **$L_1$ 距离**（$L_1$ distance）模块，最小化 $\| F(G(X)) - X \|_1$。
+- **核心原则**：**循环一致性——正向映射再反向映射回去，应当还原为原始图像**（Cycle consistency: map forward and back should map back to the original image）。
+- **文献引用脚注**：`Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks, ICCV 2017`
 
-![Slide 28：CycleGAN 完整系统架构 —— 将 $\text{GAN}_Y$、$\text{GAN}_X$ 两个分布对齐模块与 $X \to G \to F \to X'$ 循环一致性 $L_1$ 距离模块组合在一起](/assets/slides/lec20/slide-28.jpg)
+### Slide 28 · CycleGAN 完整架构整合
 
-将前两页的所有模块拼接在一起（Putting it together），即构成完整的 CycleGAN 系统：
+![Slide 28：CycleGAN 完整模块化组合图，整合 GAN_Y 对抗模块、GAN_X 对抗模块与 L1 循环一致性模块](/assets/slides/lec20/slide-28.jpg)
 
-1. **$\text{GAN}_Y$ 模块**：确保 $G(X) = \hat{Y}$ 像真实风格域 $Y$；
-2. **$\text{GAN}_X$ 模块**：确保 $F(Y) = \hat{X}$ 像真实风格域 $X$；
-3. **循环一致性模块（$L_1$ distance）**：确保 $F(G(X)) = X'$ 保留原图 $X$ 的几何与语义内容（不发生内容丢失或模式坍塌）。
+（注：原幻灯片页码 `29`。）本页将 Slides 26–27 的全部组件拼装为完整的 **CycleGAN** 系统，直观印证“将 GAN 当作标准模块进行组合”的工程范式：
 
-这一设计完美体现了本讲末尾强调的系统工程哲学：**复杂生成系统可以通过将 GAN“损失”模块与传统重构损失模块像搭积木一样组合而优雅地构建出来**。
+1. **正向分布对齐模块**（$\text{GAN}_Y$）：$X \xrightarrow{G} \hat{Y}$，与真实集合 $Y$ 共同进入 $\text{GAN}_Y$，保证 $\hat{Y}$ 的集合看起来像 $Y$ 的集合。
+2. **反向分布对齐模块**（$\text{GAN}_X$）：$Y \xrightarrow{F} \hat{X}$，与真实集合 $X$ 共同进入 $\text{GAN}_X$，保证 $\hat{X}$ 的集合看起来像 $X$ 的集合。
+3. **循环一致性重建模块**（$L_1$ distance）：$X \xrightarrow{G} \hat{Y} \xrightarrow{F} X'$，计算 $X'$ 与原图 $X$ 之间的 $L_1$ 距离，确保往返映射保留原图语义与空间结构（在对称实现中同时包含 $Y \xrightarrow{F} \hat{X} \xrightarrow{G} Y'$ 的反向循环一致性损失）。
 
-### Slide 29 · CycleGAN 风格迁移实测结果
+- **文献引用脚注**：`Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks, ICCV 2017`
 
-![Slide 29：CycleGAN 实测效果对比 —— 4 幅不同实拍风景输入（Input）分别转换为 Monet、Van Gogh、Cezanne 与 Ukiyo-e 艺术画风](/assets/slides/lec20/slide-29.jpg)
+### Slide 29 · CycleGAN 风格迁移实验结果
 
-本页展示了 CycleGAN 在艺术风格迁移任务上的多组实测结果（源自 Zhu et al., ICCV 2017）：
+![Slide 29：CycleGAN 风格迁移结果矩阵，将 4 张实景输入照片分别转换为莫奈、梵高、塞尚与浮世绘四种艺术画风](/assets/slides/lec20/slide-29.jpg)
 
-- 最左列为 **输入真实照片（Input）**，涵盖花园庄园、石砌古堡、运河街景与滨水建筑 4 组不同场景；
-- 右侧四列分别展示同一非配对框架学到的四种艺术风格翻译输出：**Monet（莫奈）**、**Van Gogh（梵高）**、**Cezanne（塞尚）** 与 **Ukiyo-e（浮世绘）**。模型在精准复现各自画家笔触与色调特征的同时，完整保留了原图的建筑结构、水面倒影与构图布局。
+（注：原幻灯片页码 `30`。）本页展示 CycleGAN 在非配对风景照片到名家画风翻译任务上的 4 组定性结果（`Some results`）：
+
+- **输入列**（`Input`，垂直虚线左侧，共 4 张实景照片）：
+  1. 欧式宫殿与雕花栏杆花园露台；
+  2. 绿丘上的中世纪石砌古堡遗迹；
+  3. 树木掩映、倒影清晰的城市运河河道；
+  4. 蓝天下色彩明快的海港临水建筑群。
+- **生成结果列**（垂直虚线右侧，4 种目标艺术风格）：
+  - **Monet**（莫奈）：柔和的印象派光影与朦胧笔触；
+  - **Van Gogh**（梵高）：浓烈的漩涡状笔触与高饱和黄蓝色彩对比；
+  - **Cezanne**（塞尚）：块面化几何构图笔法与沉稳的蓝绿/赭石色调；
+  - **Ukiyo-e**（浮世绘）：日本木版画平涂色块、温润纸底与清晰轮廓线条。
+- **视觉观察**：在完全没有配对训练图像的前提下，由双向 GAN 模块与循环一致性 $L_1$ 模块组合而成的系统既准确迁移了各画派的纹理与配色分布，又完好保留了建筑、古堡、运河与倒影的原始几何结构。
+- **文献引用脚注**：`Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks, ICCV 2017`

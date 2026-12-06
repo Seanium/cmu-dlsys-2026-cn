@@ -82,225 +82,260 @@
           <a href="../guide/lec22/">切换至交互精学版 →</a>
         </div>
       </header>
-      <article class="prose"><p>本讲为 CMU 10-414/714（Fall 2026）第 22 讲，由 Tianqi Chen 讲授，主题为<strong>预训练模型定制（Customizing Pretrained Models）</strong>。在大规模预训练时代，为每一个垂直领域从零训练独立模型在数据与算力上均不可行；本讲系统梳理如何围绕已有的大型预训练模型进行高效定制，涵盖<strong>图像生成模型</strong>（CLIP、条件扩散、潜空间扩散、ControlNet）与<strong>大语言模型</strong>（可定制组件全景、LoRA 低秩适配、多模态嵌入映射、Logits 后处理与 XGrammar 结构化受限解码）两大核心方向。</p>
+      <article class="prose"><p>本讲为 CMU 10-414/714（Fall 2026）第 22 讲，由 Tianqi Chen 主讲，主题为<strong>预训练模型定制</strong>（Customizing Pretrained models）。全讲围绕<strong>图像生成模型</strong>（CLIP 图文嵌入、条件扩散、潜空间扩散、ControlNet）与<strong>语言模型</strong>（推理链路可定制节点、LoRA 低秩适配、多模态嵌入映射、Logits 后处理与 XGrammar 结构化受限解码）两条主线，系统拆解如何在不从零重训的前提下，将大规模预训练基础模型高效适配至具体领域与任务。</p>
 <hr>
-<h2 id="课程导论与机器学习范式演进slides-15">课程导论与机器学习范式演进（Slides 1–5）</h2>
+<h2 id="课程导论与预训练范式slides-15">课程导论与预训练范式（Slides 1–5）</h2>
 <h3 id="slide-01-课程信息与本讲主题">Slide 01 · 课程信息与本讲主题</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-01.jpg" alt="Slide 01：10-414/714 课程第 22 讲封面——Customizing Pretrained models" loading="lazy" /><figcaption>Slide 01：10-414/714 课程第 22 讲封面——Customizing Pretrained models</figcaption></figure>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-01.jpg" alt="Slide 01：10-414/714 第 22 讲封面——Customizing Pretrained models" loading="lazy" /><figcaption>Slide 01：10-414/714 第 22 讲封面——Customizing Pretrained models</figcaption></figure>
 <ul>
 <li><strong>课程编号与名称</strong>：10-414/714 – Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）</li>
 <li><strong>本讲主题</strong>：Customizing Pretrained models（预训练模型的定制）</li>
 <li><strong>学期</strong>：Fall 2026</li>
-<li><strong>讲者</strong>：Tianqi Chen（本讲主讲）与 Tim Dettmers，Carnegie Mellon University（卡内基梅隆大学）</li>
+<li><strong>授课教师</strong>：Tianqi Chen（本讲主讲，this time）与 Tim Dettmers</li>
+<li><strong>所属院校</strong>：Carnegie Mellon University（卡内基梅隆大学）</li>
 </ul>
 <hr>
-<h3 id="slide-02-课程大纲outline">Slide 02 · 课程大纲（Outline）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-02.jpg" alt="Slide 02：本讲内容大纲，涵盖图像生成模型与语言模型两大主题" loading="lazy" /><figcaption>Slide 02：本讲内容大纲，涵盖图像生成模型与语言模型两大主题</figcaption></figure>
-<p>本讲围绕两大核心模型家族的定制方法展开：</p>
+<h3 id="slide-02-课程大纲">Slide 02 · 课程大纲</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-02.jpg" alt="Slide 02：本讲内容大纲，包含图像生成模型与语言模型两部分" loading="lazy" /><figcaption>Slide 02：本讲内容大纲，包含图像生成模型与语言模型两部分</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：</p>
 <ol>
-<li><strong>图像生成模型（Image generation models）</strong></li>
-<li><strong>语言模型（Language models）</strong></li>
+<li><strong>图像生成模型</strong>（Image generation models）</li>
+<li><strong>语言模型</strong>（Language models）</li>
 </ol>
 <hr>
 <h3 id="slide-03-第一部分导引图像生成模型">Slide 03 · 第一部分导引：图像生成模型</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-03.jpg" alt="Slide 03：大纲高亮第一部分——图像生成模型（Image generation models）" loading="lazy" /><figcaption>Slide 03：大纲高亮第一部分——图像生成模型（Image generation models）</figcaption></figure>
-<p>幻灯片高亮第一部分主题<strong>图像生成模型（Image generation models）</strong>（第二部分“Language models”置灰），正式进入预训练定制的理论回顾与视觉生成部分。</p>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-03.jpg" alt="Slide 03：大纲高亮第一部分——图像生成模型" loading="lazy" /><figcaption>Slide 03：大纲高亮第一部分——图像生成模型</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：本页高亮第一部分主题<strong>图像生成模型</strong>（Image generation models），同时将第二部分“Language models”置灰，标志课程正式进入预训练定制范式回顾与视觉生成定制部分。</p>
 <hr>
-<h3 id="slide-04-回顾机器学习的三要素recap-element-of-machine-learning">Slide 04 · 回顾：机器学习的三要素（Recap: Element of Machine Learning）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-04.jpg" alt="Slide 04：机器学习三要素回顾，展示卷积网络假设函数、Softmax 交叉熵损失与小批量 SGD 更新规则" loading="lazy" /><figcaption>Slide 04：机器学习三要素回顾，展示卷积网络假设函数、Softmax 交叉熵损失与小批量 SGD 更新规则</figcaption></figure>
-<p>在讨论预训练模型的定制方法之前，首先回顾经典监督机器学习的三个核心组成要素：</p>
+<h3 id="slide-04-回顾机器学习的构成要素">Slide 04 · 回顾：机器学习的构成要素</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-04.jpg" alt="Slide 04：机器学习三要素回顾——假设空间、损失函数与优化方法" loading="lazy" /><figcaption>Slide 04：机器学习三要素回顾——假设空间、损失函数与优化方法</figcaption></figure>
+<p><strong>回顾：机器学习的构成要素</strong>（Recap: Element of Machine Learning）：</p>
 <ol>
-<li><strong>假设空间（The hypothesis class）</strong>：给定输入样本 $x$（图中以一张奔跑的小猎犬图像为例），由参数化模型（例如多层卷积神经网络）映射得到输出预测向量 $h_\theta(x)$。</li>
-<li><strong>损失函数（The loss function）</strong>：以多分类交叉熵（Softmax Loss）为例，衡量模型输出 $h_\theta(x)$ 与真实标签 $y$ 之间的差异：</li>
+<li><strong>假设空间</strong>（The hypothesis class）：图示以一张在草地上衔球奔跑的小猎犬图像作为输入 $x$，经由多层卷积神经网络（蓝色特征图与红色局部感受野示意）映射输出预测向量 $h_\theta(x)$。</li>
+<li><strong>损失函数</strong>（The loss function）：以多分类 Softmax 交叉熵损失为例，度量预测向量 $h_\theta(x)$ 与真实类别标签 $y$ 之间的误差：</li>
 </ol>
 <p>\[l\bigl(h_\theta(x), y\bigr) = -h_y(x) + \log \sum_{j=1}^{k} \exp\bigl(h_j(x)\bigr)\]</p>
 <ol start="3">
-<li><strong>优化方法（An optimization method）</strong>：基于小批量随机梯度下降（Minibatch SGD）迭代更新模型参数 $\theta$：</li>
+<li><strong>优化方法</strong>（An optimization method）：通过小批量随机梯度下降（Minibatch SGD）迭代更新模型参数 $\theta$：</li>
 </ol>
 <p>\[\theta := \theta - \frac{\alpha}{B} \sum_{i=1}^{B} \nabla_\theta \ell\bigl(h_\theta(x^{(i)}), y^{(i)}\bigr)\]</p>
 <p>其中 $\alpha$ 为学习率，$B$ 为批大小（batch size）。</p>
 <hr>
-<h3 id="slide-05-利用预训练模型的范式转变making-use-of-pretrained-model">Slide 05 · 利用预训练模型的范式转变（Making use of pretrained model）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-05.jpg" alt="Slide 05：分领域独立训练范式与利用大规模预训练再进行领域定制范式的对比流程图" loading="lazy" /><figcaption>Slide 05：分领域独立训练范式与利用大规模预训练再进行领域定制范式的对比流程图</figcaption></figure>
-<p>幻灯片对比了两种构建领域预测系统的工程与机器学习范式：</p>
+<h3 id="slide-05-利用预训练模型">Slide 05 · 利用预训练模型</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-05.jpg" alt="Slide 05：分领域独立训练与利用大规模预训练再做领域定制的流程对比" loading="lazy" /><figcaption>Slide 05：分领域独立训练与利用大规模预训练再做领域定制的流程对比</figcaption></figure>
+<p><strong>利用预训练模型</strong>（Making use of pretrained model）一页通过两组流程对比，引出从“单领域从零训练”向“大规模预训练 + 下游定制”的范式迁移：</p>
 <ul>
-<li><strong>分领域独立方法（Per domain approach）</strong>：每个领域单独收集数据、从零训练专属模型并完成预测：</li>
+<li><strong>分领域独立方法</strong>（Per domain approach）：每个业务领域独立采集数据并从头训练专属模型（整条流水线被虚线框包裹，表示完全局限于单一领域）：</li>
 </ul>
-<p>\[\text{领域 A 的数据（Data in Domain A）} \longrightarrow \text{领域 A 的专属模型（Model for Domain A）} \longrightarrow \text{领域 A 的预测（Prediction in domain A）}\]</p>
+<p>\[\text{领域 A 的数据（Data in Domain A）} \longrightarrow \text{领域 A 的模型（Model for Domain A）} \longrightarrow \text{领域 A 的预测（Prediction in domain A）}\]</p>
 <ul>
-<li><strong>利用预训练的方法（Leveraging pretraining）</strong>：先在大规模数据集上训练通用基础模型，再针对下游需求执行<strong>领域/任务特定定制（Domain/task specific customization）</strong>：</li>
+<li><strong>利用预训练的方法</strong>（Leveraging pretraining）：先基于通用大数据完成基础模型预训练，再在右侧虚线框标注的<strong>领域/任务特定定制</strong>（Domain/task specific customization）阶段完成适配与预测：</li>
 </ul>
-<p>\[\text{大规模通用数据集（Big dataset）} \longrightarrow \text{预训练模型（Pretrained model）} \longrightarrow \underbrace{\text{微调/定制模型（Fine-tuned/customized model）} \longrightarrow \text{领域特定预测（Domain specific predictions）}}_{\text{领域/任务特定定制（Domain/task specific customization）}}\]</p>
-<p>页底由此引出本讲的核心问题：<strong>利用一个预训练模型进行领域与任务定制，有哪些典型方式？（What are typical ways to leverage a pretrained model?）</strong></p>
+<p>\[\text{大规模数据集（Big dataset）} \longrightarrow \text{预训练模型（Pretrained model）} \longrightarrow \underbrace{\text{微调/定制模型（Fine-tuned/customized model）} \longrightarrow \text{领域特定预测（Domain specific predictions）}}_{\text{领域/任务特定定制（Domain/task specific customization）}}\]</p>
+<p>页底由此提出本讲的核心问题：<strong>利用预训练模型有哪些典型方式？</strong>（What are typical ways to leverage a pretrained model?）</p>
 <hr>
 <h2 id="第一部分图像生成模型的定制slides-612">第一部分：图像生成模型的定制（Slides 6–12）</h2>
-<h3 id="slide-06-clip图像与文本的联合嵌入clip-image-and-text-embedding">Slide 06 · CLIP：图像与文本的联合嵌入（CLIP: Image and Text Embedding）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-06.jpg" alt="Slide 06：CLIP 对比学习双塔架构图，展示文本嵌入与图像嵌入的对齐矩阵目标" loading="lazy" /><figcaption>Slide 06：CLIP 对比学习双塔架构图，展示文本嵌入与图像嵌入的对齐矩阵目标</figcaption></figure>
+<h3 id="slide-06-clip图像与文本嵌入">Slide 06 · CLIP：图像与文本嵌入</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-06.jpg" alt="Slide 06：CLIP 图文对比学习双塔架构与对齐目标矩阵" loading="lazy" /><figcaption>Slide 06：CLIP 图文对比学习双塔架构与对齐目标矩阵</figcaption></figure>
 <blockquote>
 <p>参考文献：Radford et al., <em>Learning Transferable Visual Models From Natural Language Supervision</em></p>
 </blockquote>
-<p>CLIP（Contrastive Language-Image Pre-training）通过在大规模图文对数据上执行对比学习，将图像和文本映射到同一个共享语义向量空间：</p>
+<p><strong>CLIP：图像与文本嵌入</strong>（CLIP: Image and Text Embedding）通过双塔编码器与对比对齐目标，将自然语言与视觉图像映射到同一个共享语义向量空间：</p>
 <ul>
-<li><strong>文本嵌入（Text embeddings）</strong>：文本输入（例如 <code>&quot;Pepper the aussie pup&quot;</code>）经<strong>文本编码器（Text Encoder）</strong>编码为一组语义向量 $T_1, T_2, T_3, \dots, T_N$。</li>
-<li><strong>图像嵌入（Image embeddings）</strong>：输入图像经<strong>图像编码器（Image Encoder）</strong>编码为对应的视觉语义向量 $I_1, I_2, I_3, \dots, I_N$。</li>
-<li><strong>对齐目标（Alignment objective）</strong>：构造 $N \times N$ 的图文相似度矩阵 $(I_i \cdot T_j)$，通过对比损失最大化对角线上匹配图文对（$I_1 \cdot T_1, I_2 \cdot T_2, \dots, I_N \cdot T_N$，图中蓝色高亮格）的相似度，同时最小化非对角线上不匹配图文对的相似度。</li>
-<li><strong>核心价值</strong>：<strong>这些嵌入可以直接用于许多下游任务（These embeddings can be used in many downstream tasks）</strong>——包括零样本分类、图文检索以及后续条件图像生成中的文本语义引导。</li>
+<li><strong>文本嵌入</strong>（Text embeddings）：上方分支将成批文本描述（例如 <code>&quot;Pepper the aussie pup&quot;</code> 等）输入紫色<strong>文本编码器</strong>（Text Encoder），输出一组文本向量 $T_1, T_2, T_3, \dots, T_N$。</li>
+<li><strong>图像嵌入</strong>（Image embeddings）：下方分支将对应成批图像（例如小狗照片）输入绿色<strong>图像编码器</strong>（Image Encoder），输出一组图像向量 $I_1, I_2, I_3, \dots, I_N$。</li>
+<li><strong>对齐目标</strong>（Alignment objective）：计算所有文本向量与图像向量的两两点积，构成 $N \times N$ 相似度矩阵 $(I_i \cdot T_j)$。对比训练目标最大化主对角线上配对样本（$I_1 \cdot T_1, I_2 \cdot T_2, I_3 \cdot T_3, \dots, I_N \cdot T_N$，图中蓝色高亮单元）的内积相似度，同时压低非对角线上不配对图文对的相似度。</li>
+<li><strong>下游复用价值</strong>：页右结论指出，<strong>这些嵌入可用于众多下游任务</strong>（These embeddings can be used in many downstream tasks），包括零样本图像分类、跨模态检索，以及作为条件信号驱动后续的文本到图像生成模型。</li>
 </ul>
 <hr>
-<h3 id="slide-07-回顾扩散模型recap-diffusion-model">Slide 07 · 回顾：扩散模型（Recap: Diffusion Model）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-07.jpg" alt="Slide 07：扩散模型连续时间逆向去噪生成过程与随机微分方程示意图" loading="lazy" /><figcaption>Slide 07：扩散模型连续时间逆向去噪生成过程与随机微分方程示意图</figcaption></figure>
+<h3 id="slide-07-回顾扩散模型">Slide 07 · 回顾：扩散模型</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-07.jpg" alt="Slide 07：扩散模型逆向去噪生成过程与连续时间随机微分方程" loading="lazy" /><figcaption>Slide 07：扩散模型逆向去噪生成过程与连续时间随机微分方程</figcaption></figure>
 <blockquote>
-<p>图源参考：<code>https://cvpr2022-tutorial-diffusion-models.github.io/</code></p>
+<p>图源参考：https://cvpr2022-tutorial-diffusion-models.github.io/</p>
 </blockquote>
-<p>扩散模型（Diffusion Model）通过前向加噪过程将数据分布 $q(x_0)$ 逐步破坏为先验高斯噪声分布 $q(x_T)$，并学习逆向去噪过程（图中从右向左的箭头）从纯噪声中逐步还原清晰图像。其连续时间形式的逆向<strong>生成过程（Generation process）</strong>随机微分方程（Reverse SDE）表示为：</p>
+<p><strong>回顾：扩散模型</strong>（Recap: Diffusion Model）：</p>
+<ul>
+<li><strong>图示说明</strong>：上方展示了 7 帧由左至右逐渐加噪的猫咪图像，最左侧为真实数据分布 $q(x_0)$，最右侧为纯高斯噪声先验分布 $q(x_T)$；图像下方一条由右指向左的长箭头表示逆向去噪生成方向（从 $q(x_T)$ 逐步恢复至 $q(x_0)$）。</li>
+<li><strong>生成过程</strong>（Generation process）：以连续时间逆向随机微分方程（Reverse SDE）刻画去噪轨迹：</li>
+</ul>
 <p>\[dx_t = -\left[\frac{1}{2}\beta(t) x_t - \frac{\beta(t)\epsilon_\theta(x_t, t)}{\sigma_t}\right] dt + \sqrt{\beta(t)}\, dW_t\]</p>
-<p>其中：</p>
 <ul>
-<li>$\beta(t)$ 为噪声调度系数，$\sigma_t$ 为对应时刻的噪声标准差，$dW_t$ 为标准维纳过程（布朗运动）增量；</li>
-<li>$\epsilon_\theta(x_t, t)$ 为神经网络实现的<strong>噪声预测（Noise prediction）</strong>模型，输入当前含噪状态 $x_t$ 与时间步 $t$，预测加入的高斯噪声。</li>
+<li>图中箭头特别指向 $\epsilon_\theta(x_t, t)$ 所在项，标注为<strong>噪声预测</strong>（Noise prediction）——即以参数化神经网络根据当前含噪状态 $x_t$ 与时间步 $t$ 估计噪声。</li>
+<li>$\beta(t)$ 为噪声调度函数，$\sigma_t$ 为对应时刻噪声标准差，$dW_t$ 为标准维纳过程增量。</li>
+<li><strong>定制问题引出</strong>：页左下角发问——<strong>如果我们希望根据输入文本来生成图像呢？</strong>（What if we want to generate Image from input texts?）</li>
 </ul>
-<p>在此基础上，幻灯片左下角提出了一个自然的定制需求：<strong>如果我们希望根据输入文本来生成图像，该如何改造这一生成过程？（What if we want to generate Image from input texts?）</strong></p>
 <hr>
-<h3 id="slide-08-为生成过程添加控制条件adding-control-condition-to-generation">Slide 08 · 为生成过程添加控制条件（Adding Control Condition to Generation）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-08.jpg" alt="Slide 08：引入条件嵌入 tau_theta(c) 的条件扩散模型逆向生成过程" loading="lazy" /><figcaption>Slide 08：引入条件嵌入 tau_theta(c) 的条件扩散模型逆向生成过程</figcaption></figure>
+<h3 id="slide-08-为生成过程添加控制条件">Slide 08 · 为生成过程添加控制条件</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-08.jpg" alt="Slide 08：在扩散模型噪声预测网络中引入条件嵌入 tau_theta(c)" loading="lazy" /><figcaption>Slide 08：在扩散模型噪声预测网络中引入条件嵌入 tau_theta(c)</figcaption></figure>
 <blockquote>
-<p>图源参考：<code>https://cvpr2022-tutorial-diffusion-models.github.io/</code></p>
+<p>图源参考：https://cvpr2022-tutorial-diffusion-models.github.io/</p>
 </blockquote>
-<p>为了实现条件可控生成，只需在扩散模型的噪声预测网络中引入额外控制条件 $c$ 的嵌入表示 $\tau_\theta(c)$。此时逆向<strong>生成过程（Generation process）</strong>变为：</p>
+<p><strong>为生成过程添加控制条件</strong>（Adding Control Condition to Generation）：</p>
+<p>在 Slide 07 的无条件逆向生成框架基础上，只需将外部控制条件 $c$ 编码为条件向量 $\tau_\theta(c)$ 并输入噪声预测网络，即可得到条件化的<strong>生成过程</strong>（Generation process）：</p>
 <p>\[dx_t = -\left[\frac{1}{2}\beta(t) x_t - \frac{\beta(t)\epsilon_\theta\bigl(x_t, \tau_\theta(c), t\bigr)}{\sigma_t}\right] dt + \sqrt{\beta(t)}\, dW_t\]</p>
 <ul>
-<li><strong>噪声预测网络（Noise prediction）</strong>：从无条件模型升级为以 $(x_t, \tau_\theta(c), t)$ 为输入的条件去噪网络 $\epsilon_\theta(x_t, \tau_\theta(c), t)$。</li>
-<li><strong>$\tau_\theta(c)$</strong>：额外条件的嵌入表示（Embedding of extra condition）。</li>
-<li><strong>文本控制实践</strong>：对于文本到图像生成任务，<strong>直接使用 CLIP 嵌入作为文本输入条件（Use CLIP embedding for text input!）</strong>，从而将预训练语言-视觉语义无缝嫁接到扩散生成模型中。</li>
+<li><strong>噪声预测</strong>（Noise prediction）：条件去噪网络 $\epsilon_\theta\bigl(x_t, \tau_\theta(c), t\bigr)$ 同时接收当前含噪状态 $x_t$、条件嵌入 $\tau_\theta(c)$ 与时间步 $t$。</li>
+<li><strong>$\tau_\theta(c)$</strong>：<strong>额外条件的嵌入表示</strong>（Embedding of extra condition）。</li>
+<li><strong>与 CLIP 的结合</strong>：页右下角点明实践做法——<strong>将 CLIP 嵌入用于文本输入！</strong>（Use CLIP embedding for text input!）直接复用预训练 CLIP 文本编码器的语义表征来引导扩散采样，无需让扩散模型从零学习自然语言语义。</li>
 </ul>
 <hr>
-<h3 id="slide-09-潜在空间扩散模型latent-space-diffusion-models">Slide 09 · 潜在空间扩散模型（Latent Space Diffusion Models）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-09.jpg" alt="Slide 09：潜在空间扩散模型（LDM / Stable Diffusion）架构图，展示像素空间自编码器、潜空间 U-Net 去噪与跨模态条件注入机制" loading="lazy" /><figcaption>Slide 09：潜在空间扩散模型（LDM / Stable Diffusion）架构图，展示像素空间自编码器、潜空间 U-Net 去噪与跨模态条件注入机制</figcaption></figure>
+<h3 id="slide-09-潜在空间扩散模型">Slide 09 · 潜在空间扩散模型</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-09.jpg" alt="Slide 09：潜在空间扩散模型架构——像素空间自编码器、潜空间去噪 U-Net 与多模态条件注入" loading="lazy" /><figcaption>Slide 09：潜在空间扩散模型架构——像素空间自编码器、潜空间去噪 U-Net 与多模态条件注入</figcaption></figure>
 <blockquote>
 <p>参考文献：Rombach et al., <em>&quot;High-Resolution Image Synthesis with Latent Diffusion Models&quot;</em>, CVPR 2022</p>
 </blockquote>
-<p>直接在高分辨率像素空间运行扩散过程的计算与显存开销极高。<strong>潜在空间扩散模型（Latent Space Diffusion Models, LDM，即 Stable Diffusion 的核心架构）</strong>采用两阶段解耦设计（如图所示）：</p>
+<p><strong>潜在空间扩散模型</strong>（Latent Space Diffusion Models, LDM）通过将扩散过程从高维像素空间迁移到低维潜空间，大幅降低高分辨率图像生成的训练与推理代价。架构图分为三大模块与底部图例：</p>
 <ol>
-<li><strong>像素空间（Pixel Space，左侧粉色区域）</strong>：通过感知压缩编码器 $\mathcal{E}$ 将高维输入图像 $x$ 压缩至低维潜空间表示 $z = \mathcal{E}(x)$；生成阶段结束后再通过解码器 $\mathcal{D}$ 将去噪后的潜变量 $z$ 重建为高分辨率输出图像 $\tilde{x}$。</li>
-<li><strong>潜在空间（Latent Space，中部绿色区域）</strong>：
+<li><strong>像素空间</strong>（Pixel Space，左侧粉色框）：
 <ul>
-<li>前向<strong>扩散过程（Diffusion Process）</strong>在低维潜变量上将 $z$ 加噪为 $z_T$；</li>
-<li>逆向过程从 $z_T$ 开始，经过 $\times(T-1)$ 次<strong>去噪步骤（denoising step）</strong>，由带<strong>跳跃连接（skip connection）</strong>的<strong>去噪 U-Net（Denoising U-Net $\epsilon_\theta$）</strong>逐步预测噪声并恢复出 $z_{T-1} \dots z$。</li>
+<li>感知压缩编码器 $\mathcal{E}$ 将输入图像 $x$ 映射为紧凑的潜表示 $z = \mathcal{E}(x)$；</li>
+<li>生成完成后，解码器 $\mathcal{D}$ 将去噪得到的潜表示 $z$ 重建为输出图像 $\tilde{x}$。</li>
 </ul>
 </li>
-<li><strong>条件控制（Conditioning，右侧灰色区域）</strong>：支持语义分割图（Semantic Map）、文本（Text）、表征向量（Representations）、图像（Images）等多类条件，经编码器 $\tau_\theta$ 投影后，通过<strong>开关（switch）</strong>选择以<strong>拼接（concat）</strong>或基于 <code>Q</code>/<code>K</code>/<code>V</code> 的<strong>交叉注意力（crossattention）</strong>机制注入到 U-Net 各层中。</li>
+<li><strong>潜在空间</strong>（Latent Space，中部绿色框）：
+<ul>
+<li>上方前向<strong>扩散过程</strong>（Diffusion Process）将 $z$ 逐步加噪至纯噪声潜变量 $z_T$；</li>
+<li>下方逆向过程以 $z_T$ 为起点，输入带虚线<strong>跳跃连接</strong>（skip connection）与 4 组 <code>Q / K V</code> 交叉注意力模块的<strong>去噪 U-Net</strong>（Denoising U-Net $\epsilon_\theta$），得到 $z_{T-1}$，随后经 $\times (T-1)$ 次<strong>去噪步骤</strong>（denoising step）迭代还原出 $z$。</li>
+</ul>
+</li>
+<li><strong>条件控制</strong>（Conditioning，右侧灰色框）：
+<ul>
+<li>支持<strong>语义分割图</strong>（Semantic Map）、<strong>文本</strong>（Text）、<strong>表征向量</strong>（Representations）与<strong>图像</strong>（Images）多种条件模态；</li>
+<li>条件经特定领域编码器 $\tau_\theta$ 映射后，由<strong>开关</strong>（switch）决定注入方式：既可通过 <code>Q</code>/<code>K</code>/<code>V</code> <strong>交叉注意力</strong>（crossattention）注入 U-Net 各中间层，也可直接通过<strong>拼接</strong>（concat）与潜变量 $z_T$ 及去噪步输入合并。</li>
+</ul>
+</li>
+<li><strong>底部图例</strong>：依次标示了 <code>denoising step</code>（去噪步骤）、<code>crossattention</code>（<code>Q / K V</code> 交叉注意力）、<code>switch</code>（路由开关）、<code>skip connection</code>（虚线跳跃连接）以及 <code>concat</code>（通道拼接）。</li>
 </ol>
 <hr>
-<h3 id="slide-10-controlnet-核心结构与零卷积初始化control-net">Slide 10 · ControlNet 核心结构与零卷积初始化（Control Net）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-10.jpg" alt="Slide 10：ControlNet 基本模块对比图，展示锁定原网络与带零卷积的可训练副本" loading="lazy" /><figcaption>Slide 10：ControlNet 基本模块对比图，展示锁定原网络与带零卷积的可训练副本</figcaption></figure>
+<h3 id="slide-10-controlnet-架构与零卷积初始化">Slide 10 · ControlNet 架构与零卷积初始化</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-10.jpg" alt="Slide 10：ControlNet 模块改造前后对比与零卷积初始化机制" loading="lazy" /><figcaption>Slide 10：ControlNet 模块改造前后对比与零卷积初始化机制</figcaption></figure>
 <blockquote>
-<p>参考文献：Lvmin Zhang, Anyi Rao, Maneesh Agrawala, <em>Adding Conditional Control to Text-to-Image Diffusion Models</em></p>
+<p>参考文献：Lvmin Zhang, Anyi Rao, Maneesh Agrawala. <em>Adding Conditional Control to Text-to-Image Diffusion Models.</em></p>
 </blockquote>
-<p>仅靠文本提示词难以精确指定生成图像的边缘轮廓、人体姿态或深度结构。<strong>ControlNet</strong> 提出了一种在不破坏大型预训练扩散模型原有生成能力的前提下，为其注入额外空间控制条件的定制架构：</p>
+<p><strong>ControlNet</strong>（幻灯片标题写为 Control Net）解决的核心问题是：如何在不破坏已有预训练扩散模型生成质量的前提下，接入额外的精细空间控制条件（如边缘图、骨架姿态等）。</p>
 <ul>
-<li><strong>（a）改造前（Before）</strong>：输入特征 $x$ 经原始神经网络模块（<code>neural network block</code>）直接输出 $y$。</li>
-<li><strong>（b）改造后（After）</strong>：
+<li><strong>（a）改造前</strong>（Before）：输入特征 $x$ 经原始<strong>神经网络模块</strong>（<code>neural network block</code>）直接输出 $y$。</li>
+<li><strong>（b）改造后</strong>（After）：
 <ul>
-<li>将原始神经网络模块冻结为<strong>锁定副本（<code>neural network block (locked)</code>）</strong>，完整保留从海量数据学到的通用生成能力；</li>
-<li>并行复制一份相同权重作为<strong>可训练副本（<code>trainable copy</code>）</strong>；</li>
-<li>额外空间控制条件 $c$ 先通过一个<strong>零卷积层（<code>zero convolution</code>，权重与偏置均初始化为 0 的 $1\times 1$ 卷积）</strong>，与主干输入 $x$ 相加后送入可训练副本；可训练副本的输出再经过另一个<strong>零卷积层</strong>，以残差形式加回到锁定模块的输出上，得到受控输出 $y_c$。</li>
+<li><strong>锁定原模块</strong>：原始主干权重完全冻结，标记为<strong>锁定的神经网络模块</strong>（<code>neural network block (locked)</code>，图中带挂锁图标），完整保留大规模预训练获得的通用先验。</li>
+<li><strong>ControlNet 并行可训练分支</strong>（蓝色虚线框）：
+<ol>
+<li>复制一份与原模块完全一致的权重作为<strong>可训练副本</strong>（<code>trainable copy</code>）；</li>
+<li>额外条件 $c$ 先通过一个<strong>零卷积层</strong>（<code>zero convolution</code>，权重与偏置均初始化为 0 的 $1\times 1$ 卷积），与输入 $x$ 相加（<code>+</code>）后送入 <code>trainable copy</code>；</li>
+<li><code>trainable copy</code> 的输出再经过第二个<strong>零卷积层</strong>（<code>zero convolution</code>），以残差相加（<code>+</code>）的方式并入锁定模块的输出，产生受控输出 $y_c$。</li>
+</ol>
+</li>
 </ul>
 </li>
-<li><strong>关键初始化性质</strong>：由于两个零卷积层在训练起点处的权重与偏置全为 0，ControlNet 分支的初始输出恒等于 0，因此<strong>模型在初始化时刻与原始预训练模型完全等价（Initialized as original model due to zero weight convolution）</strong>，从而避免了随机初始化适配器在训练初期向主干注入破坏性噪声梯度。</li>
+<li><strong>核心初始化性质</strong>：页右注明——<strong>初始化时等价于原始模型（得益于零权重卷积）</strong>（Initialized as original model, due to zero weight convolution）。训练起点处，前后两个零卷积层输出恒为 0，ControlNet 旁路不会向冻结主干注入随机噪声，从而保证微调初期的数值稳定性并加快条件控制收敛。</li>
 </ul>
 <hr>
-<h3 id="slide-11-将-controlnet-应用于-stable-diffusioncontrol-net-applied-to-stable-diffusion">Slide 11 · 将 ControlNet 应用于 Stable Diffusion（Control Net applied to Stable Diffusion）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-11.jpg" alt="Slide 11：ControlNet 接入 Stable Diffusion U-Net 编码器、中间块与解码器跳跃连接的完整系统结构图" loading="lazy" /><figcaption>Slide 11：ControlNet 接入 Stable Diffusion U-Net 编码器、中间块与解码器跳跃连接的完整系统结构图</figcaption></figure>
+<h3 id="slide-11-将-controlnet-应用于-stable-diffusion">Slide 11 · 将 ControlNet 应用于 Stable Diffusion</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-11.jpg" alt="Slide 11：ControlNet 挂载到 Stable Diffusion U-Net 主干的完整架构图" loading="lazy" /><figcaption>Slide 11：ControlNet 挂载到 Stable Diffusion U-Net 主干的完整架构图</figcaption></figure>
 <blockquote>
-<p>参考文献：Lvmin Zhang, Anyi Rao, Maneesh Agrawala, <em>Adding Conditional Control to Text-to-Image Diffusion Models</em></p>
+<p>参考文献：Lvmin Zhang, Anyi Rao, Maneesh Agrawala. <em>Adding Conditional Control to Text-to-Image Diffusion Models.</em></p>
 </blockquote>
-<p>本页进一步展示 ControlNet 如何具体挂载到 Stable Diffusion 的 U-Net 主干上：</p>
+<p><strong>将 ControlNet 应用于 Stable Diffusion</strong>（Control Net applied to Stable Diffusion）在左侧保留 Slide 10 的单块对比图作为对照，在右侧展开了完整的 U-Net 系统集成架构：</p>
 <ul>
 <li><strong>（a）Stable Diffusion 主干（全部锁定）</strong>：
 <ul>
-<li>文本提示词 $\text{Prompt } c_t$ 与时间步 $\text{Time } t$ 分别经过锁定的 <code>Text Encoder</code> 与 <code>Time Encoder</code>；</li>
-<li>潜变量输入 $\text{Input } z_t$ 依次流经锁定的编码器块 <code>SD Encoder Block A (64×64)</code>（$\times 3$）、<code>B (32×32)</code>（$\times 3$）、<code>C (16×16)</code>（$\times 3$）、<code>D (8×8)</code>（$\times 3$）以及 <code>SD Middle Block (8×8)</code>，随后通过对称的解码器块 <code>SD Decoder Block D</code>、<code>C</code>、<code>B</code>、<code>A</code>（每组 $\times 3$）输出预测噪声 $\epsilon_\theta(z_t, t, c_t, c_f)$。</li>
+<li>文本提示词 <code>Prompt</code> $c_t$ 与时间步 <code>Time</code> $t$ 分别送入锁定的 <code>Text Encoder</code> 与 <code>Time Encoder</code>；</li>
+<li>含噪潜变量 <code>Input</code> $z_t$ 依次流经 4 个尺度的锁定编码器块——<code>SD Encoder Block A (64×64)</code>（$\times 3$）、<code>SD Encoder Block B (32×32)</code>（$\times 3$）、<code>SD Encoder Block C (16×16)</code>（$\times 3$）、<code>SD Encoder Block D (8×8)</code>（$\times 3$）——以及 <code>SD Middle Block (8×8)</code>；</li>
+<li>随后经过对称的锁定解码器块 <code>SD Decoder Block D (8×8)</code>（$\times 3$）、<code>C (16×16)</code>（$\times 3$）、<code>B (32×32)</code>（$\times 3$）、<code>A (64×64)</code>（$\times 3$），结合编码器到解码器的原跳跃连接，最终输出预测噪声 <code>Output</code> $\epsilon_\theta(z_t, t, c_t, c_f)$。</li>
 </ul>
 </li>
-<li><strong>（b）ControlNet 可训练分支</strong>：
+<li><strong>（b）ControlNet 可训练分支（右侧蓝色虚线框）</strong>：
 <ul>
-<li>空间控制条件 $\text{Condition } c_f$ 经 <code>zero convolution</code> 变换后与 $\text{Input } z_t$ 相加，并结合 $\text{Prompt\&Time}$ 信息，送入由 <code>SD Encoder Block A–D</code> 与 <code>SD Middle Block</code> 复制而来的<strong>可训练副本（trainable copy）</strong>；</li>
-<li>中间块及四个尺度的编码器副本输出各自经过 <code>zero convolution</code>（编码器侧各对应 $\times 3$），通过残差连接逐层注入到 Stable Diffusion 锁定解码器块 D、C、B、A 对应的跳跃连接（Skip connections）中。</li>
+<li>空间条件 <code>Condition</code> $c_f$ 经由顶部的 <code>zero convolution</code> 变换后与 <code>Input</code> $z_t$ 相加（<code>+</code>），同时接收 <code>Prompt&amp;Time</code> 信息，输入由 U-Net 编码器与中间块复制而来的 5 组<strong>可训练副本</strong>（<code>trainable copy</code>）：<code>SD Encoder Block A (64×64)</code>（$\times 3$）、<code>B (32×32)</code>（$\times 3$）、<code>C (16×16)</code>（$\times 3$）、<code>D (8×8)</code>（$\times 3$）及 <code>SD Middle Block (8×8)</code>；</li>
+<li>中间块输出经 1 个 <code>zero convolution</code>、编码器 D/C/B/A 各组输出分别经 $\times 3$ 个 <code>zero convolution</code>，逐尺度残差注入到 Stable Diffusion 锁定解码器块 D、C、B、A 对应的跳跃连接通路中。</li>
 </ul>
 </li>
 </ul>
 <hr>
-<h3 id="slide-12-controlnet-多样化空间控制效果展示">Slide 12 · ControlNet 多样化空间控制效果展示</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-12.jpg" alt="Slide 12：ControlNet 基于 Canny 边缘与人体姿态骨架的多样化可控生成示例" loading="lazy" /><figcaption>Slide 12：ControlNet 基于 Canny 边缘与人体姿态骨架的多样化可控生成示例</figcaption></figure>
+<h3 id="slide-12-controlnet-条件控制生成示例">Slide 12 · ControlNet 条件控制生成示例</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-12.jpg" alt="Slide 12：ControlNet 基于 Canny 边缘与人体姿态骨架的可控生成结果对比" loading="lazy" /><figcaption>Slide 12：ControlNet 基于 Canny 边缘与人体姿态骨架的可控生成结果对比</figcaption></figure>
 <blockquote>
-<p>参考文献：Lvmin Zhang, Anyi Rao, Maneesh Agrawala, <em>Adding Conditional Control to Text-to-Image Diffusion Models</em></p>
+<p>参考文献：Lvmin Zhang, Anyi Rao, Maneesh Agrawala. <em>Adding Conditional Control to Text-to-Image Diffusion Models.</em></p>
 </blockquote>
-<p>借助上述挂载方式，同一套冻结的 Stable Diffusion 基座可以结合不同文本提示词实现高精度的空间结构控制（图中给出两组典型对照实验）：</p>
+<p>本页通过两组跨提示词实验展示 ControlNet 在冻结 Stable Diffusion 基座上实现的空间可控生成效果：</p>
 <ul>
-<li><strong>第一行：Canny 边缘图控制（Input Canny edge，鹿轮廓线稿）</strong>：
+<li><strong>第一行：输入 Canny 边缘图</strong>（<code>Input Canny edge</code>，一只站立雄鹿的边缘线稿）：
 <ul>
-<li><code>Default</code>：生成不同季节与光影下的写实鹿群图像，轮廓与输入边缘严丝合缝；</li>
-<li><code>&quot;masterpiece of fairy tale, giant deer, golden antlers&quot;</code>：在保持构图轮廓不变的前提下，将风格迁移为带有金色鹿角的奇幻童话场景；</li>
-<li><code>&quot;..., quaint city Galic&quot;</code>：在背景中融入古朴城市建筑群的同时严格保留前景鹿的几何结构。</li>
+<li><strong>默认提示</strong>（<code>Default</code>，2 张图）：分别生成林间棕色梅花鹿与雪地白鹿，鹿角分叉、身体朝向与山坡轮廓均与输入 Canny 边缘高度贴合。</li>
+<li><strong>奇幻风格提示</strong>（<code>&quot;masterpiece of fairy tale, giant deer, golden antlers&quot;</code>，2 张图）：在锁定构图与轮廓的前提下，将画面风格转换为光影绚丽（含圆月背光）的金色鹿角童话巨鹿。</li>
+<li><strong>场景融合提示</strong>（<code>&quot;..., quaint city Galic&quot;</code>，1 张图）：将背景替换为古朴的加利克风格城市建筑群，同时保持前景雄鹿的几何姿态不变。</li>
 </ul>
 </li>
-<li><strong>第二行：人体姿态控制（Input human pose，骨骼关键点图）</strong>：
+<li><strong>第二行：输入人体姿态</strong>（<code>Input human pose</code>，彩色骨骼关键点图）：
 <ul>
-<li><code>Default</code>：生成与输入姿态完全一致的西装男子或休闲少年；</li>
-<li><code>&quot;chef in kitchen&quot;</code>：精准控制厨房中两位厨师的站姿与手臂动作；</li>
-<li><code>&quot;Lincoln statue&quot;</code>：将同一人体姿态转化为公园草丛前的林肯雕像。</li>
+<li><strong>默认提示</strong>（<code>Default</code>，2 张图）：分别生成身着灰色西装的留须男士与身着休闲衬衫的少年，双臂弯曲角度与站姿与骨架图一致。</li>
+<li><strong>职业与场景提示</strong>（<code>&quot;chef in kitchen&quot;</code>，2 张图）：生成两位位于不同厨房场景中的厨师，人物动作与构图严格遵循输入姿态。</li>
+<li><strong>材质与主体替换提示</strong>（<code>&quot;Lincoln statue&quot;</code>，1 张图）：将同一人体骨架转化为户外绿植前的金属林肯雕像。</li>
 </ul>
 </li>
 </ul>
 <hr>
 <h2 id="第二部分大语言模型的定制slides-1317">第二部分：大语言模型的定制（Slides 13–17）</h2>
 <h3 id="slide-13-第二部分导引语言模型">Slide 13 · 第二部分导引：语言模型</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-13.jpg" alt="Slide 13：大纲高亮第二部分——语言模型（Language models）" loading="lazy" /><figcaption>Slide 13：大纲高亮第二部分——语言模型（Language models）</figcaption></figure>
-<p>幻灯片高亮第二部分主题<strong>语言模型（Language models）</strong>（第一部分“Image generation models”置灰），正式转入大语言模型（LLM）定制的系统挑战与核心方法。</p>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-13.jpg" alt="Slide 13：大纲高亮第二部分——语言模型" loading="lazy" /><figcaption>Slide 13：大纲高亮第二部分——语言模型</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：本页将第一部分“Image generation models”置灰，高亮第二部分<strong>语言模型</strong>（Language models），正式转向大语言模型（LLM）定制的系统约束与核心方法。</p>
 <hr>
-<h3 id="slide-14-大语言模型的参数规模挑战llms-comes-with-a-lot-of-parameters">Slide 14 · 大语言模型的参数规模挑战（LLMs comes with a lot of parameters）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-14.jpg" alt="Slide 14：WebGPU 本地聊天演示界面与“如何交付领域定制模型变体”核心问题" loading="lazy" /><figcaption>Slide 14：WebGPU 本地聊天演示界面与“如何交付领域定制模型变体”核心问题</figcaption></figure>
-<p>大语言模型（LLM）的一个显著系统特征是其<strong>参数规模极其庞大（LLMs come with a lot of parameters）</strong>。幻灯片左侧展示了基于浏览器端侧推理（<code>WebGPU - Apple M1 Pro</code>）的 <code>Chat Demo</code> 界面，其中运行单个模型实例即需在本地 GPU 上加载庞大权重。由此引出核心工程与系统问题：</p>
-<blockquote>
-<p><strong>我们应当如何构建并交付面向不同垂直领域的定制模型变体？（How do we ship domain specific model variants?）</strong></p>
-</blockquote>
-<p>如果为每一个客户或每一个业务领域都执行全参数微调并独立存储、分发和加载一整份数十亿乃至数百亿参数的权重副本，存储成本、网络分发代价、显存占用与多租户服务开销都将变得难以承受。</p>
-<hr>
-<h3 id="slide-15-语言模型全链路中的可定制位置language-models-places-that-are-customizable">Slide 15 · 语言模型全链路中的可定制位置（Language Models: Places that are Customizable）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-15.jpg" alt="Slide 15：LLM 推理链路四个可定制组件示意图——prompts/context、token embeddings、weights 与 logits" loading="lazy" /><figcaption>Slide 15：LLM 推理链路四个可定制组件示意图——prompts/context、token embeddings、weights 与 logits</figcaption></figure>
-<p>从系统数据流的视角观察一个大语言模型的完整推理链路，可以看到四个以蓝色标注的清晰可干预节点：</p>
-<pre><code class="hljs language-text">prompts/context ──▶ token embeddings ──▶ [ LLM (weights) ] ──▶ logits ──▶ outputs ...
-</code></pre>
+<h3 id="slide-14-大语言模型的参数规模挑战">Slide 14 · 大语言模型的参数规模挑战</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-14.jpg" alt="Slide 14：端侧 WebGPU 本地聊天演示与大语言模型交付定制变体的核心问题" loading="lazy" /><figcaption>Slide 14：端侧 WebGPU 本地聊天演示与大语言模型交付定制变体的核心问题</figcaption></figure>
+<p><strong>大语言模型伴随着海量参数</strong>（LLMs comes with a lot of parameters）：</p>
 <ul>
-<li><strong>提示词与上下文（<code>prompts/context</code>）</strong>：通过上下文学习（In-Context Learning）、系统提示词工程或检索增强生成（RAG）改变输入文本序列。</li>
-<li><strong>Token 嵌入（<code>token embeddings</code>）</strong>：在连续嵌入向量空间进行定制（例如软提示 Soft Prompts，或将图像等其他模态特征投影为“视觉 Token 嵌入”直接拼入输入序列）。</li>
-<li><strong>模型权重（<code>weights</code>）</strong>：通过全参数微调或参数高效微调（如 LoRA）调整模型内部线性层变换。</li>
-<li><strong>输出对数几率（<code>logits</code>）</strong>：在词表分布采样前对原始 Logits 施加后处理（如重复惩罚或语法受限掩码），进而精确控制最终输出 <code>outputs ...</code>。</li>
+<li><strong>左侧演示截图</strong>：展示了一个在本地浏览器内通过 WebGPU 运行的 <code>Chat Demo</code> 界面，系统日志显示：
+<ul>
+<li><code>[System Initialize] Initialize GPU device: WebGPU - Apple M1 Pro</code></li>
+<li><code>[System Initialize] All initialization finished.</code></li>
+<li>底部输入框预填提示词 <code>Briefly introduce Pittsburgh</code>（简要介绍匹兹堡）与 <code>Send</code> 按钮。</li>
 </ul>
-<p>本页的核心结论在于：<strong>图中每一个着色组件都可以被定制或后处理（Each colored components can be customized/post-processed）</strong>。</p>
+</li>
+<li><strong>右侧核心系统问题</strong>：<strong>我们该如何交付面向特定领域的模型变体？</strong>（How do we ship domain specific model variants?）</li>
+</ul>
+<p>当基础模型本身已占用数 GB 至数十 GB 的存储与显存时，为每个领域单独保存、分发并加载一套全量微调权重在端侧与云端服务中均代价过高，因此必须寻找更轻量、可组合的定制机制。</p>
 <hr>
-<h3 id="slide-16-lora低秩适配lora-low-rank-adaptation">Slide 16 · LoRA：低秩适配（LoRA: Low-Rank Adaptation）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-16.jpg" alt="Slide 16：LoRA 低秩适配结构图，展示冻结的预训练权重 W 与并行低秩分支 A、B 的残差相加结构" loading="lazy" /><figcaption>Slide 16：LoRA 低秩适配结构图，展示冻结的预训练权重 W 与并行低秩分支 A、B 的残差相加结构</figcaption></figure>
+<h3 id="slide-15-语言模型中的可定制组件">Slide 15 · 语言模型中的可定制组件</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-15.jpg" alt="Slide 15：大语言模型推理链路中的四个蓝色可定制组件示意图" loading="lazy" /><figcaption>Slide 15：大语言模型推理链路中的四个蓝色可定制组件示意图</figcaption></figure>
+<p><strong>语言模型：可定制的位置</strong>（Language Models: Places that are Customizable）从数据流视角拆解了一个 LLM 的推理过程，并以蓝色文字标出全部四个可干预节点：</p>
+<pre><code class="hljs language-text">  prompts/context ──▶ token embeddings ──▶ [ LLM (weights) ] ──▶ logits ──▶ outputs ...
+  （提示词/上下文）     （Token 嵌入）         （模型权重）       （对数几率）  （生成输出）
+</code></pre>
+<ol>
+<li><strong>提示词与上下文</strong>（<code>prompts/context</code>）：位于输入序列下方括号标注处，可通过提示词工程、少样本上下文学习或检索增强来动态定制模型行为。</li>
+<li><strong>Token 嵌入</strong>（<code>token embeddings</code>）：位于输入 Token 方框序列左侧，可在连续嵌入空间直接注入可学习前缀或跨模态特征向量。</li>
+<li><strong>模型权重</strong>（<code>weights</code>）：位于 <code>LLM</code> 主体右侧方框，可通过微调或低秩适配器调整内部参数变换。</li>
+<li><strong>输出对数几率</strong>（<code>logits</code>）：位于 <code>LLM</code> 输出端上方方框，在采样生成 <code>outputs ...</code> 之前对词表分数进行后处理干预。</li>
+</ol>
+<p>页右给出核心结论：<strong>图中每一个着色组件都可以被定制或后处理</strong>（Each colored components can be customized/post-processed）。</p>
+<hr>
+<h3 id="slide-16-lora低秩适配">Slide 16 · LoRA：低秩适配</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-16.jpg" alt="Slide 16：LoRA 低秩适配结构图——冻结预训练权重 W 与并行低秩矩阵 A、B" loading="lazy" /><figcaption>Slide 16：LoRA 低秩适配结构图——冻结预训练权重 W 与并行低秩矩阵 A、B</figcaption></figure>
 <blockquote>
 <p>参考文献：Hu et al., <em>LoRA: Low-Rank Adaptation of Large Language Models</em></p>
 </blockquote>
-<p>针对模型权重（<code>weights</code>）层面的高效定制，<strong>LoRA（Low-Rank Adaptation）</strong>是最具代表性的参数高效微调方法：</p>
+<p><strong>LoRA：低秩适配</strong>（LoRA: Low-Rank Adaptation）是针对模型<strong>权重</strong>（<code>weights</code>）层面的代表性参数高效微调方法：</p>
 <ul>
-<li><strong>核心机制</strong>：
+<li><strong>结构图解析</strong>：输入 $X$ 同时进入两条并行支路，最终在输出端逐元素相加（<code>+</code>）得到输出 $Y$：
 <ul>
-<li><strong>冻结预训练权重（Fix pretrained weight）</strong>：原始大权重矩阵 $W$（图中顶部主分支 <code>pretrained W</code>）在微调过程中保持固定不变，不计算其梯度也不存储其优化器状态；</li>
-<li><strong>并行低秩旁路（<code>A</code> and <code>B</code> are low rank matrices）</strong>：引入两个低秩可训练矩阵 $A$ 和 $B$（图中呈沙漏状先降维再升维），输入 $X$ 同时经过主分支 $W$ 和低秩旁路 $A \to B$，两者输出相加（<code>+</code>）得到最终输出 $Y$：</li>
+<li><strong>上方主支路</strong>：原始<strong>预训练权重</strong>（<code>pretrained</code> $W$），在定制训练期间保持完全冻结；</li>
+<li><strong>下方低秩旁路</strong>：由绿色沙漏状的两个低秩矩阵 $A$（降维投影）与 $B$（升维还原）串联构成，其前向计算等价于：</li>
 </ul>
 </li>
 </ul>
 <p>\[Y = WX + BAX\]</p>
 <ul>
-<li>数学上等价于将权重更新量 $\Delta W = BA$ 约束在低秩子空间内进行因式分解，极大减少了需要训练、存储和分发的增量参数量，使得多个领域适配器可以共享同一份冻结基座权重。</li>
-<li><strong>跨领域通用性</strong>：页底特别指出，<strong>LoRA 同样适用于扩散模型（Also applies to diffusion models）</strong>，广泛用于定制图像生成模型的特定画风、人物或物体概念。</li>
+<li><strong>幻灯片要点</strong>：
+<ul>
+<li><strong>固定预训练权重</strong>（Fix pretrained weight）：基础模型权重 $W$ 无需更新梯度或保存副本，多个下游任务可共享同一份基座权重；</li>
+<li><strong>$A$ 和 $B$ 为低秩矩阵</strong>（A and B are low rank matrices）：只需训练、存储与分发体积极小的低秩增量矩阵 $(A, B)$，即可高效交付大量领域定制变体；</li>
+<li><strong>跨模型通用性</strong>：页底强调——<strong>同样适用于扩散模型</strong>（Also applies to diffusion models），在图像生成模型的风格与概念定制中同样广泛使用。</li>
+</ul>
+</li>
 </ul>
 <hr>
-<h3 id="slide-17-多模态与嵌入空间映射multi-modality-and-embedding-mapping">Slide 17 · 多模态与嵌入空间映射（Multi-Modality and Embedding Mapping）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-17.jpg" alt="Slide 17：多模态嵌入映射架构（LLaVA / MiniGPT-4）与“极限熨烫”图像视觉理解示例" loading="lazy" /><figcaption>Slide 17：多模态嵌入映射架构（LLaVA / MiniGPT-4）与“极限熨烫”图像视觉理解示例</figcaption></figure>
+<h3 id="slide-17-多模态与嵌入映射">Slide 17 · 多模态与嵌入映射</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-17.jpg" alt="Slide 17：多模态视觉 Token 嵌入映射架构与 LLaVA 极限熨烫视觉理解示例" loading="lazy" /><figcaption>Slide 17：多模态视觉 Token 嵌入映射架构与 LLaVA 极限熨烫视觉理解示例</figcaption></figure>
 <blockquote>
 <p>参考文献：</p>
 <ul>
@@ -308,65 +343,83 @@
 <li>Zhu and Chen et al., <em>MiniGPT-4: Enhancing Vision-language Understanding with Advanced Large Language Models</em></li>
 </ul>
 </blockquote>
-<p>针对 <code>token embeddings</code> 层面的定制，代表性应用是将纯文本预训练大语言模型扩展为能够理解图像的多模态大模型（VLM）：</p>
+<p><strong>多模态与嵌入映射</strong>（Multi-Modality and Embedding Mapping）展示了针对 <code>token embeddings</code> 节点的典型定制方式——将纯文本 LLM 扩展为视觉-语言多模态模型：</p>
 <ul>
-<li><strong>嵌入映射架构（左图）</strong>：
+<li><strong>左侧架构图</strong>：
 <ul>
-<li>输入图像（<code>image</code>）首先经过预训练的<strong>图像编码器（Image encoder）</strong>及投影映射层，被转换为一组与语言模型词嵌入维度对齐的<strong>“视觉 Token”嵌入（<code>&quot;visual tokens&quot; as embeddings</code>）</strong>；</li>
-<li>这些视觉 Token 嵌入直接与常规的<strong>文本嵌入（<code>Text embeddings</code>）</strong>在序列维度拼接，共同组成完整的 <code>token embeddings</code> 输入序列送入 <code>LLM</code>；</li>
-<li>借此无需重写语言模型主体架构，即可赋予预训练 LLM 强大的视觉推理与对话能力。</li>
+<li>输入图像（<code>image</code>）经由<strong>图像编码器</strong>（<code>Image encoder</code>）及映射层编码为一组与语言模型词嵌入维度一致的向量，即<strong>作为嵌入的“视觉 Token”</strong>（<code>&quot;visual tokens&quot; as embeddings</code>，图中左侧 3 个方框）；</li>
+<li>这些视觉 Token 嵌入与常规<strong>文本嵌入</strong>（<code>Text embeddings</code>，图中右侧 3 个方框）拼接为统一的 <code>token embeddings</code> 序列，直接输入 <code>LLM</code> 完成跨模态理解与生成。</li>
 </ul>
 </li>
-<li><strong>幻灯片视觉输入示例（右图，<code>Visual input example, Extreme Ironing:</code>）</strong>：
+<li><strong>右侧视觉输入示例</strong>（<code>Visual input example, Extreme Ironing:</code>）：
 <ul>
-<li><strong>输入图像</strong>：城市街道上，一名男子站在一辆黄色旅行车/面包车尾部的简易熨衣板旁熨衣服，旁边驶过一辆黄色出租车。</li>
-<li><strong>用户提问（<code>User</code>）</strong>：<em>“What is unusual about this image?”（这张图片有什么不寻常的地方？）</em></li>
-<li><strong>LLaVA 输出（<code>LLaVA</code>）</strong>：模型准确识别出一名男子正在一辆小型货车或面包车后部熨衣服，并指出这并非通常的熨衣场景（通常人们会在家中使用常规熨衣板，在更静止、安全的环境中熨衣）；这种架在车辆后部的临时熨衣装置既不安全也非常规，且在如此不稳定的环境中难以保持平衡与稳定。</li>
+<li><strong>图像内容</strong>：城市街道上，一名身着黄色上衣的男子站在黄色旅行车/面包车尾部的便携熨衣板前熨衣服，旁边驶过一辆黄色出租车。</li>
+<li><strong>用户提问</strong>（<code>User</code>）：“这张图片有什么不寻常的地方？”（<em>What is unusual about this image?</em>）</li>
+<li><strong>LLaVA 完整回答</strong>（<code>LLaVA</code>）：“这张图片不寻常之处在于，一名男子正在一辆小型货车或面包车的车尾熨衣服。这并不是进行这项活动的典型场所，因为人们通常会在家里等更静止、安全的地点使用常规熨衣板来熨衣服。图中展示的场景显得奇特，因为它涉及架设在车辆上的临时熨衣装置，这既不安全又非常规。此外，目前也不清楚该男子如何在如此不稳定的环境中保持平衡与稳定地熨衣服。”</li>
 </ul>
 </li>
 </ul>
 <hr>
 <h2 id="第三部分logits-后处理与结构化受限解码slides-1822">第三部分：Logits 后处理与结构化受限解码（Slides 18–22）</h2>
-<h3 id="slide-18-logits-后处理postprocessing-logits">Slide 18 · Logits 后处理（Postprocessing Logits）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-18.jpg" alt="Slide 18：LLM 解码阶段对原始 logits 施加后处理得到 Processed logits 的示意图" loading="lazy" /><figcaption>Slide 18：LLM 解码阶段对原始 logits 施加后处理得到 Processed logits 的示意图</figcaption></figure>
-<p>除了定制输入上下文、嵌入空间和内部权重之外，还可以直接在模型解码阶段对输出的原始 <code>logits</code> 进行后处理（右图展示 <code>LLM</code> $\rightarrow$ <code>logits</code> $\rightarrow$ <code>Processed logits</code> 的数据流）：</p>
+<h3 id="slide-18-logits-后处理">Slide 18 · Logits 后处理</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-18.jpg" alt="Slide 18：LLM 解码阶段将原始 logits 加工为 Processed logits 的流程示意图" loading="lazy" /><figcaption>Slide 18：LLM 解码阶段将原始 logits 加工为 Processed logits 的流程示意图</figcaption></figure>
+<p><strong>Logits 后处理</strong>（Postprocessing Logits）直接作用于解码器输出的词表分数（右图展示 <code>LLM</code> $\to$ <code>logits</code> $\to$ <code>Processed logits</code> 的后处理环节），无需修改模型权重即可改变生成分布：</p>
 <ul>
-<li><strong>添加重复惩罚（Adding penalties for repetitions）</strong>：对已生成过的 Token 降低其 Logits 分数，抑制模型陷入复读循环。</li>
-<li><strong>强制输出遵循特定语法（Forcing output to follow a grammar, e.g. JSON）</strong>：通过将不符合当前语法状态的非法 Token 的 Logits 置为 $-\infty$（使其采样概率为 0），保证 LLM 生成严格合法的 JSON、SQL、函数调用参数或代码结构。</li>
+<li><strong>添加重复惩罚</strong>（Adding penalties for repetitions）：压低上下文中已出现 Token 的 Logits 分数，缓解自回归生成中的重复循环问题。</li>
+<li><strong>强制输出遵循特定语法，例如 JSON</strong>（Forcing output to follow a grammar, e.g. JSON）：在每一步解码中，屏蔽所有违反当前语法状态的非法候选 Token，确保输出严格满足结构化格式要求。</li>
 </ul>
 <hr>
-<h3 id="slide-19-基于受限解码生成结构化输出的挑战generating-structured-outputs-via-constraint-decoding">Slide 19 · 基于受限解码生成结构化输出的挑战（Generating Structured Outputs via Constraint Decoding）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-19.jpg" alt="Slide 19：JSON Schema 受限解码逐 Token 掩码过滤流程与生产系统三大挑战" loading="lazy" /><figcaption>Slide 19：JSON Schema 受限解码逐 Token 掩码过滤流程与生产系统三大挑战</figcaption></figure>
-<p>幻灯片左侧以一个具体的 <code>JSON Schema</code>（Pydantic 模型定义）为例，演示了<strong>受限解码（Constraint Decoding）</strong>在每一步如何通过 <code>Token Mask</code> 约束生成结果：</p>
+<h3 id="slide-19-通过受限解码生成结构化输出">Slide 19 · 通过受限解码生成结构化输出</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-19.jpg" alt="Slide 19：JSON Schema 受限解码逐 Token 掩码过滤示例与三大系统挑战" loading="lazy" /><figcaption>Slide 19：JSON Schema 受限解码逐 Token 掩码过滤示例与三大系统挑战</figcaption></figure>
+<p><strong>通过受限解码生成结构化输出</strong>（Generating Structured Outputs via Constraint Decoding）：</p>
 <ul>
-<li><strong>目标模式（<code>JSON Schema</code>）与合法示例（<code>Example Valid JSONs</code>）</strong>：</li>
+<li><strong>左侧受限解码流程示例</strong>：
+<ul>
+<li><strong>JSON 模式定义</strong>（<code>JSON Schema</code>）：</li>
+</ul>
+</li>
 </ul>
 <pre><code class="hljs language-python"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Task</span>(<span class="hljs-title class_ inherited__">BaseModel</span>):
     done: <span class="hljs-built_in">bool</span>
     name: <span class="hljs-built_in">str</span>
     steps: <span class="hljs-type">List</span>[<span class="hljs-built_in">int</span>]
 </code></pre>
-<p>对应的合法输出示例包括 <code>{&quot;done&quot;: true, &quot;name&quot;: &quot;Clean kitchen&quot;, &quot;steps&quot;: [1, 2, 3, 4]}</code> 与 <code>{&quot;done&quot;: false, &quot;name&quot;: &quot;Presentation&quot;, &quot;steps&quot;: [1, 2]}</code>。</p>
 <ul>
-<li><strong>逐 Token 掩码过滤流程</strong>：
-<ul>
-<li>当已生成前缀为 <code>{\n  &quot;done&quot;:</code> 时，<code>Token Mask</code> 仅放行 <code>true</code>（✓）、<code>false</code>（✓），而屏蔽 <code>apple</code>（✗）、<code>task</code>（✗）等非法 Token；</li>
-<li>采样得到 <code>true</code> 后，前缀变为 <code>{\n  &quot;done&quot;: true</code>，此时下一步的 <code>Token Mask</code> 仅放行 <code>,</code>（✓）、<code>,\n</code>（✓），而屏蔽 <code>.</code>（✗）、<code>abcd</code>（✗）等非法 Token，以此逐步推进直到生成完整合法 JSON。</li>
+<li><strong>合法 JSON 输出示例</strong>（<code>Example Valid JSONs</code>）：</li>
 </ul>
+<pre><code class="hljs language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;done&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-literal"><span class="hljs-keyword">true</span></span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Clean kitchen&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;steps&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-number">1</span><span class="hljs-punctuation">,</span> <span class="hljs-number">2</span><span class="hljs-punctuation">,</span> <span class="hljs-number">3</span><span class="hljs-punctuation">,</span> <span class="hljs-number">4</span><span class="hljs-punctuation">]</span>
+<span class="hljs-punctuation">}</span>
+</code></pre>
+<pre><code class="hljs language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;done&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-literal"><span class="hljs-keyword">false</span></span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Presentation&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;steps&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-number">1</span><span class="hljs-punctuation">,</span> <span class="hljs-number">2</span><span class="hljs-punctuation">]</span>
+<span class="hljs-punctuation">}</span>
+</code></pre>
+<ul>
+<li><strong>带掩码的逐 Token 解码</strong>（<code>LLM Decoding w/ mask</code>）：
+<ol>
+<li>当当前 <code>LLM Output</code> 前缀为 <code>{\n  &quot;done&quot;:</code> 时，语法引擎生成的 <code>Token Mask</code> 放行 <code>true</code>（✓）、<code>false</code>（✓），同时拒绝 <code>apple</code>（✗）、<code>task</code>（✗）；</li>
+<li>采样得到 <code>true</code> 后，前缀更新为 <code>{\n  &quot;done&quot;: true</code>，下一步的 <code>Token Mask</code> 放行 <code>,</code>（✓）、<code>,\n</code>（✓），同时拒绝 <code>.</code>（✗）、<code>abcd</code>（✗），如此循环（<code>...</code>）直至输出完整闭合。</li>
+</ol>
+</li>
+<li><strong>右侧系统挑战</strong>（<code>Challenges</code>）：
+<ol>
+<li><strong>庞大的词表规模</strong>（Large vocabulary size）：现代大语言模型词表动辄数万至十余万个 Token，每步解码全量校验每个 Token 是否合法的计算代价极高；</li>
+<li><strong>复杂语法对应的无限可能语法状态</strong>（Infinite possible grammar state for complex grammars）：支持任意层级嵌套的结构化语法无法像有限正则那样将所有解析状态完全静态枚举；</li>
+<li><strong>GPU 速度越来越快，而 CPU 上的掩码生成跟不上其速度</strong>（GPUs getting faster, and mask generation on CPU cannot keep up with them）：当 GPU 单步前向延迟不断缩短时，串行运行在 CPU 端的语法掩码构建会成为整个推理流水线的显著瓶颈。</li>
+</ol>
 </li>
 </ul>
-<p>幻灯片右侧总结了在生产级推理系统中实现受限解码的三大<strong>挑战（Challenges）</strong>：</p>
-<ol>
-<li><strong>超大词表规模（Large vocabulary size）</strong>：现代 LLM 词表通常包含数万至十余万个 Token（如 32K–128K+），在每一步解码时逐一检查所有 Token 是否合法的计算开销巨大。</li>
-<li><strong>复杂语法的无限可能状态（Infinite possible grammar state for complex grammars）</strong>：相比简单正则表达式，嵌套 JSON、编程语言等复杂结构需要更强的语法表达能力，其运行时解析状态可能无限增长，无法预先枚举所有状态。</li>
-<li><strong>GPU 越来越快且 CPU 上的掩码生成跟不上速度（GPUs getting faster, and mask generation on CPU cannot keep up with them）</strong>：随着 GPU 硬件与底层推理内核不断提速，单步 Token 生成延迟持续降低；若 CPU 端语法解析与掩码构建过慢，将直接拖慢 GPU 吞吐，成为系统瓶颈。</li>
-</ol>
 <hr>
-<h3 id="slide-20-上下文无关文法与下推自动机context-free-grammar">Slide 20 · 上下文无关文法与下推自动机（Context-free Grammar）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-20.jpg" alt="Slide 20：上下文无关文法（CFG）、下推自动机（PDA）状态转移与输入匹配栈结构图" loading="lazy" /><figcaption>Slide 20：上下文无关文法（CFG）、下推自动机（PDA）状态转移与输入匹配栈结构图</figcaption></figure>
-<p>为了描述带任意层级嵌套的结构化输出（如嵌套 JSON 数组与字符串），系统采用<strong>上下文无关文法（Context-Free Grammar, CFG）</strong>并将其编译为<strong>下推自动机（Pushdown Automata, PDA）</strong>，在每一步为 <code>Processed logits</code> 提供精确的合法 Token 掩码。幻灯片详细展示了以下示例：</p>
+<h3 id="slide-20-上下文无关文法与下推自动机">Slide 20 · 上下文无关文法与下推自动机</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-20.jpg" alt="Slide 20：上下文无关文法规则、下推自动机状态转移图与输入前缀匹配栈" loading="lazy" /><figcaption>Slide 20：上下文无关文法规则、下推自动机状态转移图与输入前缀匹配栈</figcaption></figure>
+<p><strong>上下文无关文法</strong>（Context-free Grammar）一页用两条虚线将右侧的 <code>Processed logits</code> 展开，展示了如何借助<strong>上下文无关文法</strong>（CFG）与<strong>下推自动机</strong>（Pushdown Automata, PDA）精确追踪嵌套结构化输出的解析状态：</p>
 <ul>
-<li><strong>上下文无关文法规则（<code>Context-free Grammar</code>）</strong>：</li>
+<li><strong>上下文无关文法规则</strong>（<code>Context-free Grammar</code>）：</li>
 </ul>
 <pre><code class="hljs language-text">root ::= &lt;array&gt; | &lt;str&gt;
 
@@ -377,61 +430,85 @@ array ::=
 str ::= &#x27;&quot;&#x27; [^&quot;\]* &#x27;&quot;&#x27;
 </code></pre>
 <ul>
-<li><strong>合法接受字符串示例（<code>Example Accepted Strings</code>）</strong>：
+<li><strong>合法接受字符串示例</strong>（<code>Example Accepted Strings</code>）：
 <ul>
 <li><code>&quot;abc&quot;</code></li>
 <li><code>[&quot;abc&quot;, [&quot;def&quot;, &quot;ghi&quot;]]</code></li>
 <li><code>[&quot;func1&quot;,[[&quot;func2&quot;],&quot;func3&quot;]]</code></li>
 </ul>
 </li>
-<li><strong>下推自动机（<code>Pushdown Automata</code>）</strong>：将上述三条规则分别编译为带编号转移边 <code>[0]</code>–<code>[10]</code> 的状态机（<code>root</code>: 状态 <code>a</code> $\to$ <code>b</code>；<code>array</code>: 状态 <code>c</code> $\to$ <code>d</code> $\leftrightarrow$ <code>e</code> $\to$ <code>f</code> $\to$ <code>g</code>；<code>str</code>: 状态 <code>h</code> $\to$ <code>1</code> $\to$ <code>m</code>）。</li>
-<li><strong>输入前缀 <code>[&quot;a</code> 对应的匹配栈（<code>Matching Stack for Input [&quot;a</code>）</strong>：
+<li><strong>下推自动机状态转移</strong>（<code>Pushdown Automata</code>）：三条文法规则分别编译为带编号转移边 <code>[0]</code>–<code>[10]</code> 的子状态机（双圆圈表示接受态）：
 <ul>
-<li>栈底 <code>[0]&lt;array&gt;</code>：正在展开边 <code>[0] &lt;array&gt;</code>；</li>
-<li>栈中 <code>[3]&lt;str&gt;</code>：正在展开边 <code>[3] &lt;str&gt;</code>；</li>
-<li><strong>栈顶（<code>Stack Top</code>）<code>Node ①</code></strong>：当前正处于规则 <code>&lt;str&gt;</code> 的节点 1（Now at node 1 of rule <code>&lt;str&gt;</code>），等待匹配后续字符或结束引号 <code>&quot;</code>。</li>
+<li><code>root</code>：初始节点 <code>a</code> 经边 <code>[0] Array</code> 或 <code>[1] &lt;str&gt;</code> 转移至接受态 <code>b</code>；</li>
+<li><code>array</code>：节点 <code>c</code> 经 <code>[2] '['</code> 至 <code>d</code>；<code>d</code> 可经 <code>[3] &lt;str&gt;</code> 或 <code>[4] &lt;array&gt;</code> 至 <code>e</code> 再经 <code>','</code> 回到 <code>d</code>（循环匹配前置元素）；也可由 <code>d</code> 经 <code>[5] &lt;str&gt;</code> 或 <code>[6] &lt;array&gt;</code> 至 <code>f</code>，再经 <code>[7] ']'</code> 至接受态 <code>g</code>；</li>
+<li><code>str</code>：节点 <code>h</code> 经 <code>[8] '&quot;'</code> 至节点 <code>1</code>（在 <code>1</code> 上通过自环边 <code>[9] [^&quot;\]</code> 匹配非引号与非反斜杠字符），最终经 <code>[10] '&quot;'</code> 至接受态 <code>m</code>。</li>
+</ul>
+</li>
+<li><strong>输入 <code>[&quot;a</code> 对应的匹配栈</strong>（<code>Matching Stack for Input [&quot;a</code>）：
+<ul>
+<li>栈底 <code>[0]&lt;array&gt;</code> $\cdots\to$ 正在展开边 <code>[0] &lt;array&gt;</code>（Expanding edge <code>[0] &lt;array&gt;</code>）；</li>
+<li>栈中 <code>[3]&lt;str&gt;</code> $\cdots\to$ 正在展开边 <code>[3] &lt;str&gt;</code>（Expanding edge <code>[3] &lt;str&gt;</code>）；</li>
+<li><strong>栈顶</strong>（<code>Stack Top</code>）<code>Node 1</code> $\cdots\to$ 当前位于规则 <code>&lt;str&gt;</code> 的节点 1（Now at node 1 of rule <code>&lt;str&gt;</code>）。</li>
 </ul>
 </li>
 </ul>
 <hr>
-<h3 id="slide-21-xgrammar高效灵活的语法引擎xgrammar-efficient-and-flexible-grammar-engine">Slide 21 · XGrammar：高效灵活的语法引擎（XGrammar: Efficient and Flexible Grammar Engine）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-21.jpg" alt="Slide 21：XGrammar 自适应 Token 掩码缓存与上下文无关/相关 Token 分层校验架构图" loading="lazy" /><figcaption>Slide 21：XGrammar 自适应 Token 掩码缓存与上下文无关/相关 Token 分层校验架构图</figcaption></figure>
-<p>针对 Slide 19 提出的三大系统挑战，<strong>XGrammar</strong> 提出了一套高效且灵活的受限解码语法引擎设计，其<strong>核心洞察（Key insight）</strong>如下：</p>
+<h3 id="slide-21-xgrammar高效灵活的语法引擎">Slide 21 · XGrammar：高效灵活的语法引擎</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-21.jpg" alt="Slide 21：XGrammar 核心洞察与自适应 Token 掩码缓存的分层判定架构" loading="lazy" /><figcaption>Slide 21：XGrammar 核心洞察与自适应 Token 掩码缓存的分层判定架构</figcaption></figure>
+<p><strong>XGrammar：高效灵活的语法引擎</strong>（XGrammar: Efficient and Flexible Grammar Engine）针对 Slide 19 的 CPU 掩码生成瓶颈提出分层预计算方案：</p>
 <ul>
-<li><strong>上下文无关 Token（Context-independent tokens）</strong>：词表中绝大多数 Token（<strong>超过 99%</strong>）的合法性可以<strong>仅通过查看当前解析栈顶（only looking at top of the stack）提前确定（ahead of time）</strong>，因此可以在预处理阶段预先计算：
+<li><strong>核心洞察</strong>（Key insight）：
 <ul>
-<li>图中绿色区域：<strong>上下文无关且接受（Context-independent (Accepted)）</strong>，例如在字符串状态下直接合法的 <code>a</code>、<code>ab&quot;</code>；</li>
-<li>图中红色区域：<strong>上下文无关且拒绝（Context-independent (Rejected)）</strong>，例如在当前节点下非法的 <code>\</code>、<code>\ab</code>；</li>
-<li>两者均属于<strong>预处理阶段即可确定（Determined during preprocessing）</strong>的掩码部分，存储在对应栈顶状态的<strong>自适应 Token 掩码缓存（Adaptive Token Mask Cache）</strong>中。</li>
+<li><strong>上下文无关 Token</strong>（Context-independent tokens）：绝大多数 Token（<strong>超过 99%</strong>）的合法性可以<strong>仅通过查看栈顶状态提前确定</strong>（can be determined ahead of time by only looking at top of the stack）。</li>
+<li><strong>上下文相关 Token</strong>（Context-dependent tokens）：对于其余少数例外 Token，系统仍在运行时检查以确保完整的语法覆盖（we still check outlier tokens at runtime to ensure full coverage）。</li>
+<li><strong>运行时两阶段查表与校验</strong>：在运行时，引擎首先根据当前解析状态直接读取预计算好的 Token 掩码，再高效检查极少数上下文相关 Token（At runtime, we first retrieve the pre-computed token mask from the parsing state, then check the context-dependent tokens efficiently）。</li>
 </ul>
 </li>
-<li><strong>上下文相关 Token（Context-dependent tokens）</strong>：对于剩下的极少数例外 Token（图中黄色区域，如 <code>&quot;ab</code>、<code>a&quot;b</code> 等跨越多层栈边界才能判定合法性的字符序列），系统仍在<strong>运行时（at runtime）</strong>进行检查，以确保对任意复杂 CFG 的完整语义覆盖（full coverage）。</li>
-<li><strong>运行时高效执行流程</strong>：在解码每一步，引擎首先根据当前解析栈顶状态直接检索<strong>预计算好的 Token 掩码（pre-computed token mask）</strong>，随后仅对极少数上下文相关 Token 执行高效的运行时校验并合并更新掩码，从而将掩码生成延迟降至微秒级，与高速 GPU 推理流水线完美匹配。</li>
+<li><strong>右侧自适应 Token 掩码缓存架构解析</strong>：
+<ul>
+<li>以<strong>栈顶</strong>（<code>Stack Top</code>）节点 <code>1</code>（即 <code>&lt;str&gt;</code> 内部状态）为例，对应的<strong>自适应 Token 掩码缓存</strong>（<code>Adaptive Token Mask Cache</code>）覆盖整个<strong>词表</strong>（<code>Vocabulary</code>），将全部 Token 划分为三类：
+<ol>
+<li><strong>绿色——上下文无关且接受</strong>（<code>Context-independent (Accepted)</code>）：如 <code>a</code>、<code>ab&quot;</code>。其中 <code>a</code> 停留在节点 <code>1</code> 内，<code>ab&quot;</code> 恰好闭合当前 <code>&lt;str&gt;</code> 规则到达接受态 <code>m</code> 而未越过规则边界，因此无需查看栈下层上下文即可直接判定合法；</li>
+<li><strong>红色——上下文无关且拒绝</strong>（<code>Context-independent (Rejected)</code>）：如 <code>\</code>、<code>\ab</code>，在节点 <code>1</code> 处即违反字符集约束 <code>[^&quot;\]</code>，可直接判定非法；
+<ul>
+<li>上述绿、红两类合占词表 99% 以上，均<strong>在预处理阶段确定</strong>（<code>Determined during preprocessing</code>）并缓存；</li>
+</ul>
+</li>
+<li><strong>黄色——上下文相关</strong>（<code>Context-dependent</code>）：如 <code>&quot;ab</code>、<code>a&quot;b</code> 等跨过结束引号 <code>&quot;</code> 的多字符 Token，引号之后的字符（<code>ab</code> 或 <code>b</code>）是否合法取决于调用栈下层父规则对 <code>&lt;str&gt;</code> 后续字符的要求，因此仅对这部分极少数例外 Token <strong>在运行时确定</strong>（<code>Determined at runtime</code>）。</li>
+</ol>
+</li>
+</ul>
+</li>
 </ul>
 <hr>
-<h3 id="slide-22-全讲总结outline">Slide 22 · 全讲总结（Outline）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec22/slide-22.jpg" alt="Slide 22：本讲结束回顾大纲——Image generation models 与 Language models" loading="lazy" /><figcaption>Slide 22：本讲结束回顾大纲——Image generation models 与 Language models</figcaption></figure>
-<p>本讲以课程大纲收尾，从系统与算法双重视角串联了预训练模型定制的两大核心方向：</p>
+<h3 id="slide-22-全讲回顾">Slide 22 · 全讲回顾</h3>
+<figure class="book-figure"><img src="../assets/slides/lec22/slide-22.jpg" alt="Slide 22：本讲结束大纲回顾——图像生成模型与语言模型" loading="lazy" /><figcaption>Slide 22：本讲结束大纲回顾——图像生成模型与语言模型</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：</p>
+<ol>
+<li><strong>图像生成模型</strong>（Image generation models）</li>
+<li><strong>语言模型</strong>（Language models）</li>
+</ol>
+<p>本讲系统梳理了两大类大规模预训练模型的定制路径与关键技术对照：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th style="text-align:left">预训练模型家族</th>
-<th style="text-align:left">核心定制技术</th>
-<th style="text-align:left">干预位置</th>
+<th style="text-align:left">预训练模型类别</th>
+<th style="text-align:left">核心定制方法</th>
+<th style="text-align:left">系统干预位置</th>
 <th style="text-align:left">典型代表工作</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td style="text-align:left"><strong>图像生成模型</strong></td>
-<td style="text-align:left">跨模态条件嵌入（CLIP）、潜空间扩散、ControlNet 零卷积</td>
-<td style="text-align:left">条件输入 / 冻结主干 + 零初始化并行分支</td>
-<td style="text-align:left">CLIP、LDM / Stable Diffusion、ControlNet</td>
+<td style="text-align:left">图文联合嵌入、条件去噪、潜空间扩散、零卷积并行控制分支</td>
+<td style="text-align:left">条件嵌入 / 潜空间 U-Net / 冻结主干 + 可训练副本</td>
+<td style="text-align:left">CLIP、LDM（Stable Diffusion）、ControlNet</td>
 </tr>
 <tr>
 <td style="text-align:left"><strong>大语言模型</strong></td>
-<td style="text-align:left">Prompt/Context、多模态视觉 Token 投影、LoRA 低秩适配、Logits 后处理与 CFG 受限解码</td>
-<td style="text-align:left">上下文 / 嵌入层 / 权重旁路 / Logits 掩码</td>
+<td style="text-align:left">上下文提示、视觉 Token 嵌入映射、LoRA 低秩旁路、Logits 后处理与 CFG 受限解码</td>
+<td style="text-align:left"><code>prompts/context</code>、<code>token embeddings</code>、<code>weights</code>、<code>logits</code></td>
 <td style="text-align:left">LoRA、MiniGPT-4、LLaVA、XGrammar</td>
 </tr>
 </tbody>
@@ -443,7 +520,7 @@ str ::= &#x27;&quot;&#x27; [^&quot;\]* &#x27;&quot;&#x27;
         <a class="pager-card next" href="../lec23/"><span class="pager-dir">下一节 (Lec 23) →</span><span class="pager-title">L23 模型编译与高效部署</span></a>
       </nav>
     </main>
-    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程导论与机器学习范式演进slides-15">课程导论与机器学习范式演进（Slides 1–5）</a></li><li class="toc-h3"><a href="#slide-01-课程信息与本讲主题">Slide 01 · 课程信息与本讲主题</a></li><li class="toc-h3"><a href="#slide-02-课程大纲outline">Slide 02 · 课程大纲（Outline）</a></li><li class="toc-h3"><a href="#slide-03-第一部分导引图像生成模型">Slide 03 · 第一部分导引：图像生成模型</a></li><li class="toc-h3"><a href="#slide-04-回顾机器学习的三要素recap-element-of-machine-learning">Slide 04 · 回顾：机器学习的三要素（Recap: Element of Machine Learning）</a></li><li class="toc-h3"><a href="#slide-05-利用预训练模型的范式转变making-use-of-pretrained-model">Slide 05 · 利用预训练模型的范式转变（Making use of pretrained model）</a></li><li class="toc-h2"><a href="#第一部分图像生成模型的定制slides-612">第一部分：图像生成模型的定制（Slides 6–12）</a></li><li class="toc-h3"><a href="#slide-06-clip图像与文本的联合嵌入clip-image-and-text-embedding">Slide 06 · CLIP：图像与文本的联合嵌入（CLIP: Image and Text Embedding）</a></li><li class="toc-h3"><a href="#slide-07-回顾扩散模型recap-diffusion-model">Slide 07 · 回顾：扩散模型（Recap: Diffusion Model）</a></li><li class="toc-h3"><a href="#slide-08-为生成过程添加控制条件adding-control-condition-to-generation">Slide 08 · 为生成过程添加控制条件（Adding Control Condition to Generation）</a></li><li class="toc-h3"><a href="#slide-09-潜在空间扩散模型latent-space-diffusion-models">Slide 09 · 潜在空间扩散模型（Latent Space Diffusion Models）</a></li><li class="toc-h3"><a href="#slide-10-controlnet-核心结构与零卷积初始化control-net">Slide 10 · ControlNet 核心结构与零卷积初始化（Control Net）</a></li><li class="toc-h3"><a href="#slide-11-将-controlnet-应用于-stable-diffusioncontrol-net-applied-to-stable-diffusion">Slide 11 · 将 ControlNet 应用于 Stable Diffusion（Control Net applied to Stable Diffusion）</a></li><li class="toc-h3"><a href="#slide-12-controlnet-多样化空间控制效果展示">Slide 12 · ControlNet 多样化空间控制效果展示</a></li><li class="toc-h2"><a href="#第二部分大语言模型的定制slides-1317">第二部分：大语言模型的定制（Slides 13–17）</a></li><li class="toc-h3"><a href="#slide-13-第二部分导引语言模型">Slide 13 · 第二部分导引：语言模型</a></li><li class="toc-h3"><a href="#slide-14-大语言模型的参数规模挑战llms-comes-with-a-lot-of-parameters">Slide 14 · 大语言模型的参数规模挑战（LLMs comes with a lot of parameters）</a></li><li class="toc-h3"><a href="#slide-15-语言模型全链路中的可定制位置language-models-places-that-are-customizable">Slide 15 · 语言模型全链路中的可定制位置（Language Models: Places that are Customizable）</a></li><li class="toc-h3"><a href="#slide-16-lora低秩适配lora-low-rank-adaptation">Slide 16 · LoRA：低秩适配（LoRA: Low-Rank Adaptation）</a></li><li class="toc-h3"><a href="#slide-17-多模态与嵌入空间映射multi-modality-and-embedding-mapping">Slide 17 · 多模态与嵌入空间映射（Multi-Modality and Embedding Mapping）</a></li><li class="toc-h2"><a href="#第三部分logits-后处理与结构化受限解码slides-1822">第三部分：Logits 后处理与结构化受限解码（Slides 18–22）</a></li><li class="toc-h3"><a href="#slide-18-logits-后处理postprocessing-logits">Slide 18 · Logits 后处理（Postprocessing Logits）</a></li><li class="toc-h3"><a href="#slide-19-基于受限解码生成结构化输出的挑战generating-structured-outputs-via-constraint-decoding">Slide 19 · 基于受限解码生成结构化输出的挑战（Generating Structured Outputs via Constraint Decoding）</a></li><li class="toc-h3"><a href="#slide-20-上下文无关文法与下推自动机context-free-grammar">Slide 20 · 上下文无关文法与下推自动机（Context-free Grammar）</a></li><li class="toc-h3"><a href="#slide-21-xgrammar高效灵活的语法引擎xgrammar-efficient-and-flexible-grammar-engine">Slide 21 · XGrammar：高效灵活的语法引擎（XGrammar: Efficient and Flexible Grammar Engine）</a></li><li class="toc-h3"><a href="#slide-22-全讲总结outline">Slide 22 · 全讲总结（Outline）</a></li></ul></aside>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程导论与预训练范式slides-15">课程导论与预训练范式（Slides 1–5）</a></li><li class="toc-h3"><a href="#slide-01-课程信息与本讲主题">Slide 01 · 课程信息与本讲主题</a></li><li class="toc-h3"><a href="#slide-02-课程大纲">Slide 02 · 课程大纲</a></li><li class="toc-h3"><a href="#slide-03-第一部分导引图像生成模型">Slide 03 · 第一部分导引：图像生成模型</a></li><li class="toc-h3"><a href="#slide-04-回顾机器学习的构成要素">Slide 04 · 回顾：机器学习的构成要素</a></li><li class="toc-h3"><a href="#slide-05-利用预训练模型">Slide 05 · 利用预训练模型</a></li><li class="toc-h2"><a href="#第一部分图像生成模型的定制slides-612">第一部分：图像生成模型的定制（Slides 6–12）</a></li><li class="toc-h3"><a href="#slide-06-clip图像与文本嵌入">Slide 06 · CLIP：图像与文本嵌入</a></li><li class="toc-h3"><a href="#slide-07-回顾扩散模型">Slide 07 · 回顾：扩散模型</a></li><li class="toc-h3"><a href="#slide-08-为生成过程添加控制条件">Slide 08 · 为生成过程添加控制条件</a></li><li class="toc-h3"><a href="#slide-09-潜在空间扩散模型">Slide 09 · 潜在空间扩散模型</a></li><li class="toc-h3"><a href="#slide-10-controlnet-架构与零卷积初始化">Slide 10 · ControlNet 架构与零卷积初始化</a></li><li class="toc-h3"><a href="#slide-11-将-controlnet-应用于-stable-diffusion">Slide 11 · 将 ControlNet 应用于 Stable Diffusion</a></li><li class="toc-h3"><a href="#slide-12-controlnet-条件控制生成示例">Slide 12 · ControlNet 条件控制生成示例</a></li><li class="toc-h2"><a href="#第二部分大语言模型的定制slides-1317">第二部分：大语言模型的定制（Slides 13–17）</a></li><li class="toc-h3"><a href="#slide-13-第二部分导引语言模型">Slide 13 · 第二部分导引：语言模型</a></li><li class="toc-h3"><a href="#slide-14-大语言模型的参数规模挑战">Slide 14 · 大语言模型的参数规模挑战</a></li><li class="toc-h3"><a href="#slide-15-语言模型中的可定制组件">Slide 15 · 语言模型中的可定制组件</a></li><li class="toc-h3"><a href="#slide-16-lora低秩适配">Slide 16 · LoRA：低秩适配</a></li><li class="toc-h3"><a href="#slide-17-多模态与嵌入映射">Slide 17 · 多模态与嵌入映射</a></li><li class="toc-h2"><a href="#第三部分logits-后处理与结构化受限解码slides-1822">第三部分：Logits 后处理与结构化受限解码（Slides 18–22）</a></li><li class="toc-h3"><a href="#slide-18-logits-后处理">Slide 18 · Logits 后处理</a></li><li class="toc-h3"><a href="#slide-19-通过受限解码生成结构化输出">Slide 19 · 通过受限解码生成结构化输出</a></li><li class="toc-h3"><a href="#slide-20-上下文无关文法与下推自动机">Slide 20 · 上下文无关文法与下推自动机</a></li><li class="toc-h3"><a href="#slide-21-xgrammar高效灵活的语法引擎">Slide 21 · XGrammar：高效灵活的语法引擎</a></li><li class="toc-h3"><a href="#slide-22-全讲回顾">Slide 22 · 全讲回顾</a></li></ul></aside>
   </div>
   <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
   <script src="../assets/app.js"></script>

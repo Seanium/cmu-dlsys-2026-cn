@@ -82,7 +82,7 @@
           <a href="../guide/lec08/">切换至交互精学版 →</a>
         </div>
       </header>
-      <article class="prose"><p>本讲为 CMU 10-414 / 10-714 <em>Deep Learning Systems: Algorithms and Implementation</em>（Fall 2022 / Fall 2026 课程体系，主讲：Tim Dettmers 与 Tianqi Chen）第 8 讲的完整中文讲义翻译。本讲围绕深度神经网络训练中的数值稳定性与泛化机制展开，涵盖四大核心主题：<strong>特征演化（Feature Evolution）</strong>、<strong>归一化（Normalization）</strong>、<strong>正则化（Regularization）</strong>，以及<strong>优化、初始化、归一化与正则化之间的相互作用（Interaction of Optimization, Initialization, Normalization, Regularization）</strong>。</p>
+      <article class="prose"><p>本讲为卡内基梅隆大学（CMU）10-414 / 10-714 <em>Deep Learning Systems: Algorithms and Implementation</em> 第 8 讲的完整中文讲义翻译（原讲义为 Fall 2022 版本，由 Tim Dettmers 主讲，Tianqi Chen 联合授课）。课程围绕深度神经网络训练中的数值稳定性与泛化机理展开，依次剖析初始化与优化的尺度耦合、层归一化与批归一化、分布式特征演化与显式/隐式正则化，以及各项训练机制之间的相互作用。</p>
 <hr>
 <h2 id="一课程导入与大纲slides-14">一、课程导入与大纲（Slides 1–4）</h2>
 <h3 id="slide-01-课程标题归一化与正则化">Slide 01 · 课程标题：归一化与正则化</h3>
@@ -90,346 +90,387 @@
 <ul>
 <li><strong>课程名称</strong>：Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）</li>
 <li><strong>本讲主题</strong>：Normalization and Regularization（归一化与正则化）</li>
-<li><strong>授课信息</strong>：Fall 2022（沿用至 Fall 2026 课程体系）· Tim Dettmers（本讲主讲）与 Tianqi Chen · 卡内基梅隆大学（Carnegie Mellon University）</li>
+<li><strong>学期</strong>：Fall 2022（2022 年秋季学期）</li>
+<li><strong>主讲教师</strong>：Tim Dettmers（本讲主讲）与 Tianqi Chen（原文标注：<code>Tim Dettmers (this time) and Tianqi Chen</code>）</li>
+<li><strong>授课机构</strong>：Carnegie Mellon University（卡内基梅隆大学）</li>
 </ul>
 <hr>
-<h3 id="slide-02-课程大纲总览">Slide 02 · 课程大纲总览</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-02.jpg" alt="Slide 02：Outline——课程四大核心模块总览" loading="lazy" /><figcaption>Slide 02：Outline——课程四大核心模块总览</figcaption></figure>
-<p>本讲共 36 页幻灯片，围绕以下四条核心主线层层展开：</p>
+<h3 id="slide-02-课程大纲outline">Slide 02 · 课程大纲（Outline）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-02.jpg" alt="Slide 02：Outline——本讲四大核心模块总览" loading="lazy" /><figcaption>Slide 02：Outline——本讲四大核心模块总览</figcaption></figure>
+<p>本讲大纲包含四个核心部分：</p>
 <ol>
-<li><strong>特征演化（Feature evolution）</strong>：从初始化与优化的相互作用出发，揭示网络训练过程中激活尺度与内部分布式特征路径的演化规律。</li>
-<li><strong>归一化（Normalization）</strong>：引入 Layer Normalization 与 Batch Normalization，解决激活与梯度尺度失控及饱和非线性函数的梯度消失问题，并分析小批量依赖等工程细节。</li>
-<li><strong>正则化（Regularization）</strong>：从过参数化模型的泛化谜题出发，区分隐式正则化与显式正则化，从特征演化视角剖析 $\ell_2$ 正则化（权重衰减）与 Dropout 的机理及局限。</li>
-<li><strong>优化、初始化、归一化与正则化的相互作用（Interaction of optimization, initialization, normalization, regularization）</strong>：以 BatchNorm 为典型案例，回溯学术界对其底层机理的数次认知反转，总结深度学习系统工程的科学方法论。</li>
+<li><strong>特征演化</strong>（Feature evolution）</li>
+<li><strong>归一化</strong>（Normalization）</li>
+<li><strong>正则化</strong>（Regularization）</li>
+<li><strong>优化、初始化、归一化与正则化的相互作用</strong>（Interaction of optimization, initialization, normalization, regularization）</li>
 </ol>
 <hr>
-<h3 id="slide-03-主题聚焦特征演化feature-evolution">Slide 03 · 主题聚焦：特征演化（Feature evolution）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-03.jpg" alt="Slide 03：Outline——高亮“特征演化（Feature evolution）”" loading="lazy" /><figcaption>Slide 03：Outline——高亮“特征演化（Feature evolution）”</figcaption></figure>
-<p>大纲首先高亮第一部分：<strong>特征演化（Feature evolution）</strong>。本节先从上一讲权重初始化的遗留问题切入，探讨初始化与优化动态之间的关系——不良的初始化尺度究竟能否在优化过程中自行修复？其尺度效应又会在训练过程中持续多久？（注：第 16–20 页和第 23–29 页将在正则化语境下进一步展开神经网络内部的分布式特征演化图景。）</p>
+<h3 id="slide-03-大纲导引特征演化">Slide 03 · 大纲导引：特征演化</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-03.jpg" alt="Slide 03：Outline——高亮特征演化（Feature evolution）" loading="lazy" /><figcaption>Slide 03：Outline——高亮特征演化（Feature evolution）</figcaption></figure>
+<p>本页大纲将第一项 <strong>特征演化</strong>（Feature evolution）高亮为黑色，其余三项灰显，引出网络训练过程中激活尺度与内部特征表示如何随优化演化的讨论。（注：讲义在接下来的 Slides 5–6 中先从初始化与优化的动力学切入，随后在 Slides 16–20 与 Slides 23–29 中通过神经网络通路图详细展开分布式特征演化过程。）</p>
 <hr>
-<h3 id="slide-04-主题聚焦归一化normalization">Slide 04 · 主题聚焦：归一化（Normalization）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-04.jpg" alt="Slide 04：Outline——高亮“归一化（Normalization）”" loading="lazy" /><figcaption>Slide 04：Outline——高亮“归一化（Normalization）”</figcaption></figure>
-<p>大纲高亮第二部分：<strong>归一化（Normalization）</strong>。紧接初始化与优化的讨论，当权重初始化与训练动态导致层间激活尺度不再保持一致时，我们将顺理成章地引入显式归一化层来直接约束每一层的激活分布。</p>
+<h3 id="slide-04-大纲导引归一化">Slide 04 · 大纲导引：归一化</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-04.jpg" alt="Slide 04：Outline——高亮归一化（Normalization）" loading="lazy" /><figcaption>Slide 04：Outline——高亮归一化（Normalization）</figcaption></figure>
+<p>本页大纲将第二项 <strong>归一化</strong>（Normalization）高亮为黑色，其余三项灰显，正式进入初始化尺度失效问题及显式归一化层设计的讨论。</p>
 <hr>
-<h2 id="二初始化与优化的博弈slides-56">二、初始化与优化的博弈（Slides 5–6）</h2>
-<h3 id="slide-05-不良初始化无法被普通-sgd-修复">Slide 05 · 不良初始化无法被普通 SGD 修复</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-05.jpg" alt="Slide 05：Initialization vs. optimization——50 层 ReLU 网络在不同初始化方差下的激活范数与梯度范数对比" loading="lazy" /><figcaption>Slide 05：Initialization vs. optimization——50 层 ReLU 网络在不同初始化方差下的激活范数与梯度范数对比</figcaption></figure>
-<p>假设我们对深度 ReLU 网络的每一层权重采用高斯初始化：</p>
+<h2 id="二初始化与优化slides-56">二、初始化与优化（Slides 5–6）</h2>
+<h3 id="slide-05-初始化与优化不良初始化无法被标准-sgd-修复">Slide 05 · 初始化与优化：不良初始化无法被标准 SGD 修复</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-05.jpg" alt="Slide 05：Initialization vs. optimization——50 层 ReLU 网络在三种初始化方差下的激活范数与梯度范数对比" loading="lazy" /><figcaption>Slide 05：Initialization vs. optimization——50 层 ReLU 网络在三种初始化方差下的激活范数与梯度范数对比</figcaption></figure>
+<p>假设我们按如下高斯分布初始化深度网络的权重：</p>
 <p>\[
 W_i \sim \mathcal{N}\!\left(0, \frac{c}{n}\right), \quad \text{其中（对于 ReLU 网络）}\; c \neq 2\dots
 \]</p>
-<p><strong>核心问题</strong>：初始权重的尺度难道不会在几轮优化迭代之后就被“自动修复（fixed）”吗？</p>
+<p><strong>核心问题</strong>：经过几轮优化迭代之后，初始权重的尺度难道不会被“自动修复”吗？（原文：<code>Won't the [the] scale of the initial weights be &quot;fixed&quot; after a few iterations of optimization?</code>）</p>
 <ul>
-<li><strong>答案是否定的（No!）</strong> 一个权重初始化选择不当的深度网络，<strong>永远无法训练起来</strong>（至少在使用标准 Vanilla SGD 时如此）。</li>
+<li><strong>不会！</strong> 一个权重初始化选择不当的深度网络<strong>永远</strong>无法训练起来（至少在使用标准 Vanilla SGD 时如此）。</li>
 </ul>
-<p>下方两幅实证曲线图对比了 50 层全连接 ReLU 网络在三种初始化方差下的各层前向激活范数（左图，<code>Activation norm</code> vs. <code>Layer</code> $0\text{–}50$）与反向梯度范数（右图，<code>Gradient norm</code> vs. <code>Layer</code> $0\text{–}50$）：</p>
+<p>下方两幅实验曲线图展示了 50 层 ReLU 网络（横轴 <code>Layer</code> 为 $0\text{–}50$）在三种初始化方差下的前向激活范数（左图：<code>Activation norm</code>，对数纵轴 $10^{-2}$ 至 $10^3$）与反向梯度范数（右图：<code>Gradient norm</code>，对数纵轴 $10^{-8}$ 至 $10^4$），并在右侧给出训练结果结论：</p>
 <ul>
-<li><strong>$\sigma^2 = 3/n \implies \text{NaN}$（绿色曲线）</strong>：随着网络深度从第 1 层增至第 50 层，前向激活范数呈指数级爆炸（突破 $10^3$），反向梯度范数维持在 $10^4$ 以上，训练立即数值溢出变为 <code>NaN</code>。</li>
-<li><strong>$\sigma^2 = 2/n \implies \text{Works}$（橙色曲线）</strong>：Kaiming 初始化使各层激活范数稳定在 $10^1\text{–}10^2$ 之间，各层梯度范数平稳维持在 $10^0$ 附近，网络能够正常训练。</li>
-<li><strong>$\sigma^2 = 1/n \implies \text{No progress}$（蓝色曲线）</strong>：激活范数随层数指数级衰减（在第 50 层跌至 $10^{-2}$ 以下），梯度范数整体塌缩至 $10^{-8}$ 量级，参数更新停滞不前（无任何训练进展）。</li>
+<li><strong>绿色曲线</strong>（$\sigma^2 = 3/n \implies \text{NaN}$）：前向激活范数随层深呈锯齿状指数增长并突破 $10^3$，各层梯度范数维持在 $10^4$ 以上，训练直接数值溢出为 <code>NaN</code>。</li>
+<li><strong>橙色曲线</strong>（$\sigma^2 = 2/n \implies \text{Works}$）：Kaiming 初始化使各层激活范数稳定在 $10^1\text{–}10^2$ 之间，各层梯度范数平稳维持在 $10^0$ 附近，网络可以正常训练。</li>
+<li><strong>蓝色曲线</strong>（$\sigma^2 = 1/n \implies \text{No progress}$）：前向激活范数随层深指数衰减并在第 50 层跌破 $10^{-2}$，各层梯度范数塌缩至 $10^{-8}$ 量级，训练几乎毫无进展。</li>
 </ul>
 <hr>
-<h3 id="slide-06-初始化的尺度效应贯穿整个训练过程">Slide 06 · 初始化的尺度效应贯穿整个训练过程</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-06.jpg" alt="Slide 06：Initialization vs. optimization——训练至 MNIST 5% 误差前后的激活范数、梯度范数与权重方差对比" loading="lazy" /><figcaption>Slide 06：Initialization vs. optimization——训练至 MNIST 5% 误差前后的激活范数、梯度范数与权重方差对比</figcaption></figure>
-<p>然而，问题比“能否启动训练”更加根本：<strong>即使网络最终成功完成训练，初始化时存在的效应与尺度差异仍会在整个训练过程中持续存在（persist throughout training）</strong>。</p>
-<p>在对比实验中，我们将三个较为接近的初始化方差 $\sigma^2 = 1.7/n$（蓝线）、$\sigma^2 = 2/n$（橙线）与 $\sigma^2 = 2.3/n$（绿线）分别在 MNIST 数据集上训练至 <strong>5% 测试误差</strong>（图中右侧红色弯箭头标注：<code>Train to 5% error on MNIST</code>），对比训练前（上排三图）与训练后（下排三图）50 层网络的三个统计量：</p>
+<h3 id="slide-06-初始化与优化初始尺度效应贯穿整个训练过程">Slide 06 · 初始化与优化：初始尺度效应贯穿整个训练过程</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-06.jpg" alt="Slide 06：Initialization vs. optimization——50 层网络训练至 MNIST 5% 误差前后的激活范数、梯度范数与权重方差对比" loading="lazy" /><figcaption>Slide 06：Initialization vs. optimization——50 层网络训练至 MNIST 5% 误差前后的激活范数、梯度范数与权重方差对比</figcaption></figure>
+<p>然而，问题比“能否启动训练”更加根本：<strong>即使网络成功完成训练，初始化时存在的效应与尺度也会在整个训练过程中持续存在</strong>（原文强调 <em>persist</em>）。</p>
+<p>本页通过上下两排共 6 幅子图（右侧橙色弯箭头标注 <code>Train to 5% error on MNIST</code>，即在 MNIST 上训练至 5% 误差），对比了三种较接近的初始化方差 $\sigma^2 = 1.7/n$（蓝线）、$\sigma^2 = 2/n$（橙线）与 $\sigma^2 = 2.3/n$（绿线）在 50 层网络训练前后的统计量变化：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th style="text-align:left">观察指标</th>
+<th style="text-align:left">纵轴指标</th>
 <th style="text-align:left">训练前（上排：初始化时刻）</th>
 <th style="text-align:left">训练后（下排：训练至 MNIST 5% 误差）</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="text-align:left"><strong>激活范数（Activation norm）</strong></td>
-<td style="text-align:left">$2.3/n$ 随层数上升，$2/n$ 保持平稳，$1.7/n$ 随层数下降</td>
-<td style="text-align:left">三条曲线整体均向上倾斜，但 $2.3/n > 2/n > 1.7/n$ 的相对高低层级依然保持不变</td>
+<td style="text-align:left"><strong>激活范数</strong>（<code>Activation norm</code>）</td>
+<td style="text-align:left">绿线（$2.3/n$）随层深上升超过 $10^2$，橙线（$2/n$）近似水平，蓝线（$1.7/n$）随层深持续下降</td>
+<td style="text-align:left">三条曲线均随层深呈锯齿状上升，但 $2.3/n > 2/n > 1.7/n$ 的相对排序依然清晰保留</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>梯度范数（Gradient norm）</strong></td>
-<td style="text-align:left">$2.3/n > 2/n > 1.7/n$，跨层呈近似水平分布</td>
-<td style="text-align:left">三条曲线在深层均有回落，但 $1.7/n$ 的梯度范数在中间层仍显著低于 $2.3/n$</td>
+<td style="text-align:left"><strong>梯度范数</strong>（<code>Gradient norm</code>）</td>
+<td style="text-align:left">三条曲线跨层近似水平，绿线高于 $10^1$，橙线位于 $10^{-1}$ 与 $10^1$ 之间，蓝线低于 $10^{-1}$</td>
+<td style="text-align:left">三条曲线在浅层高于 $10^0$、向深层回落，蓝线（$1.7/n$）在中间层（第 20–40 层）仍明显低于橙线与绿线</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>权重方差（Weight variance，乘以 $n$）</strong></td>
-<td style="text-align:left">严格位于 $2.3$、$2.0$、$1.7$ 三条水平线上</td>
-<td style="text-align:left"><strong>几乎原封不动地停留在 $2.3$、$2.0$、$1.7$ 三条水平线上！</strong></td>
+<td style="text-align:left"><strong>权重方差</strong>（<code>Weight variance</code>，纵轴刻度 $1.7 / 2.0 / 2.3$）</td>
+<td style="text-align:left">三条曲线分别围绕 $2.3$、$2.0$、$1.7$ 做微小水平波动</td>
+<td style="text-align:left">三条曲线几乎原封不动地停留在 $2.3$、$2.0$、$1.7$ 三条水平线上</td>
 </tr>
 </tbody>
 </table></div>
-<p>这表明：标准的优化过程并不会抹平不同初始化留下的权重尺度烙印；权重初始化决定了网络在整个优化轨迹中所处的尺度流形。</p>
+<p>实验表明，标准优化过程并不会抹平不同初始化留下的权重方差与尺度差异；初始化的尺度烙印会一直延续到训练收敛之后。</p>
 <hr>
-<h2 id="三归一化normalizationslides-713">三、归一化（Normalization，Slides 7–13）</h2>
-<h3 id="slide-07-归一化动机用计算层固定激活分布">Slide 07 · 归一化动机：用计算层“固定”激活分布</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-07.jpg" alt="Slide 07：Normalization——引入显式归一化层固定激活统计量的动机" loading="lazy" /><figcaption>Slide 07：Normalization——引入显式归一化层固定激活统计量的动机</figcaption></figure>
+<h2 id="三归一化slides-713">三、归一化（Slides 7–13）</h2>
+<h3 id="slide-07-归一化的动机直接用计算层固定激活统计量">Slide 07 · 归一化的动机：直接用计算层固定激活统计量</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-07.jpg" alt="Slide 07：Normalization——添加计算层以固定激活归一化的核心动机" loading="lazy" /><figcaption>Slide 07：Normalization——添加计算层以固定激活归一化的核心动机</figcaption></figure>
 <ul>
-<li>初始化对训练至关重要，<strong>并且</strong>它在训练过程中还可能不断变化，从而不再在各层之间或不同网络之间保持“一致（consistent）”。</li>
-<li>但请记住，深度网络中的一个“层（layer）”可以是<strong>任意计算操作</strong>……</li>
-<li>……那我们干脆直接在网络中添加专门的计算层，将激活值的归一化统计量“固定（fix）”成我们想要的任何分布！</li>
+<li>初始化对训练至关重要，<strong>并且</strong>它还可能在训练过程中发生变化，从而不再在各层之间或不同网络之间保持“一致”。</li>
+<li>但请记住，深度网络中的一个“层”可以是<strong>任意计算操作</strong>……</li>
+<li>……那我们干脆直接添加专门的计算层，把激活值的归一化形态“固定”成我们想要的任何样子！</li>
 </ul>
 <hr>
-<h3 id="slide-08-批归一化与层归一化矩阵视角下的归一化轴向">Slide 08 · 批归一化与层归一化：矩阵视角下的归一化轴向</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-08.jpg" alt="Slide 08：Batch and layer normalization——矩阵按行（LayerNorm）与按列（BatchNorm）归一化示意图" loading="lazy" /><figcaption>Slide 08：Batch and layer normalization——矩阵按行（LayerNorm）与按列（BatchNorm）归一化示意图</figcaption></figure>
-<p>设第 $i+1$ 层的批处理激活矩阵为 $\hat{Z}_{(i+1)} \in \mathbb{R}^{m \times d}$，其中每一<strong>行</strong>对应一个训练样本（共 $m$ 个样本），每一<strong>列</strong>对应一个特征维度（共 $d$ 个特征）。从矩阵的两个正交维度来看，存在两种最直接的归一化轴向：</p>
+<h3 id="slide-08-批归一化与层归一化按行与按列的矩阵视图">Slide 08 · 批归一化与层归一化：按行与按列的矩阵视图</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-08.jpg" alt="Slide 08：Batch and layer normalization——激活矩阵按行归一化（LayerNorm）与按列归一化（BatchNorm）示意图" loading="lazy" /><figcaption>Slide 08：Batch and layer normalization——激活矩阵按行归一化（LayerNorm）与按列归一化（BatchNorm）示意图</figcaption></figure>
+<p>图中给出两个相同的 $6 \times 6$ 批处理激活矩阵 $\hat{Z}_{(i+1)}$（行对应小批量中的不同样本，列对应不同的特征维度），直观对比两种归一化轴向：</p>
 <ul>
-<li><strong>左图——Layer Normalization（层归一化）</strong>：橙色高亮首行并沿横向箭头标注 <code>Normalize (layer norm)</code>，表示对矩阵的每一<strong>行</strong>（单个样本的所有特征）执行归一化。</li>
-<li><strong>右图——Batch Normalization（批归一化）</strong>：橙色高亮最右列并沿纵向箭头标注 <code>Normalize (batch norm)</code>，表示对矩阵的每一<strong>列</strong>（同一特征通道在整个小批量所有样本上的激活）执行归一化。</li>
+<li><strong>左图</strong>：首行以橙色高亮并配有向右的水平箭头，标注 <code>Normalize (layer norm)</code>——对矩阵的<strong>每一行</strong>（单个样本的全部特征）执行归一化，即<strong>层归一化</strong>（Layer Normalization）。</li>
+<li><strong>右图</strong>：最右列以橙色高亮并配有向下的垂直箭头，标注 <code>Normalize (batch norm)</code>——对矩阵的<strong>每一列</strong>（同一特征维度跨整个小批量所有样本）执行归一化，即<strong>批归一化</strong>（Batch Normalization）。</li>
 </ul>
 <hr>
-<h3 id="slide-09-饱和非线性激活函数logistic-sigmoid-的梯度困境">Slide 09 · 饱和非线性激活函数：Logistic Sigmoid 的梯度困境</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-09.jpg" alt="Slide 09：Saturating nonlinearity: the logistic sigmoid——Sigmoid 响应区与饱和区梯度分布" loading="lazy" /><figcaption>Slide 09：Saturating nonlinearity: the logistic sigmoid——Sigmoid 响应区与饱和区梯度分布</figcaption></figure>
-<p><strong>饱和非线性函数：Logistic Sigmoid（Saturating nonlinearity: the logistic sigmoid）</strong></p>
-<p>较大的 $|x|$ 会将输出推向 $0$ 或 $1$ 的渐近边界，在这些区域曲线斜率消失，梯度停止反向流动：</p>
+<h3 id="slide-09-饱和非线性激活函数logistic-sigmoid">Slide 09 · 饱和非线性激活函数：Logistic Sigmoid</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-09.jpg" alt="Slide 09：Saturating nonlinearity: the logistic sigmoid——Sigmoid 函数与导数曲线的响应区与饱和区分布" loading="lazy" /><figcaption>Slide 09：Saturating nonlinearity: the logistic sigmoid——Sigmoid 函数与导数曲线的响应区与饱和区分布</figcaption></figure>
+<p><strong>标题</strong>：Saturating nonlinearity: the logistic sigmoid（饱和非线性函数：Logistic Sigmoid）</p>
+<p><strong>副标题</strong>：较大的 $|x|$ 会将输出推向 $0$ 或 $1$，在这些区域斜率消失，梯度停止流动。</p>
+<p>图像横轴为前激活值 <code>pre-activation x</code>（范围 $-10$ 至 $10$），纵轴范围为 $0.00$ 至 $1.00$（在 $0.00$ 与 $1.00$ 处绘有水平渐近虚线，在 $x=0$ 处绘有垂直参考线），展示了 Sigmoid 函数（蓝色实线）及其导数（橙色虚线）：</p>
 <p>\[
 \sigma(x) = \frac{1}{1 + e^{-x}}, \qquad \sigma'(x) = \sigma(x)\bigl(1 - \sigma(x)\bigr)
 \]</p>
-<p>横轴为前激活值（<code>pre-activation x</code>，范围 $-10$ 至 $10$），图像明确划分出两个关键数值区间：</p>
+<p>图中明确标出两个关键工作区域：</p>
 <ul>
-<li><strong>响应区（Responsive region，约 $x \in (-4, 4)$）</strong>：蓝色实线 $\sigma(x)$ 平滑上升，橙色虚线导数 $\sigma'(x)$ 显著非零，并在 $x = 0$ 处取得最大梯度 <code>max gradient = 0.25</code>。</li>
-<li><strong>饱和区（Saturated，两侧浅红阴影区域 $|x| > 4$）</strong>：输出趋于平坦（<code>output flat</code>），导数趋近于零（<code>gradient ≈ 0</code>），反向传播梯度停止流动（梯度消失）。</li>
+<li><strong>响应区</strong>（<code>Responsive region</code>，中间白色区域，约 $-4 < x < 4$）：函数输出随 $x$ 显著变化，导数 $\sigma'(x)$ 明显非零，并在 $x = 0$ 处取得橙色圆点标注的峰值 <code>max gradient = 0.25</code>。</li>
+<li><strong>饱和区</strong>（<code>Saturated</code>，左右两侧浅红阴影区域，$x < -4$ 与 $x > 4$）：两侧均标注 <code>output flat, gradient ≈ 0</code>（输出平坦，梯度近似为零），激活进入该区域后反向传播梯度几乎完全中断。</li>
 </ul>
-<p>因此，通过归一化将每层进入非线性激活函数的激活值控制在零均值、单位方差的合理尺度内，对于防止神经元陷入饱和区至关重要。</p>
+<p>因此，借助归一化将前激活值稳定在零均值、单位方差附近，对避免神经元落入饱和区至关重要。</p>
 <hr>
-<h3 id="slide-10-层归一化layer-normalization数学定义">Slide 10 · 层归一化（Layer Normalization）数学定义</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-10.jpg" alt="Slide 10：Layer normalization——LayerNorm 数学公式与仿射参数说明" loading="lazy" /><figcaption>Slide 10：Layer normalization——LayerNorm 数学公式与仿射参数说明</figcaption></figure>
-<p><strong>第一个思路</strong>：在每一层对单个样本的激活值执行归一化，使其均值为 $0$、方差为 $1$，这被称为<strong>层归一化（layer normalization）</strong>：</p>
+<h3 id="slide-10-层归一化layer-normalization数学形式">Slide 10 · 层归一化（Layer Normalization）数学形式</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-10.jpg" alt="Slide 10：Layer normalization——LayerNorm 前向公式与可学习仿射参数说明" loading="lazy" /><figcaption>Slide 10：Layer normalization——LayerNorm 前向公式与可学习仿射参数说明</figcaption></figure>
+<p><strong>第一个思路</strong>：在每一层将激活值归一化为零均值和单位方差（mean zero and variance one）；这被称为<strong>层归一化</strong>（layer normalization）：</p>
 <p>\[
 \hat{z}_{i+1} = \sigma_i\!\left(W_i^T z_i + b_i\right)
 \]</p>
 <p>\[
 z_{i+1} = \frac{\hat{z}_{i+1} - \mathbf{E}[\hat{z}_{i+1}]}{\left(\mathbf{Var}[\hat{z}_{i+1}] + \epsilon\right)^{1/2}}
 \]</p>
-<p>其中 $\mathbf{E}[\hat{z}_{i+1}]$ 与 $\mathbf{Var}[\hat{z}_{i+1}]$ 均是对单个样本的激活向量 $\hat{z}_{i+1}$ 的全部特征分量求均值与方差，$\epsilon > 0$ 为数值稳定性常数。</p>
+<p>其中 $\mathbf{E}[\hat{z}_{i+1}]$ 和 $\mathbf{Var}[\hat{z}_{i+1}]$ 在单个样本激活向量 $\hat{z}_{i+1}$ 的全部特征维度上计算，$\epsilon > 0$ 用于避免除零并保证数值稳定。</p>
 <ul>
-<li><strong>附加可学习参数</strong>：在工程实践中，通常还会为归一化后的每一项增加一个可学习的标量缩放权重（$\gamma$）与偏置（$\beta$）。需要注意的是，这种仿射变换只有在特定位置下才会真正改变层的表达能力（例如，当我们将归一化放在非线性激活函数<strong>之前</strong>而不是之后时）。</li>
+<li><strong>附加标量权重与偏置</strong>：实践中通常还会为每一维额外引入一个可学习的标量缩放权重与偏置项（需要注意的是，只有在某些结构位置下这才会真正改变网络的表征能力，例如当我们将归一化放在非线性激活函数<strong>之前</strong>而不是之后时）。</li>
 </ul>
 <hr>
-<h3 id="slide-11-layernorm-实证效果与全连接网络中的局限性">Slide 11 · LayerNorm 实证效果与全连接网络中的局限性</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-11.jpg" alt="Slide 11：LayerNorm illustration——50 层网络加入 LayerNorm 后的激活范数与梯度范数曲线及局限性" loading="lazy" /><figcaption>Slide 11：LayerNorm illustration——50 层网络加入 LayerNorm 后的激活范数与梯度范数曲线及局限性</figcaption></figure>
+<h3 id="slide-11-layernorm-实证效果与标准全连接网络的局限">Slide 11 · LayerNorm 实证效果与标准全连接网络的局限</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-11.jpg" alt="Slide 11：LayerNorm illustration——50 层网络加入 LayerNorm 后的激活范数与梯度范数曲线及实践局限" loading="lazy" /><figcaption>Slide 11：LayerNorm illustration——50 层网络加入 LayerNorm 后的激活范数与梯度范数曲线及实践局限</figcaption></figure>
 <ul>
-<li>如曲线所示，LayerNorm“修复”了各层激活范数剧烈变化的问题（这显而易见）：
-<ul>
-<li><strong>左图（<code>Activation norm (before norm layer)</code> vs. <code>Layer</code>）</strong>：在 $\sigma^2 \in \{1/n, 2/n, 3/n\}$ 三种初始化下，虽然在进入归一化层之前的激活范数仍呈现小幅锯齿波动，但所有层的范数都被牢牢限制在 $10^2$ 附近的窄带内，不再随深度指数爆炸或衰减。</li>
-<li><strong>右图（<code>Gradient norm</code> vs. <code>Layer</code>）</strong>：三种不同初始化对应的梯度范数曲线几乎完全重合，从浅层约 $10^1$ 平滑衰减至第 50 层约 $10^0$。</li>
+<li>（显而易见地）LayerNorm“修复”了各层激活范数剧烈变化的问题。</li>
 </ul>
+<p>中部两幅曲线图对比了 50 层网络在 $\sigma^2 = 1/n$（蓝线）、$\sigma^2 = 2/n$（橙线）与 $\sigma^2 = 3/n$（绿线）三种初始化下加入 LayerNorm 后的表现：</p>
+<ul>
+<li>
+<p><strong>左图</strong>（<code>Activation norm (before norm layer)</code> vs. <code>Layer</code> $0\text{–}50$）：尽管前几层存在短暂回落，且归一化层之前的激活范数随层深呈现规则的锯齿状周期波动，但三条曲线都被稳定约束在 $10^2$ 附近的有限区间内，彻底消除了随深度指数爆炸或衰减的现象。</p>
 </li>
-<li><strong>实践中的局限性</strong>：尽管如此，在实践中对于标准的全连接网络（standard FCN），<strong>加入 LayerNorm 后反而更难将网络训练到很低的损失</strong>——原因在于<strong>不同样本激活向量的相对范数本身就是一个很有用的判别特征（relative norms of examples are a useful discriminative feature）</strong>，而逐样本归一化会直接消除样本间的绝对幅值差异。</li>
+<li>
+<p><strong>右图</strong>（<code>Gradient norm</code> vs. <code>Layer</code> $0\text{–}50$）：三种不同初始化方差对应的梯度范数曲线几乎重合，均从浅层略高于 $10^1$ 平滑下降至第 50 层的 $10^0$ 附近。</p>
+</li>
+<li>
+<p><strong>实践中的局限</strong>：对于标准全连接网络（standard FCN），加入 LayerNorm 后在实践中反而<strong>更难</strong>将网络训练到很低的损失值——原因是<strong>不同样本之间的相对范数本身就是一个很有用的判别特征</strong>（relative norms of examples are a useful discriminative feature），而逐样本归一化会直接抹除各样本激活向量的幅值差异。</p>
+</li>
 </ul>
 <hr>
-<h3 id="slide-12-批归一化batch-normalization矩阵推导">Slide 12 · 批归一化（Batch Normalization）矩阵推导</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-12.jpg" alt="Slide 12：Batch normalization——矩阵前向形式与按行/按列归一化对比" loading="lazy" /><figcaption>Slide 12：Batch normalization——矩阵前向形式与按行/按列归一化对比</figcaption></figure>
-<p><strong>一个看似古怪的想法</strong>：考虑全连接层在批处理模式下的矩阵前向更新形式：</p>
+<h3 id="slide-12-批归一化batch-normalization矩阵视角">Slide 12 · 批归一化（Batch Normalization）矩阵视角</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-12.jpg" alt="Slide 12：Batch normalization——批处理矩阵前向方程与按行/按列归一化对比" loading="lazy" /><figcaption>Slide 12：Batch normalization——批处理矩阵前向方程与按行/按列归一化对比</figcaption></figure>
+<p><strong>一个看似古怪的想法</strong>：考虑网络更新的批处理矩阵形式：</p>
 <p>\[
 \hat{Z}_{i+1} = \sigma_i\!\left(Z_i W_i + b_i^T\right)
 \]</p>
-<p>其中 $Z_i \in \mathbb{R}^{m \times d_i}$ 堆叠了一个小批量中的 $m$ 个样本。如前所示，Layer Normalization 等价于对矩阵 $\hat{Z}_{i+1}$ 的<strong>行（rows）</strong>进行归一化。</p>
-<p><strong>如果我们改为对它的列（columns）进行归一化呢？</strong> 这被称为<strong>批归一化（batch normalization）</strong>，因为我们是在<strong>整个小批量（over the minibatch）</strong>维度上对每个特征通道的激活值进行归一化。</p>
-<p>底部示意图再次直观对比了同一张激活矩阵上的两种归一化方向：左侧为按行归一化（LayerNorm），右侧为按列归一化（BatchNorm）。</p>
+<p>（其中 $Z_i$ 的每一行对应一个小批量样本，偏置行向量 $b_i^T$ 广播加到所有行上）。在此矩阵表示下，层归一化等价于对该矩阵的<strong>行</strong>（rows）执行归一化。</p>
+<p><strong>如果我们改为对它的列（columns）执行归一化呢？</strong> 这就称为<strong>批归一化</strong>（batch normalization），因为我们是在<strong>整个小批量</strong>（over the minibatch）维度上对每个特征通道的激活值执行归一化。</p>
+<p>页底再次并排给出矩阵 $\hat{Z}_{(i+1)}$ 的归一化示意图：左侧橙色高亮首行并标注 <code>Normalize (layer norm)</code>，右侧橙色高亮最右列并标注 <code>Normalize (batch norm)</code>。</p>
 <hr>
-<h3 id="slide-13-小批量依赖minibatch-dependence与推理期滑动平均">Slide 13 · 小批量依赖（Minibatch dependence）与推理期滑动平均</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-13.jpg" alt="Slide 13：Minibatch dependence——BatchNorm 的小批量依赖特性与测试阶段归一化公式" loading="lazy" /><figcaption>Slide 13：Minibatch dependence——BatchNorm 的小批量依赖特性与测试阶段归一化公式</figcaption></figure>
+<h3 id="slide-13-小批量依赖minibatch-dependence与推理期统计量">Slide 13 · 小批量依赖（Minibatch Dependence）与推理期统计量</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-13.jpg" alt="Slide 13：Minibatch dependence——BatchNorm 的小批量依赖问题与测试阶段滑动平均公式" loading="lazy" /><figcaption>Slide 13：Minibatch dependence——BatchNorm 的小批量依赖问题与测试阶段滑动平均公式</figcaption></figure>
 <ul>
-<li><strong>小批量依赖</strong>：BatchNorm 的一个古怪之处在于，它使得网络对<strong>单个样本的预测结果依赖于它所在的整个批次（entire batch）</strong>。这在模型部署推理时通常是不合理的（例如单样本在线推理时批次大小为 1，方差无法估计，且样本预测不应受同批其他输入影响）。</li>
-<li><strong>标准工程解法</strong>：在训练过程中，为每一层的所有特征通道计算均值与方差的<strong>滑动平均（running average）</strong>，记作 $\hat{\mu}_{i+1}$ 与 $\hat{\sigma}_{i+1}^2$；在测试（推理）阶段，不再统计当前测试批次，而是直接使用这两项累计统计量对第 $j$ 维特征进行归一化：</li>
+<li>BatchNorm 的一个古怪之处在于，它使得网络对<strong>每个样本的预测结果都依赖于其所在的整个批次</strong>（dependent on the entire batch）。</li>
+<li>常见解决方案是在训练阶段为每一层的所有特征计算均值和方差的<strong>滑动平均</strong>（running average），记作 $\hat{\mu}_{i+1}$ 与 $\hat{\sigma}_{i+1}^2$，并在测试（推理）阶段使用这两组固定统计量对第 $j$ 维特征执行归一化：</li>
 </ul>
 <p>\[
-(z_{i+1})_j = \frac{(\hat{z}_{i+1})_j - (\hat{\mu}_{i+1})_j}{\left((\hat{\sigma}_{i+1}^2)_j + \epsilon\right)^{1/2}}
+(z_{i+1})_j = \frac{(\hat{z}_{i+1})_j - (\hat{\mu}_{i+1})_j}{\bigl((\hat{\sigma}_{i+1}^2)_j + \epsilon\bigr)^{1/2}}
 \]</p>
 <hr>
 <h2 id="四正则化与特征演化slides-1429">四、正则化与特征演化（Slides 14–29）</h2>
-<h3 id="slide-14-主题聚焦正则化regularization">Slide 14 · 主题聚焦：正则化（Regularization）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-14.jpg" alt="Slide 14：Outline——高亮“正则化（Regularization）”" loading="lazy" /><figcaption>Slide 14：Outline——高亮“正则化（Regularization）”</figcaption></figure>
-<p>大纲高亮第三部分：<strong>正则化（Regularization）</strong>。接下来我们将从深度网络的过参数化悖论出发，借助分布式特征演化图景，深入剖析正则化的分类与经典方法。</p>
+<h3 id="slide-14-大纲导引正则化">Slide 14 · 大纲导引：正则化</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-14.jpg" alt="Slide 14：Outline——高亮正则化（Regularization）" loading="lazy" /><figcaption>Slide 14：Outline——高亮正则化（Regularization）</figcaption></figure>
+<p>本页大纲将第三项 <strong>正则化</strong>（Regularization）高亮为黑色，其余三项灰显，引出过参数化深度网络的泛化问题、分布式特征演化直觉以及各类显式与隐式正则化方法。</p>
 <hr>
-<h3 id="slide-15-深度网络的正则化与过参数化谜题">Slide 15 · 深度网络的正则化与过参数化谜题</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-15.jpg" alt="Slide 15：Regularization of deep networks——过参数化模型拟合能力与传统统计直觉的冲突" loading="lazy" /><figcaption>Slide 15：Regularization of deep networks——过参数化模型拟合能力与传统统计直觉的冲突</figcaption></figure>
+<h3 id="slide-15-深度网络的正则化与过参数化现象">Slide 15 · 深度网络的正则化与过参数化现象</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-15.jpg" alt="Slide 15：Regularization of deep networks——过参数化模型与传统统计泛化直觉的张力" loading="lazy" /><figcaption>Slide 15：Regularization of deep networks——过参数化模型与传统统计泛化直觉的张力</figcaption></figure>
 <ul>
-<li>通常情况下，深度神经网络（甚至包括你在作业中编写的简单两层网络）都是<strong>过参数化模型（overparameterized models）</strong>：它们包含的参数（权重）数量多于训练样本的数量。
+<li>通常而言，深度网络（甚至包括你在作业中编写的简单两层网络）都是<strong>过参数化模型</strong>（overparameterized models）：它们包含的参数（权重）数量多于训练样本的数量。
 <ul>
-<li>这在形式上（在满足少量假设的条件下）意味着它们有能力<strong>精确拟合（fit exactly）</strong>全部训练数据（使训练误差降为零）。</li>
+<li>这在形式上（在若干假设条件下）意味着它们有能力<strong>精确拟合</strong>（fit <em>exactly</em>）全部训练数据。</li>
 </ul>
 </li>
-<li>按照“传统”机器学习/统计学习理论的思维（附带若干重要的前提条件），这应当意味着模型会严重<strong>过拟合（overfit）</strong>训练集，而无法很好地泛化：
+<li>按照“传统”机器学习/统计学习思维（当然伴随一系列重要前提），这理应意味着模型会过拟合训练集，而无法良好泛化：
 <ul>
-<li>……但现实中它们往往能在测试样本上<strong>泛化得很好（generalize well）</strong>；</li>
-<li>……但也<strong>并非总是如此</strong>（许多规模更大的模型通常仍然会过拟合）。</li>
+<li>……但在现实中，它们在测试样本上确实能泛化得很好；</li>
+<li>……但也并非总是如此（许多规模更大的模型往往仍然会过拟合）。</li>
 </ul>
 </li>
 </ul>
 <hr>
 <h3 id="slide-16-什么是分布式特征表征">Slide 16 · 什么是分布式特征表征？</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-16.jpg" alt="Slide 16：What are distributed feature representations?——Cat、Dog、Car 的多神经元组合编码示意图" loading="lazy" /><figcaption>Slide 16：What are distributed feature representations?——Cat、Dog、Car 的多神经元组合编码示意图</figcaption></figure>
-<p>为了直观理解神经网络内部如何组织知识以及正则化如何起作用，本页展示了<strong>分布式特征表征（Distributed feature representations）</strong>的概念。图中用一列 4 个神经元节点来编码不同概念，涂色圆圈表示该神经元被激活：</p>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-16.jpg" alt="Slide 16：What are distributed feature representations?——Cat、Dog、Car 的四神经元分布式激活模式" loading="lazy" /><figcaption>Slide 16：What are distributed feature representations?——Cat、Dog、Car 的四神经元分布式激活模式</figcaption></figure>
+<p>本页用三组各含 4 个神经元节点（纵向排列的圆圈）的示意图展示<strong>分布式特征表征</strong>（distributed feature representations）的含义，涂色圆圈表示该神经元被激活，空白圆圈表示未激活：</p>
 <ul>
-<li><strong>“Cat”</strong>：第 2、4 个神经元激活（蓝色），第 1、3 个保持未激活；</li>
-<li><strong>“Dog”</strong>：第 1、2、4 个神经元激活（黄色），第 3 个保持未激活；</li>
-<li><strong>“Car”</strong>：第 1、3 个神经元激活（洋红色），第 2、4 个保持未激活。</li>
+<li><strong><code>“Cat”</code></strong>（左列）：第 2、4 个神经元激活（蓝色），第 1、3 个保持未激活。</li>
+<li><strong><code>“Dog”</code></strong>（中列）：第 1、2、4 个神经元激活（黄色），第 3 个保持未激活。</li>
+<li><strong><code>“Car”</code></strong>（右列）：第 1、3 个神经元激活（洋红色），第 2、4 个保持未激活。</li>
 </ul>
-<p>由此可见，神经元的表征不是“一个神经元对应一个独立类别”的局部编码，而是通过<strong>共享与组合不同的子特征神经元</strong>来表示不同类别（例如第 1 个神经元同时参与 Dog 与 Car，第 2、4 个神经元同时参与 Cat 与 Dog）。</p>
+<p>与“一个神经元专职代表一个类别”的局部表示不同，分布式表征通过跨神经元共享与组合子特征来编码概念——例如第 2、4 个神经元同时参与编码 Cat 和 Dog，第 1 个神经元同时参与编码 Dog 和 Car。</p>
 <hr>
-<h3 id="slide-17-神经网络如何开始学习输入分辨率与误差分辨率梯度">Slide 17 · 神经网络如何开始学习：输入分辨率与误差分辨率梯度</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-17.jpg" alt="Slide 17：How neural networks start to learn: Initial features——网络跨层的输入分辨率与误差分辨率示意图" loading="lazy" /><figcaption>Slide 17：How neural networks start to learn: Initial features——网络跨层的输入分辨率与误差分辨率示意图</figcaption></figure>
-<p>本图建立了一个 $4 \times 7$ 的多层神经元网格来刻画神经网络的学习起始动力学：最左侧为输入端（<code>Inputs</code>），最右侧为输出端（含目标类别 <code>Dog</code>）与误差/损失（<code>Error/Loss</code>）。网络中存在两个方向相反的分辨率梯度：</p>
+<h3 id="slide-17-神经网络如何开始学习初始特征初始空网与双向分辨率">Slide 17 · 神经网络如何开始学习：初始特征（初始空网与双向分辨率）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-17.jpg" alt="Slide 17：How neural networks start to learn: Initial features——4×7 神经元网格与输入分辨率、误差分辨率方向示意图" loading="lazy" /><figcaption>Slide 17：How neural networks start to learn: Initial features——4×7 神经元网格与输入分辨率、误差分辨率方向示意图</figcaption></figure>
+<p>图中构建了一个 $4 \times 7$ 的多层神经元网格（7 列代表从输入层到输出层的 7 个层级，每层 4 个神经元圆圈），左侧标注 <code>Inputs</code>（输入），右侧第 2 行输出节点旁标注目标类别 <code>Dog</code>，最右侧标注 <code>Error/Loss</code>（误差/损失）。网络两端存在两个方向相反的分辨率梯度：</p>
 <ul>
-<li><strong>输入分辨率（<code>Input resolution</code>）</strong>：顶部箭头从左向右由 <strong>High（高）$\to$ Medium（中）$\to$ Low（低）</strong> 递减，表明浅层保留丰富的原始输入细节，越向深层信息越抽象。</li>
-<li><strong>误差分辨率（<code>Error resolution</code>）</strong>：底部箭头从右向左由 <strong>High（高）$\to$ Medium（中）$\to$ Low（低）</strong> 递减，表明靠近损失函数的深层能接收到清晰、针对特定类别的强误差信号，而浅层接收到的误差信号经过多层混合后变得模糊。</li>
-<li><strong>图例 <code>Error size</code></strong>：右上角用橙色代表 <strong>High（高误差幅值）</strong>，蓝色代表 <strong>Low（低误差幅值）</strong>。在初始时刻，连接通路尚未成形。</li>
+<li><strong>输入分辨率</strong>（<code>Input resolution</code>，顶部向右箭头）：从左至右由 <code>High</code>（高）$\to$ <code>Medium</code>（中）$\to$ <code>Low</code>（低）递减，表示靠近输入端的浅层保留高分辨率原始输入细节，越向深层信息越抽象。</li>
+<li><strong>误差分辨率</strong>（<code>Error resolution</code>，底部向左箭头）：从右至左由 <code>High</code>（高）$\to$ <code>Medium</code>（中）$\to$ <code>Low</code>（低）递减，表示靠近损失函数的深层接收到高分辨率的明确误差信号，而误差反向传回浅层时变得模糊。</li>
+<li><strong>图例</strong>（<code>Error size</code>，右上角）：橙色方框代表 <code>High</code>（高误差幅值），蓝色方框代表 <code>Low</code>（低误差幅值）。</li>
 </ul>
+<p>此时为训练起始状态，网络中尚未形成任何特征通路。</p>
 <hr>
-<h3 id="slide-18-神经网络如何开始学习形成第一条初始特征通路">Slide 18 · 神经网络如何开始学习：形成第一条初始特征通路</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-18.jpg" alt="Slide 18：How neural networks start to learn: Initial features——Dog 类别首条初始特征通路的形成" loading="lazy" /><figcaption>Slide 18：How neural networks start to learn: Initial features——Dog 类别首条初始特征通路的形成</figcaption></figure>
-<p>训练启动后，以识别 <strong>Dog</strong> 类别为例，网络逐渐建立起第一条端到端的初始特征连接：</p>
+<h3 id="slide-18-神经网络如何开始学习初始特征首条-dog-通路形成">Slide 18 · 神经网络如何开始学习：初始特征（首条 Dog 通路形成）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-18.jpg" alt="Slide 18：How neural networks start to learn: Initial features——Dog 类别首条端到端特征通路的形成与误差幅值分布" loading="lazy" /><figcaption>Slide 18：How neural networks start to learn: Initial features——Dog 类别首条端到端特征通路的形成与误差幅值分布</figcaption></figure>
+<p>在相同 $4 \times 7$ 网格与双分辨率坐标系下，网络率先为 <code>Dog</code> 类别建立起第一条端到端的初始特征通路，从输入端第 2 行第 1 列出发，贯通至右侧 <code>Dog</code> 输出节点（第 2 行第 7 列）：</p>
 <ul>
-<li><strong>右侧深层段（橙色，High error size）</strong>：靠近输出与误差端承受着高强度的梯度误差信号，率先驱动深层连接快速收敛，指向 “Dog” 输出节点；</li>
-<li><strong>左侧浅层段（蓝色，Low error size）</strong>：靠近输入端虽然误差信号较小且分辨率较低，但仍在持续微调并与深层特征在中间层节点汇合对接，打通从 <code>Inputs</code> 到 <code>Dog</code> 的第一条初始特征通路。</li>
-</ul>
-<hr>
-<h3 id="slide-19-每个类别建立一条初始特征通路">Slide 19 · 每个类别建立一条初始特征通路</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-19.jpg" alt="Slide 19：One initial feature for each class——Cat、Dog、Car、Rug 四类各自的初始特征通路" loading="lazy" /><figcaption>Slide 19：One initial feature for each class——Cat、Dog、Car、Rug 四类各自的初始特征通路</figcaption></figure>
-<p>随着训练继续，输出端的四个类别 <strong>Cat</strong>、<strong>Dog</strong>、<strong>Car</strong>、<strong>Rug</strong> 各自都在网络中建立了一条初始特征路径：</p>
-<ul>
-<li><strong>图例说明</strong>：右上角紫红色代表 <strong>New feature（新特征）</strong>，蓝色代表 <strong>Old feature（旧特征）</strong>。</li>
-<li><strong>特征共享萌芽</strong>：在已有的蓝色 <strong>Dog</strong> 旧特征路径基础上，<strong>Cat</strong>、<strong>Car</strong> 与 <strong>Rug</strong> 分别长出了各自的紫红色新特征路径，并且在中间隐藏层的神经元节点处自然出现了路径交汇与共享（例如第 2 列与第 4 列节点）。</li>
+<li><strong>左半段（蓝色，<code>Low</code> 误差幅值）</strong>：从（第 2 行，第 1 列）经（第 2 行，第 2 列）、（第 2 行，第 3 列）向下延伸至（第 3 行，第 4 列）。靠近输入端时误差幅值较小、误差分辨率较低。</li>
+<li><strong>右半段（橙色，<code>High</code> 误差幅值）</strong>：从（第 3 行，第 4 列）经（第 3 行，第 5 列）向上升至（第 2 行，第 6 列）并抵达（第 2 行，第 7 列）的 <code>Dog</code> 输出节点。靠近 <code>Error/Loss</code> 端承受高强度的误差信号，驱动深层特征快速成型并与浅层对接。</li>
 </ul>
 <hr>
-<h3 id="slide-20-克服特征竞争overcoming-feature-competition">Slide 20 · 克服特征竞争（Overcoming feature competition）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-20.jpg" alt="Slide 20：Overcoming feature competition——从旧特征路径分叉出新特征路径以缓解类别混淆" loading="lazy" /><figcaption>Slide 20：Overcoming feature competition——从旧特征路径分叉出新特征路径以缓解类别混淆</figcaption></figure>
-<p>当上述四条初始路径全部固化为<strong>蓝色旧特征（Old feature）</strong>后，由于不同类别在中间节点上共享路径（例如 Cat 与 Dog 在动物特征上高度重叠，Car 与 Rug 在部分中间特征上共用节点），模型容易出现<strong>特征竞争（feature competition）</strong>，导致易混类别之间难以精细区分。</p>
-<p>为了克服特征竞争，网络会在既有蓝色旧特征路径的中间节点处<strong>分叉生长出新的紫红色特征路径（New feature）</strong>（图中可见多条紫红色分支从第 2、3、4 列的蓝色节点分叉引向 Cat、Dog 与 Rug），专职捕捉特定类别的补充判别线索，从而提升分类准确率。</p>
+<h3 id="slide-19-每个类别建立一条初始特征">Slide 19 · 每个类别建立一条初始特征</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-19.jpg" alt="Slide 19：One initial feature for each class——Cat、Dog、Car、Rug 四类各自建立初始特征通路" loading="lazy" /><figcaption>Slide 19：One initial feature for each class——Cat、Dog、Car、Rug 四类各自建立初始特征通路</figcaption></figure>
+<p>随着训练推进，右侧 4 个输出节点分别对应四个类别：<code>Cat</code>（第 1 行）、<code>Dog</code>（第 2 行）、<code>Car</code>（第 3 行）与 <code>Rug</code>（第 4 行）。右上角图例切换为：紫红色方框代表 <strong>新特征</strong>（<code>New feature</code>），蓝色方框代表 <strong>旧特征</strong>（<code>Old feature</code>）。</p>
+<p>此时每个类别都建立起一条贯通全网的初始特征路径，且不同路径已在隐藏层节点处出现共享交汇：</p>
+<ul>
+<li><strong><code>Dog</code>（蓝色旧特征）</strong>：沿用上一页已形成的路径，依次经过 <code>(2,1) → (2,2) → (2,3) → (3,4) → (3,5) → (2,6) → (2,7)</code>。</li>
+<li><strong><code>Cat</code>（紫红色新特征）</strong>：沿 <code>(1,1) → (1,2) → (2,3) → (2,4) → (1,5) → (1,6) → (1,7)</code> 通向 <code>Cat</code>，在 <code>(2,3)</code> 处与 <code>Dog</code> 共享节点。</li>
+<li><strong><code>Car</code>（紫红色新特征）</strong>：沿 <code>(3,1) → (2,2) → (3,3) → (4,4) → (3,5) → (3,6) → (3,7)</code> 通向 <code>Car</code>，分别在 <code>(2,2)</code>、<code>(3,5)</code> 与 <code>Dog</code> 交汇，在 <code>(4,4)</code> 与 <code>Rug</code> 交汇。</li>
+<li><strong><code>Rug</code>（紫红色新特征）</strong>：沿 <code>(4,1) → (3,2) → (4,3) → (4,4) → (4,5) → (4,6) → (4,7)</code> 通向 <code>Rug</code>。</li>
+</ul>
 <hr>
-<h3 id="slide-21-正则化分类隐式正则化与显式正则化">Slide 21 · 正则化分类：隐式正则化与显式正则化</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-21.jpg" alt="Slide 21：Regularization——隐式正则化与显式正则化的定义与对比" loading="lazy" /><figcaption>Slide 21：Regularization——隐式正则化与显式正则化的定义与对比</figcaption></figure>
-<p><strong>正则化（Regularization）</strong>是为了确保神经网络能够更好地泛化到新数据而<strong>“限制函数类复杂度（limiting the complexity of the function class）”</strong>的过程；在深度学习中，它通常以两种形式发生：</p>
+<h3 id="slide-20-克服特征竞争overcoming-feature-competition">Slide 20 · 克服特征竞争（Overcoming Feature Competition）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-20.jpg" alt="Slide 20：Overcoming feature competition——从蓝色旧特征中间节点分叉出三条紫红色新特征路径" loading="lazy" /><figcaption>Slide 20：Overcoming feature competition——从蓝色旧特征中间节点分叉出三条紫红色新特征路径</figcaption></figure>
+<p>当上述四条初始路径都转化为<strong>蓝色旧特征</strong>（<code>Old feature</code>）后，由于多个类别在隐藏层共用节点，类别之间会产生<strong>特征竞争</strong>（feature competition）。为缓解混淆并进一步降低损失，网络从已有蓝色路径的中间节点处分叉生长出三条<strong>紫红色新特征</strong>（<code>New feature</code>）分支：</p>
 <ol>
-<li><strong>隐式正则化（Implicit regularization）</strong>：指我们现有的优化算法（尤其是 SGD）或网络架构本身就已经在无形中限制了搜索所考虑的函数空间。
+<li>从 <code>(2,2)</code> 分叉向上经 <code>(1,3) → (2,4) → (2,5) → (2,6)</code>，最终汇入第 1 行的 <code>Cat</code>；</li>
+<li>从 <code>(3,3)</code> 分叉向上经 <code>(1,4) → (2,5) → (1,6)</code>，最终汇入第 2 行的 <code>Dog</code>；</li>
+<li>从 <code>(4,4)</code> 分叉向上经 <code>(3,5) → (3,6)</code>，最终汇入第 4 行的 <code>Rug</code>。</li>
+</ol>
+<p>通过在中高层生长出额外的判别支路，网络在共享底层表征的同时逐步区分开相互竞争的类别。</p>
+<hr>
+<h3 id="slide-21-正则化隐式正则化与显式正则化">Slide 21 · 正则化：隐式正则化与显式正则化</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-21.jpg" alt="Slide 21：Regularization——正则化定义、隐式正则化与显式正则化" loading="lazy" /><figcaption>Slide 21：Regularization——正则化定义、隐式正则化与显式正则化</figcaption></figure>
+<p><strong>正则化</strong>（Regularization）是指为了确保网络能更好地泛化到新数据，而“限制函数类复杂度”（limiting the complexity of the function class）的过程；在深度学习中，它通常通过以下两种方式发生：</p>
 <ul>
-<li>例如：我们在训练时实际上并不是在“所有神经网络”构成的全空间上优化，而是在<strong>给定权重初始化的条件下、能被 SGD 优化轨迹所考虑到的所有神经网络</strong>上寻找解。</li>
+<li><strong>隐式正则化</strong>（Implicit regularization）：指我们现有的优化算法（尤其是 SGD）或网络架构本身就已经限制了所考虑的函数范围。
+<ul>
+<li>例如：我们实际上并不是在“所有神经网络”上做优化，而是在<strong>给定权重初始化的前提下、由 SGD 所能搜索到的所有神经网络</strong>上做优化。</li>
 </ul>
 </li>
-<li><strong>显式正则化（Explicit regularization）</strong>：指为了明确正则化网络而对网络架构和训练过程做出的主动修改。</li>
-</ol>
+<li><strong>显式正则化</strong>（Explicit regularization）：指为了明确对网络施加正则化，而对网络结构或训练过程做出的主动修改。</li>
+</ul>
 <hr>
-<h3 id="slide-22-ell2-正则化即权重衰减weight-decay">Slide 22 · $\ell_2$ 正则化，即权重衰减（Weight Decay）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-22.jpg" alt="Slide 22：l2 Regularization a.k.a. weight decay——l2 正则化目标函数与权重衰减更新规则" loading="lazy" /><figcaption>Slide 22：l2 Regularization a.k.a. weight decay——l2 正则化目标函数与权重衰减更新规则</figcaption></figure>
-<p>在经典机器学习中，模型参数的幅值大小通常是衡量模型复杂度的合理代理指标（proxy），因此我们可以在最小化经验损失的同时约束参数保持较小：</p>
+<h3 id="slide-22-ell2-正则化亦即权重衰减weight-decay">Slide 22 · $\ell_2$ 正则化，亦即权重衰减（Weight Decay）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-22.jpg" alt="Slide 22：l2 Regularization a.k.a. weight decay——l2 正则化优化目标与梯度下降权重收缩公式" loading="lazy" /><figcaption>Slide 22：l2 Regularization a.k.a. weight decay——l2 正则化优化目标与梯度下降权重收缩公式</figcaption></figure>
+<p>在经典机器学习中，模型参数的幅值大小通常是衡量模型复杂度的合理代理指标（proxy），因此我们可以在最小化损失的同时让参数保持较小：</p>
 <p>\[
 \underset{W_{1:L}}{\operatorname{minimize}} \;\; \frac{1}{m}\sum_{i=1}^{m} \ell\!\left(h_{W_{1:L}}\!\left(x^{(i)}\right), y^{(i)}\right) + \frac{\lambda}{2}\sum_{i=1}^{L} \|W_i\|_2^2
 \]</p>
-<p>对其进行梯度下降，得到的参数更新公式为：</p>
+<p>这对应如下的梯度下降参数更新规则：</p>
 <p>\[
 W_i := W_i - \alpha \nabla_{W_i}\ell(h(X), y) - \alpha \lambda W_i = (1 - \alpha \lambda) W_i - \alpha \nabla_{W_i}\ell(h(X), y)
 \]</p>
-<p>也就是说，在每一次迭代执行梯度下降步长之前，我们都会先将权重按因子 $(1 - \alpha \lambda)$ 进行<strong>收缩（shrink）</strong>——这正是它被称为 <strong>Weight Decay（权重衰减）</strong> 的原因。</p>
+<p>也就是说，在每一次迭代迈出梯度步长之前，我们先将权重按因子 $(1 - \alpha \lambda)$ 进行<strong>收缩</strong>（<em>shrink</em>）——这正是它被称为<strong>权重衰减</strong>（weight decay）的原因。</p>
 <hr>
-<h3 id="slide-23-克服特征饱和饱和状态的基线网络">Slide 23 · 克服特征饱和：饱和状态的基线网络</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-23.jpg" alt="Slide 23：Overcoming feature saturation——网络路径被蓝色旧特征占满陷入饱和状态" loading="lazy" /><figcaption>Slide 23：Overcoming feature saturation——网络路径被蓝色旧特征占满陷入饱和状态</figcaption></figure>
-<p>从特征演化的角度来看，随着训练推进，网络中的所有通路都已被早期形成且固化的<strong>蓝色旧特征（Old feature）</strong>占据。图中可见各层神经元之间密布蓝色旧特征连线，网络进入<strong>特征饱和（feature saturation）</strong>状态——此时缺乏空闲容量或足够梯度来为尚未充分区分的类别分配新特征。</p>
+<h3 id="slide-23-克服特征饱和饱和状态的旧特征网络">Slide 23 · 克服特征饱和：饱和状态的旧特征网络</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-23.jpg" alt="Slide 23：Overcoming feature saturation——全部通路固化为蓝色旧特征的饱和状态" loading="lazy" /><figcaption>Slide 23：Overcoming feature saturation——全部通路固化为蓝色旧特征的饱和状态</figcaption></figure>
+<p>继续沿用特征演化的视角：随着训练持续进行，Slide 20 中新长出的分支也全部固化为<strong>蓝色旧特征</strong>（<code>Old feature</code>），整个 $4 \times 7$ 网络网格中密布着连接 <code>Inputs</code> 与 <code>Cat</code>、<code>Dog</code>、<code>Car</code>、<code>Rug</code> 的既有蓝色通路。网络由此进入<strong>特征饱和</strong>（feature saturation）状态——旧特征占满表征容量，难以自发腾出空间学习更优的新特征。</p>
 <hr>
-<h3 id="slide-24-权重衰减如何克服特征饱和">Slide 24 · 权重衰减如何克服特征饱和</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-24.jpg" alt="Slide 24：Overcoming feature saturation——权重衰减使旧特征路径淡化退化并释放容量生长新特征" loading="lazy" /><figcaption>Slide 24：Overcoming feature saturation——权重衰减使旧特征路径淡化退化并释放容量生长新特征</figcaption></figure>
-<p>引入权重衰减后，所有连接权重在每一步都承受向零收缩的拉力：</p>
+<h3 id="slide-24-克服特征饱和权重衰减淘汰旧特征并促生新特征">Slide 24 · 克服特征饱和：权重衰减淘汰旧特征并促生新特征</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-24.jpg" alt="Slide 24：Overcoming feature saturation——权重衰减淡化 Car 的旧特征路径并催生紫红色新特征路径" loading="lazy" /><figcaption>Slide 24：Overcoming feature saturation——权重衰减淡化 Car 的旧特征路径并催生紫红色新特征路径</figcaption></figure>
+<p>引入权重衰减后，特征演化出现关键转机：</p>
 <ul>
-<li><strong>旧特征萎缩退化</strong>：图中那条从输入第 3 行延伸至输出 <code>Car</code> 的低效旧特征路径（变为<strong>淡蓝色</strong>）因难以抵抗权重衰减而逐渐淡化、萎缩；</li>
-<li><strong>新特征得以生长</strong>：原本被占用的中间层节点容量随之释放，网络从第 4 列节点生长出一条新的<strong>紫红色特征路径（New feature）</strong>通向 <code>Car</code> 输出端，从而打破特征饱和、改善模型泛化能力。</li>
+<li><strong>旧特征淡化萎缩</strong>：原先通往 <code>Car</code> 的整条蓝色旧特征路径 <code>(3,1) → (2,2) → (3,3) → (4,4) → (3,5) → (3,6) → Car (3,7)</code> 变为<strong>浅淡蓝色</strong>，直观表示该通路权重在衰减项作用下持续收缩、逐步退化。</li>
+<li><strong>新特征顺势生长</strong>：随着旧通路衰减并释放容量，一条新的<strong>紫红色特征路径</strong>（<code>New feature</code>）从 <code>(4,4)</code> 出发，经 <code>(4,5)</code> 向上穿过 <code>(3,6)</code> 接入 <code>Car (3,7)</code>。</li>
 </ul>
+<p>从特征演化角度看，权重衰减通过不断削弱低效或过时的旧特征，使网络得以克服特征饱和并生长出更好的替代特征。</p>
 <hr>
-<h3 id="slide-25-ell2-正则化的重要警示caveats-of-ell2-regularization">Slide 25 · $\ell_2$ 正则化的重要警示（Caveats of $\ell_2$ regularization）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-25.jpg" alt="Slide 25：Caveats of l2 regularization——不同初始化下训练至相同误差后权重方差仍各不相同的实验警示" loading="lazy" /><figcaption>Slide 25：Caveats of l2 regularization——不同初始化下训练至相同误差后权重方差仍各不相同的实验警示</figcaption></figure>
+<h3 id="slide-25-ell2-正则化的警示caveats-of-ell2-regularization">Slide 25 · $\ell_2$ 正则化的警示（Caveats of $\ell_2$ Regularization）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-25.jpg" alt="Slide 25：Caveats of l2 regularization——不同初始化训练至相同误差后权重方差仍截然不同的实证警示" loading="lazy" /><figcaption>Slide 25：Caveats of l2 regularization——不同初始化训练至相同误差后权重方差仍截然不同的实证警示</figcaption></figure>
 <ul>
-<li>$\ell_2$ 正则化在深度学习中极其普遍，通常会直接作为“weight decay（权重衰减）”项被揉进优化过程里。</li>
-<li>然而，请回想此前我们用不同初始化方差训练并优化得到的网络（图中再次展示 Slide 6 训练至 MNIST 5% 误差后的激活范数、梯度范数与权重方差对比图）：
+<li>$\ell_2$ 正则化在深度学习中极其常见，往往直接作为“权重衰减”（weight decay）项被整合进优化过程之中。</li>
+<li>然而，请回想我们此前用不同初始化方差训练并优化得到的网络（本页再次嵌入 Slide 6 中训练至 MNIST 5% 误差后的三幅曲线图：<code>Activation norm</code>、<code>Gradient norm</code> 与 <code>Weight variance</code>）：
 <ul>
-<li>三个网络达到了相同的泛化误差，但它们的<strong>权重方差依然稳稳停留在 $1.7$、$2.0$、$2.3$</strong> 三个截然不同的数值水平上。</li>
+<li>尽管三个网络达到了相同的训练/泛化误差水平，它们的<strong>权重方差</strong>依然分别停留在 $2.3$（绿线）、$2.0$（橙线）与 $1.7$（蓝线）三条互不重合的水平线上。</li>
 </ul>
 </li>
-<li>……由此引出关键警示：<strong>在深度神经网络中，参数幅值（parameter magnitude）可能并不是衡量模型复杂度的良好代理指标！</strong>（对于 ReLU 等齐次激活函数，缩放相邻层权重 $c W_1$ 与 $\frac{1}{c} W_2$ 不改变网络表达的函数，却能任意改变权重的 $\ell_2$ 范数。）</li>
+<li>……由此可见：<strong>在深度网络中，参数幅值（parameter magnitude）可能并不是衡量模型复杂度的良好代理指标。</strong></li>
 </ul>
 <hr>
-<h3 id="slide-26-dropout-原理与-inverted-dropout-公式">Slide 26 · Dropout 原理与 Inverted Dropout 公式</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-26.jpg" alt="Slide 26：Dropout——Inverted Dropout 数学公式与直观困惑" loading="lazy" /><figcaption>Slide 26：Dropout——Inverted Dropout 数学公式与直观困惑</figcaption></figure>
-<p><strong>Dropout</strong> 是另一种极为常用的显式正则化策略：在每一层中随机将一定比例的激活值置零。具体采用 <strong>Inverted Dropout</strong> 公式如下：</p>
+<h3 id="slide-26-dropout-原理与公式">Slide 26 · Dropout 原理与公式</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-26.jpg" alt="Slide 26：Dropout——Inverted Dropout 数学公式与直观疑问" loading="lazy" /><figcaption>Slide 26：Dropout——Inverted Dropout 数学公式与直观疑问</figcaption></figure>
+<p>另一种常见的正则化策略是 <strong>Dropout</strong>：在每一层中随机将一定比例的激活值置为零：</p>
 <p>\[
 \hat{z}_{i+1} = \sigma_i\!\left(W_i^T z_i + b_i\right)
 \]</p>
 <p>\[
 (z_{i+1})_j = \begin{cases}
-\dfrac{(\hat{z}_{i+1})_j}{1 - p}, & \text{以概率 } 1 - p \\[8pt]
+(\hat{z}_{i+1})_j / (1 - p), & \text{以概率 } 1 - p \\[4pt]
 0, & \text{以概率 } p
 \end{cases}
 \]</p>
-<p><strong>直观困惑</strong>：（与 BatchNorm 相似）这种方法乍看之下非常古怪——随机把一定比例的神经元置零并放大其余神经元，难道不会剧烈地改变网络正在逼近的函数吗？</p>
+<p>（其中除以 $1 - p$ 的缩放形式即 Inverted Dropout，使训练期激活的期望值与推理期保持一致。）</p>
+<ul>
+<li><strong>直观疑问</strong>：（与 BatchNorm 类似）这种方法乍看之下非常古怪——随机把一部分神经元置零并缩放其余神经元，难道不会剧烈改变网络正在逼近的函数吗？</li>
+</ul>
 <hr>
-<h3 id="slide-27-dropout-克服特征饱和第一步饱和基线状态">Slide 27 · Dropout 克服特征饱和（第一步：饱和基线状态）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-27.jpg" alt="Slide 27：Overcoming feature saturation——Dropout 介入前被蓝色旧特征占据的网络" loading="lazy" /><figcaption>Slide 27：Overcoming feature saturation——Dropout 介入前被蓝色旧特征占据的网络</figcaption></figure>
-<p>再次回到<strong>克服特征饱和（Overcoming feature saturation）</strong>的特征网络视图。在 Dropout 发挥作用之前，网络中各层神经元同样被固化的<strong>蓝色旧特征（Old feature）</strong>占据，特征通道高度耦合且缺乏冗余容错能力。</p>
+<h3 id="slide-27-克服特征饱和dropout-介入前的基线状态">Slide 27 · 克服特征饱和：Dropout 介入前的基线状态</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-27.jpg" alt="Slide 27：Overcoming feature saturation——Dropout 介入前被蓝色旧特征占满的网络网格" loading="lazy" /><figcaption>Slide 27：Overcoming feature saturation——Dropout 介入前被蓝色旧特征占满的网络网格</figcaption></figure>
+<p>本页以 <code>Inputs</code>（左）到 <code>Error/Loss</code>（右）的 $4 \times 7$ 网络网格呈现 Dropout 介入前的<strong>特征饱和</strong>基线：所有连接路径均已固化为<strong>蓝色旧特征</strong>（<code>Old feature</code>），信息高度依赖既有的固定通道流向输出端。</p>
 <hr>
-<h3 id="slide-28-dropout-克服特征饱和第二步随机失活阻断旧特征">Slide 28 · Dropout 克服特征饱和（第二步：随机失活阻断旧特征）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-28.jpg" alt="Slide 28：Overcoming feature saturation——Dropout 用红色叉号随机失活关键节点" loading="lazy" /><figcaption>Slide 28：Overcoming feature saturation——Dropout 用红色叉号随机失活关键节点</figcaption></figure>
-<p>在某次训练前向传播中，Dropout 对第 4 列第 2 行的关键神经元执行随机丢弃（图中以<strong>红色叉号 $\times$</strong> 标出），将该节点的激活值强行置零。原本途经该节点并指向最上方输出类别的蓝色旧特征通路瞬间被切断，导致当前训练样本产生较大的预测误差。</p>
+<h3 id="slide-28-克服特征饱和dropout-随机失活阻断旧通路">Slide 28 · 克服特征饱和：Dropout 随机失活阻断旧通路</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-28.jpg" alt="Slide 28：Overcoming feature saturation——红色叉号随机失活第 2 行第 4 列神经元并切断下游旧路径" loading="lazy" /><figcaption>Slide 28：Overcoming feature saturation——红色叉号随机失活第 2 行第 4 列神经元并切断下游旧路径</figcaption></figure>
+<p>在一次训练迭代中，Dropout 对中间层 <code>(第 2 行，第 4 列)</code> 的神经元执行随机失活（图中以醒目的<strong>红色叉号</strong> $\times$ 标出，将其激活置零）：</p>
+<ul>
+<li>原先经过 <code>(2,4)</code> 向右延伸的蓝色旧特征下游通路随之被切断，原本通向第 1 行输出端的两条上部旧路径中断，导致 <code>(1,5)</code> 与 <code>(1,6)</code> 等上层深部节点被空出，当前前向预测产生显著误差信号。</li>
+</ul>
 <hr>
-<h3 id="slide-29-dropout-克服特征饱和第三步被迫生长冗余新特征路径">Slide 29 · Dropout 克服特征饱和（第三步：被迫生长冗余新特征路径）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-29.jpg" alt="Slide 29：Overcoming feature saturation——围绕被丢弃节点生长出两条紫红色新特征路径" loading="lazy" /><figcaption>Slide 29：Overcoming feature saturation——围绕被丢弃节点生长出两条紫红色新特征路径</figcaption></figure>
-<p>为了在关键节点被红色 $\times$ 随机失活的情况下依然能够正确分类并压低损失，反向传播梯度迫使网络启用该列上方（第 1 行）和下方（第 3 行）原本未被充分利用的神经元，生长出<strong>两条新的紫红色特征路径（New feature）</strong>绕过被丢弃节点并汇向最上方输出端。通过反复随机失活，网络形成了去耦合、多路径冗余的分布式特征表征，从而有效克服特征饱和。</p>
+<h3 id="slide-29-克服特征饱和绕过失活节点生长新特征通路">Slide 29 · 克服特征饱和：绕过失活节点生长新特征通路</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-29.jpg" alt="Slide 29：Overcoming feature saturation——绕过被失活节点从上下相邻神经元生长出两条紫红色新特征路径" loading="lazy" /><figcaption>Slide 29：Overcoming feature saturation——绕过被失活节点从上下相邻神经元生长出两条紫红色新特征路径</figcaption></figure>
+<p>在 <code>(2,4)</code> 被红色 $\times$ 阻断而产生较大误差的压力下，反向传播迫使网络利用第 4 列上方与下方的存活神经元开辟绕行通道，生长出两条新的<strong>紫红色特征路径</strong>（<code>New feature</code>）通向第 1 行输出节点 <code>(1,7)</code>：</p>
+<ol>
+<li>一条从 <code>(1,4)</code> 水平延伸，穿过此前空出的 <code>(1,5) → (1,6)</code> 直达 <code>(1,7)</code>；</li>
+<li>另一条从 <code>(3,4)</code> 向上汇入 <code>(1,5)</code>，再经 <code>(2,6)</code> 上扬汇入 <code>(1,7)</code>。</li>
+</ol>
+<p>通过在不同迭代中反复随机阻断旧通路，Dropout 迫使网络持续开发备用特征路径并构建冗余、去耦合的分布式表征，从而有效克服特征饱和。</p>
 <hr>
 <h2 id="五优化初始化归一化与正则化的相互作用slides-3036">五、优化、初始化、归一化与正则化的相互作用（Slides 30–36）</h2>
-<h3 id="slide-30-主题聚焦四大机制的相互作用">Slide 30 · 主题聚焦：四大机制的相互作用</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-30.jpg" alt="Slide 30：Outline——高亮“优化、初始化、归一化与正则化的相互作用”" loading="lazy" /><figcaption>Slide 30：Outline——高亮“优化、初始化、归一化与正则化的相互作用”</figcaption></figure>
-<p>大纲高亮第四部分，也是本讲的收官主题：<strong>优化、初始化、归一化与正则化的相互作用（Interaction of optimization, initialization, normalization, regularization）</strong>。</p>
+<h3 id="slide-30-大纲导引四大机制的相互作用">Slide 30 · 大纲导引：四大机制的相互作用</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-30.jpg" alt="Slide 30：Outline——高亮优化、初始化、归一化与正则化的相互作用" loading="lazy" /><figcaption>Slide 30：Outline——高亮优化、初始化、归一化与正则化的相互作用</figcaption></figure>
+<p>本页大纲将第四项 <strong>优化、初始化、归一化与正则化的相互作用</strong>（Interaction of optimization, initialization, normalization, regularization）高亮为黑色，其余三项灰显，进入本讲最后一部分的反思与案例剖析。</p>
 <hr>
-<h3 id="slide-31-诸多手段更多疑问many-solutions-many-more-questions">Slide 31 · 诸多手段，更多疑问（Many solutions ... many more questions）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-31.jpg" alt="Slide 31：Many solutions ... many more questions——深度学习中相互耦合的设计选择" loading="lazy" /><figcaption>Slide 31：Many solutions ... many more questions——深度学习中相互耦合的设计选择</figcaption></figure>
-<p>为了提升深度神经网络的可优化性，我们已经见识了<strong>许多（Many）</strong>设计选择：</p>
+<h3 id="slide-31-诸多方案以及更多疑问">Slide 31 · 诸多方案……以及更多疑问</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-31.jpg" alt="Slide 31：Many solutions ... many more questions——深度学习中相互耦合的多项设计选择" loading="lazy" /><figcaption>Slide 31：Many solutions ... many more questions——深度学习中相互耦合的多项设计选择</figcaption></figure>
+<p>旨在提升深度网络可优化性的设计选择有<strong>许多</strong>（原文强调 <em>Many</em>）：</p>
 <ul>
 <li>优化器学习率与动量的选择（Choice of optimizer learning rate / momentum）</li>
 <li>权重初始化的选择（Choice of weight initialization）</li>
 <li>归一化层（Normalization layer）</li>
-<li>正则化方法（Regularization，幻灯片原图拼写为 <code>Reguarlization</code>）</li>
+<li>正则化（Regularization；幻灯片原图拼写为 <code>Reguarlization</code>）</li>
 </ul>
-<p>幻灯片右侧用红色大括号将上述四项括起并特别指出：<strong>这些因素（毫无疑问）全都会彼此相互作用（These factors all (of course) interact with each other）</strong>。</p>
-<p>而且，这些甚至还远未囊括我们在后续课程中将要讲到的许多其他“技巧”：例如<strong>残差连接（residual connections）</strong>、<strong>学习率调度（learning rate schedules）</strong>，以及许多其他可能一时想不起来的技巧。</p>
-<p>……因此，如果觉得深度学习的工程实践看起来全都是在“拿着一大堆 GPU 到处乱撞（flailing around randomly with lots of GPUs）”，你是完全情有可原的。</p>
+<p>幻灯片右侧用红色大括号将上述四项括起，并配以红色批注：<strong>这些因素（理所当然）全都会彼此相互作用</strong>（<code>These factors all (of course) interact with each other</code>）。</p>
+<ul>
+<li>而且，上述内容甚至还不包括我们在后续课程中将讲到的许多其他“技巧”：残差连接（residual connections）、学习率调度（learning rate schedules），以及许多我眼下可能漏提的方法。</li>
+<li>……因此，如果你觉得深度学习的实践看起来全都是在“拿着一堆 GPU 到处胡乱折腾”（flailing around randomly with lots of GPUs），那完全情有可原。</li>
+</ul>
 <hr>
 <h3 id="slide-32-batchnorm-案例研究一内部协变量偏移假说2015">Slide 32 · BatchNorm 案例研究（一）：内部协变量偏移假说（2015）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-32.jpg" alt="Slide 32：BatchNorm: An illustrative example——Ioffe &amp; Szegedy (2015) Batch Normalization 论文摘要" loading="lazy" /><figcaption>Slide 32：BatchNorm: An illustrative example——Ioffe &amp; Szegedy (2015) Batch Normalization 论文摘要</figcaption></figure>
-<p>讲义以 <strong>BatchNorm</strong> 为解剖标本，展示了学术界对其“究竟为何有效”认识的数次演进。首先是 Sergey Ioffe 与 Christian Szegedy（Google Inc.）发表于 ICML 2015 的奠基性论文 <em>Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift</em> 的摘要（左侧黄色高亮段落）：</p>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-32.jpg" alt="Slide 32：BatchNorm: An illustrative example——Ioffe 与 Szegedy（2015）Batch Normalization 论文摘要与引言截图" loading="lazy" /><figcaption>Slide 32：BatchNorm: An illustrative example——Ioffe 与 Szegedy（2015）Batch Normalization 论文摘要与引言截图</figcaption></figure>
+<p>本页以 <strong>BatchNorm</strong> 为典型案例，截取了 Sergey Ioffe 与 Christian Szegedy（Google Inc.）发表的奠基论文 <em>Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift</em>（2015）的首页摘要（左栏）与引言片段（右栏）。</p>
+<p><strong>左栏 · 摘要（Abstract）</strong>（其中前四句以黄色高亮标出）：</p>
 <blockquote>
-<p>深度神经网络的训练之所以复杂，是因为随着前面各层参数的变化，每一层输入的分布也会在训练过程中不断变化。这迫使训练必须使用更小的学习率和极其谨慎的参数初始化，并使得带有饱和非线性激活函数的模型臭名昭著地难以训练。我们将这一现象称为<strong>内部协变量偏移（internal covariate shift）</strong>，并通过对层输入进行归一化来解决这一问题。我们的方法通过将归一化作为模型架构的一部分，并对<strong>每个训练小批量（each training mini-batch）</strong>执行归一化来获得力量。Batch Normalization 允许我们使用高得多的学习率，并降低对初始化的苛刻依赖；同时它还起到了正则化器的作用，在某些情况下甚至可以省去 Dropout。</p>
+<p><strong>【原文黄色高亮部分】</strong> 训练深度神经网络之所以复杂，是因为随着前面各层参数的变化，每一层输入的分布也会在训练过程中不断变化。这迫使训练必须使用更低的学习率与谨慎的参数初始化，并使得带有饱和非线性激活函数的模型臭名昭著地难以训练。我们将这一现象称为<em>内部协变量偏移</em>（internal covariate shift），并通过对层输入进行归一化来解决这一问题。我们的方法通过将归一化作为模型架构的一部分，并对<em>每个训练小批量</em>（for each training mini-batch）执行归一化而获得威力。</p>
+<p>Batch Normalization 允许我们使用高得多的学习率，并降低对初始化的苛刻要求。它同时还起到正则化器的作用，在某些情况下甚至可以省去 Dropout。</p>
 </blockquote>
-<p>（论文摘要右侧两段同时指出：使用小批量样本不仅能以更高质量估计全集梯度、借由现代计算平台的并行性大幅提高计算效率；同时在深层网络中，前面所有层参数的微小变动都会逐层放大，使得超参数与学习率调优尤为敏感。）</p>
-<hr>
-<h3 id="slide-33-batchnorm-案例研究二ali-rahimi-的炼金术质疑2017">Slide 33 · BatchNorm 案例研究（二）：Ali Rahimi 的“炼金术”质疑（2017）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-33.jpg" alt="Slide 33：BatchNorm: An illustrative example——Ali Rahimi NeurIPS 2017 Test of Time 演讲引言" loading="lazy" /><figcaption>Slide 33：BatchNorm: An illustrative example——Ali Rahimi NeurIPS 2017 Test of Time 演讲引言</figcaption></figure>
-<p>在 NeurIPS 2017 的时间检验奖（Test of Time Talk）著名演讲中，Ali Rahimi 对深度学习领域普遍缺乏严格理论与实证检验的现状提出了尖锐批评：</p>
+<p><strong>右栏 · 引言片段</strong>：</p>
 <blockquote>
-<p>“这就是我们整个领域对 BatchNorm 所了解的一切。它有效，是因为它减少了内部协变量偏移。难道你不想知道为什么减少内部协变量偏移就能加速梯度下降吗？难道你不想看到一个定理或一个实验吗？难道你不想知道、难道你不想看到 BatchNorm 确实减少了内部协变量偏移的证据吗？难道你不想知道内部协变量偏移究竟是什么吗？难道你不想看到它的一个定义吗？”
-—— Ali Rahimi（NeurIPS 2017 Test of Time Talk）</p>
+<p>相比每次只使用单个样本，使用样本小批量（mini-batches）在多个方面都有益处。首先，小批量上的损失梯度是对整个训练集梯度的估计，其估计质量会随着批大小增大而提升。其次，得益于现代计算平台提供的并行性，在一个批次上执行计算可以比对单个样本分别执行 $m$ 次计算高效得多。</p>
+<p>尽管随机梯度下降简单且有效，但它需要对模型超参数进行细致调优，尤其是优化所用的学习率以及模型参数的初始值。训练之所以复杂，是因为每一层的输入都会受到前面所有层参数的影响——因此随着网络变深，网络参数的微小变化会被逐层放大。</p>
+</blockquote>
+<hr>
+<h3 id="slide-33-batchnorm-案例研究二ali-rahimi-的质疑2017">Slide 33 · BatchNorm 案例研究（二）：Ali Rahimi 的质疑（2017）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-33.jpg" alt="Slide 33：BatchNorm: An illustrative example——Ali Rahimi 在 NeurIPS 2017 Test of Time 演讲中的著名质疑" loading="lazy" /><figcaption>Slide 33：BatchNorm: An illustrative example——Ali Rahimi 在 NeurIPS 2017 Test of Time 演讲中的著名质疑</figcaption></figure>
+<p>左侧为 Ali Rahimi 登台演讲的现场照片，右侧引述了他在 NeurIPS 2017 时间检验奖演讲（Test of Time Talk）中的著名发问：</p>
+<blockquote>
+<p>“这就是我们整个领域对 BatchNorm 所了解的一切。它有效，是因为它减少了内部协变量偏移（原文作 internal covariant shift）。难道你不想知道为什么减少内部协变量偏移就能加速梯度下降吗？难道你不想看到一个定理或一个实验吗？难道你不想知道、难道你不想看到 BatchNorm 确实减少了内部协变量偏移的证据吗？难道你不想知道内部协变量偏移究竟是什么吗？难道你不想看到它的一个定义吗？”</p>
+<p>—— Ali Rahimi（NeurIPS 2017 Test of Time Talk）</p>
 </blockquote>
 <hr>
 <h3 id="slide-34-batchnorm-案例研究三损失地形平滑性假说2018">Slide 34 · BatchNorm 案例研究（三）：损失地形平滑性假说（2018）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-34.jpg" alt="Slide 34：BatchNorm: An illustrative example——Santurkar et al. (2018) 论文摘要" loading="lazy" /><figcaption>Slide 34：BatchNorm: An illustrative example——Santurkar et al. (2018) 论文摘要</figcaption></figure>
-<p>随后，MIT 团队（Shibani Santurkar、Dimitris Tsipras、Andrew Ilyas、Aleksander Mądry）在 NeurIPS 2018 发表了知名论文 <em>How Does Batch Normalization Help Optimization?</em>，对“内部协变量偏移假说”展开了正面实证检验（黄色高亮部分）：</p>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-34.jpg" alt="Slide 34：BatchNorm: An illustrative example——Santurkar 等人（2018）论文摘要截图" loading="lazy" /><figcaption>Slide 34：BatchNorm: An illustrative example——Santurkar 等人（2018）论文摘要截图</figcaption></figure>
+<p>本页截取了 MIT 研究团队 Shibani Santurkar*、Dimitris Tsipras*、Andrew Ilyas* 与 Aleksander Mądry 发表的论文 <em>How Does Batch Normalization Help Optimization?</em>（2018）的标题与摘要（核心结论以黄色高亮标出）：</p>
 <blockquote>
-<p>尽管 Batch Normalization（BatchNorm）是一项被广泛采用、能够实现更快且更稳定 DNN 训练的技术，但其有效性的确切原因仍鲜为人知。<strong>普遍的观点认为，这种有效性源于在训练过程中控制层输入分布的变化，以减少所谓的“内部协变量偏移（internal covariate shift）”。在这项工作中，我们证明了层输入分布的这种稳定性与 BatchNorm 的成功几乎毫无关系。相反，我们揭示了 BatchNorm 对训练过程更为根本的影响：它使优化地形（optimization landscape）变得显著更加平滑（significantly smoother）。</strong> 这种平滑性使梯度行为更具可预测性和稳定性，从而允许更快的训练。</p>
+<p>Batch Normalization（BatchNorm）是一项被广泛采用、能够实现更快且更稳定深度神经网络（DNN）训练的技术。尽管它已无处不在，但 BatchNorm 有效的确切原因仍鲜为人知。<strong>【原文黄色高亮部分】</strong> 流行的看法认为，这种有效性源于在训练期间控制层输入分布的变化，以减少所谓的“内部协变量偏移”。在这项工作中，我们证明了层输入分布的这种稳定性与 BatchNorm 的成功几乎毫无关系。相反，我们揭示了 BatchNorm 对训练过程更为根本的影响：它使优化地形（optimization landscape）变得显著更加平滑。<strong>【高亮结束】</strong> 这种平滑性带来了更具可预测性和稳定性的梯度行为，从而允许更快的训练。</p>
 </blockquote>
 <hr>
 <h3 id="slide-35-batchnorm-案例研究四稳定性边缘的反驳2021">Slide 35 · BatchNorm 案例研究（四）：稳定性边缘的反驳（2021）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-35.jpg" alt="Slide 35：BatchNorm: An illustrative example——Cohen et al. (ICLR 2021) 附录 K.1 对平滑性假说的反驳" loading="lazy" /><figcaption>Slide 35：BatchNorm: An illustrative example——Cohen et al. (ICLR 2021) 附录 K.1 对平滑性假说的反驳</figcaption></figure>
-<p>然而故事并未就此结束！在 ICLR 2021 论文 <em>Gradient Descent on Neural Networks Typically Occurs at the Edge of Stability</em>（作者：Jeremy Cohen、Simran Kaur、Yuanzhi Li、J. Zico Kolter 与 Ameet Talwalkar，CMU 等）的附录 K.1（<code>RELATION TO SANTURKAR ET AL. (2018)</code>）中，研究者在“稳定性边缘（Edge of Stability）”框架下进一步推翻了“平滑性假说”：</p>
-<ul>
-<li><strong>附录 K.1 首段</strong>：我们已经证明，当使用合理步长 $\eta$ 通过梯度下降训练带 BN 与不带 BN 的网络时，两者的锐度（sharpness，即损失函数 Hessian 矩阵的最大特征值）都会刚好悬停在 $2/\eta$ 处（或略高于该值）。因此，至少在全批量梯度下降（full-batch gradient descent）的情形下，不能说 Batch Normalization 降低了优化轨迹上的锐度（即改善了局部 $L$-平滑性）。</li>
-<li><strong>附录 K.1 高亮结论</strong>：因此，<strong>我们得出结论：没有任何证据表明使用 Batch Normalization 改善了优化轨迹上的平滑性（smoothness）或有效平滑性（effective smoothness）</strong>。（话虽如此，该实验或许解释了为什么经过批归一化的网络允许使用更大的步长 $\eta$ 进行训练。）</li>
-</ul>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-35.jpg" alt="Slide 35：BatchNorm: An illustrative example——Cohen 等人（2021）稳定性边缘论文附录 K.1 截图" loading="lazy" /><figcaption>Slide 35：BatchNorm: An illustrative example——Cohen 等人（2021）稳定性边缘论文附录 K.1 截图</figcaption></figure>
+<p>本页截取了 Jeremy Cohen、Simran Kaur、Yuanzhi Li、J. Zico Kolter（Carnegie Mellon University / Bosch AI）与 Ameet Talwalkar（Carnegie Mellon University / Determined AI）发表的论文 <em>Gradient Descent on Neural Networks Typically Occurs at the Edge of Stability</em>（2021）的标题及附录 K.1 片段（以省略号连接前后段落）：</p>
+<p><strong>K.1 与 Santurkar 等人（2018）工作的关系（RELATION TO SANTURKAR ET AL. (2018)）</strong></p>
+<blockquote>
+<p>我们已经证明，当带 BN 的网络和不带 BN 的网络都以合理步长通过梯度下降训练时，两者的锐度（sharpness）都会刚好悬停在 $2/\eta$ 处（或略高于 $2/\eta$）。因此，至少在全批量梯度下降（full-batch gradient descent）的情形下，不能说批归一化降低了优化轨迹上的锐度（即改善了局部 $L$-平滑性）。</p>
+</blockquote>
+<p>（第 56 页续段，末尾核心结论以黄色高亮标出）：</p>
+<blockquote>
+<p>……无论是有 BN 的网络还是没有 BN 的网络，有效平滑性（effective smoothness）都刚好悬停在 $2/\eta$ 处。因此，<strong>【原文黄色高亮部分】</strong> 我们得出结论：没有任何证据表明使用批归一化改善了优化轨迹上的平滑性（smoothness）或有效平滑性（effective smoothness）。<strong>【高亮结束】</strong>（话虽如此，该实验或许解释了为什么批归一化网络允许使用更大的步长进行训练。）</p>
+</blockquote>
 <hr>
-<h3 id="slide-36-终极启示the-ultimate-takeaway-message">Slide 36 · 终极启示（The ultimate takeaway message）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec08/slide-36.jpg" alt="Slide 36：The ultimate takeaway message——深度学习系统工程的三条核心总结" loading="lazy" /><figcaption>Slide 36：The ultimate takeaway message——深度学习系统工程的三条核心总结</figcaption></figure>
-<p>本讲最后给出三条清醒而务实的终极启示：</p>
-<ol>
-<li><strong>并非全是随机拼凑</strong>：我并不想给人留下“深度学习全靠随机的技巧拼凑（random hacks）”的印象——围绕上述所有主题，学术界与工程界已经开展了大量非常出色的科学实验。</li>
-<li><strong>尚无完备统一图景</strong>：但确实，我们目前还没有一幅完整的理论图景，能够彻底解释人们日常使用的各种经验技巧究竟是如何运作并彼此相互作用的。</li>
-<li><strong>工程上的“好”消息</strong>：令人欣慰的“好”消息在于，在许多实际场景中，<strong>即便采用截然不同的架构与方法论选择（wildly different architectural and methodological choices），似乎也完全有可能取得同样出色的结果</strong>。</li>
-</ol>
+<h3 id="slide-36-终极启示the-ultimate-takeaway-message">Slide 36 · 终极启示（The Ultimate Takeaway Message）</h3>
+<figure class="book-figure"><img src="../assets/slides/lec08/slide-36.jpg" alt="Slide 36：The ultimate takeaway message——深度学习系统设计的三条最终启示" loading="lazy" /><figcaption>Slide 36：The ultimate takeaway message——深度学习系统设计的三条最终启示</figcaption></figure>
+<ul>
+<li>我并不想给人留下“深度学习全靠随机拼凑技巧（random hacks）”的印象：围绕上述所有问题，学术界与工程界已经开展了大量极其出色的科学实验。</li>
+<li>但同样真实的是，对于人们日常使用的各种经验性技巧究竟如何工作、又如何彼此相互作用，我们至今仍缺乏一幅完整的理论图景。</li>
+<li>“好”消息在于，在许多场景下，即便采用截然不同的架构与方法论选择（wildly different architectural and methodological choices），似乎也完全有可能取得同样出色的结果。</li>
+</ul>
 </article>
       
       <nav class="chapter-pager" aria-label="章节导航">
@@ -437,7 +478,7 @@ W_i := W_i - \alpha \nabla_{W_i}\ell(h(X), y) - \alpha \lambda W_i = (1 - \alpha
         <a class="pager-card next" href="../lec09/"><span class="pager-dir">下一节 (Lec 09) →</span><span class="pager-title">L09 NN 库现场实现</span></a>
       </nav>
     </main>
-    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一课程导入与大纲slides-14">一、课程导入与大纲（Slides 1–4）</a></li><li class="toc-h3"><a href="#slide-01-课程标题归一化与正则化">Slide 01 · 课程标题：归一化与正则化</a></li><li class="toc-h3"><a href="#slide-02-课程大纲总览">Slide 02 · 课程大纲总览</a></li><li class="toc-h3"><a href="#slide-03-主题聚焦特征演化feature-evolution">Slide 03 · 主题聚焦：特征演化（Feature evolution）</a></li><li class="toc-h3"><a href="#slide-04-主题聚焦归一化normalization">Slide 04 · 主题聚焦：归一化（Normalization）</a></li><li class="toc-h2"><a href="#二初始化与优化的博弈slides-56">二、初始化与优化的博弈（Slides 5–6）</a></li><li class="toc-h3"><a href="#slide-05-不良初始化无法被普通-sgd-修复">Slide 05 · 不良初始化无法被普通 SGD 修复</a></li><li class="toc-h3"><a href="#slide-06-初始化的尺度效应贯穿整个训练过程">Slide 06 · 初始化的尺度效应贯穿整个训练过程</a></li><li class="toc-h2"><a href="#三归一化normalizationslides-713">三、归一化（Normalization，Slides 7–13）</a></li><li class="toc-h3"><a href="#slide-07-归一化动机用计算层固定激活分布">Slide 07 · 归一化动机：用计算层“固定”激活分布</a></li><li class="toc-h3"><a href="#slide-08-批归一化与层归一化矩阵视角下的归一化轴向">Slide 08 · 批归一化与层归一化：矩阵视角下的归一化轴向</a></li><li class="toc-h3"><a href="#slide-09-饱和非线性激活函数logistic-sigmoid-的梯度困境">Slide 09 · 饱和非线性激活函数：Logistic Sigmoid 的梯度困境</a></li><li class="toc-h3"><a href="#slide-10-层归一化layer-normalization数学定义">Slide 10 · 层归一化（Layer Normalization）数学定义</a></li><li class="toc-h3"><a href="#slide-11-layernorm-实证效果与全连接网络中的局限性">Slide 11 · LayerNorm 实证效果与全连接网络中的局限性</a></li><li class="toc-h3"><a href="#slide-12-批归一化batch-normalization矩阵推导">Slide 12 · 批归一化（Batch Normalization）矩阵推导</a></li><li class="toc-h3"><a href="#slide-13-小批量依赖minibatch-dependence与推理期滑动平均">Slide 13 · 小批量依赖（Minibatch dependence）与推理期滑动平均</a></li><li class="toc-h2"><a href="#四正则化与特征演化slides-1429">四、正则化与特征演化（Slides 14–29）</a></li><li class="toc-h3"><a href="#slide-14-主题聚焦正则化regularization">Slide 14 · 主题聚焦：正则化（Regularization）</a></li><li class="toc-h3"><a href="#slide-15-深度网络的正则化与过参数化谜题">Slide 15 · 深度网络的正则化与过参数化谜题</a></li><li class="toc-h3"><a href="#slide-16-什么是分布式特征表征">Slide 16 · 什么是分布式特征表征？</a></li><li class="toc-h3"><a href="#slide-17-神经网络如何开始学习输入分辨率与误差分辨率梯度">Slide 17 · 神经网络如何开始学习：输入分辨率与误差分辨率梯度</a></li><li class="toc-h3"><a href="#slide-18-神经网络如何开始学习形成第一条初始特征通路">Slide 18 · 神经网络如何开始学习：形成第一条初始特征通路</a></li><li class="toc-h3"><a href="#slide-19-每个类别建立一条初始特征通路">Slide 19 · 每个类别建立一条初始特征通路</a></li><li class="toc-h3"><a href="#slide-20-克服特征竞争overcoming-feature-competition">Slide 20 · 克服特征竞争（Overcoming feature competition）</a></li><li class="toc-h3"><a href="#slide-21-正则化分类隐式正则化与显式正则化">Slide 21 · 正则化分类：隐式正则化与显式正则化</a></li><li class="toc-h3"><a href="#slide-22-ell2-正则化即权重衰减weight-decay">Slide 22 · $\ell_2$ 正则化，即权重衰减（Weight Decay）</a></li><li class="toc-h3"><a href="#slide-23-克服特征饱和饱和状态的基线网络">Slide 23 · 克服特征饱和：饱和状态的基线网络</a></li><li class="toc-h3"><a href="#slide-24-权重衰减如何克服特征饱和">Slide 24 · 权重衰减如何克服特征饱和</a></li><li class="toc-h3"><a href="#slide-25-ell2-正则化的重要警示caveats-of-ell2-regularization">Slide 25 · $\ell_2$ 正则化的重要警示（Caveats of $\ell_2$ regularization）</a></li><li class="toc-h3"><a href="#slide-26-dropout-原理与-inverted-dropout-公式">Slide 26 · Dropout 原理与 Inverted Dropout 公式</a></li><li class="toc-h3"><a href="#slide-27-dropout-克服特征饱和第一步饱和基线状态">Slide 27 · Dropout 克服特征饱和（第一步：饱和基线状态）</a></li><li class="toc-h3"><a href="#slide-28-dropout-克服特征饱和第二步随机失活阻断旧特征">Slide 28 · Dropout 克服特征饱和（第二步：随机失活阻断旧特征）</a></li><li class="toc-h3"><a href="#slide-29-dropout-克服特征饱和第三步被迫生长冗余新特征路径">Slide 29 · Dropout 克服特征饱和（第三步：被迫生长冗余新特征路径）</a></li><li class="toc-h2"><a href="#五优化初始化归一化与正则化的相互作用slides-3036">五、优化、初始化、归一化与正则化的相互作用（Slides 30–36）</a></li><li class="toc-h3"><a href="#slide-30-主题聚焦四大机制的相互作用">Slide 30 · 主题聚焦：四大机制的相互作用</a></li><li class="toc-h3"><a href="#slide-31-诸多手段更多疑问many-solutions-many-more-questions">Slide 31 · 诸多手段，更多疑问（Many solutions ... many more questions）</a></li><li class="toc-h3"><a href="#slide-32-batchnorm-案例研究一内部协变量偏移假说2015">Slide 32 · BatchNorm 案例研究（一）：内部协变量偏移假说（2015）</a></li><li class="toc-h3"><a href="#slide-33-batchnorm-案例研究二ali-rahimi-的炼金术质疑2017">Slide 33 · BatchNorm 案例研究（二）：Ali Rahimi 的“炼金术”质疑（2017）</a></li><li class="toc-h3"><a href="#slide-34-batchnorm-案例研究三损失地形平滑性假说2018">Slide 34 · BatchNorm 案例研究（三）：损失地形平滑性假说（2018）</a></li><li class="toc-h3"><a href="#slide-35-batchnorm-案例研究四稳定性边缘的反驳2021">Slide 35 · BatchNorm 案例研究（四）：稳定性边缘的反驳（2021）</a></li><li class="toc-h3"><a href="#slide-36-终极启示the-ultimate-takeaway-message">Slide 36 · 终极启示（The ultimate takeaway message）</a></li></ul></aside>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#一课程导入与大纲slides-14">一、课程导入与大纲（Slides 1–4）</a></li><li class="toc-h3"><a href="#slide-01-课程标题归一化与正则化">Slide 01 · 课程标题：归一化与正则化</a></li><li class="toc-h3"><a href="#slide-02-课程大纲outline">Slide 02 · 课程大纲（Outline）</a></li><li class="toc-h3"><a href="#slide-03-大纲导引特征演化">Slide 03 · 大纲导引：特征演化</a></li><li class="toc-h3"><a href="#slide-04-大纲导引归一化">Slide 04 · 大纲导引：归一化</a></li><li class="toc-h2"><a href="#二初始化与优化slides-56">二、初始化与优化（Slides 5–6）</a></li><li class="toc-h3"><a href="#slide-05-初始化与优化不良初始化无法被标准-sgd-修复">Slide 05 · 初始化与优化：不良初始化无法被标准 SGD 修复</a></li><li class="toc-h3"><a href="#slide-06-初始化与优化初始尺度效应贯穿整个训练过程">Slide 06 · 初始化与优化：初始尺度效应贯穿整个训练过程</a></li><li class="toc-h2"><a href="#三归一化slides-713">三、归一化（Slides 7–13）</a></li><li class="toc-h3"><a href="#slide-07-归一化的动机直接用计算层固定激活统计量">Slide 07 · 归一化的动机：直接用计算层固定激活统计量</a></li><li class="toc-h3"><a href="#slide-08-批归一化与层归一化按行与按列的矩阵视图">Slide 08 · 批归一化与层归一化：按行与按列的矩阵视图</a></li><li class="toc-h3"><a href="#slide-09-饱和非线性激活函数logistic-sigmoid">Slide 09 · 饱和非线性激活函数：Logistic Sigmoid</a></li><li class="toc-h3"><a href="#slide-10-层归一化layer-normalization数学形式">Slide 10 · 层归一化（Layer Normalization）数学形式</a></li><li class="toc-h3"><a href="#slide-11-layernorm-实证效果与标准全连接网络的局限">Slide 11 · LayerNorm 实证效果与标准全连接网络的局限</a></li><li class="toc-h3"><a href="#slide-12-批归一化batch-normalization矩阵视角">Slide 12 · 批归一化（Batch Normalization）矩阵视角</a></li><li class="toc-h3"><a href="#slide-13-小批量依赖minibatch-dependence与推理期统计量">Slide 13 · 小批量依赖（Minibatch Dependence）与推理期统计量</a></li><li class="toc-h2"><a href="#四正则化与特征演化slides-1429">四、正则化与特征演化（Slides 14–29）</a></li><li class="toc-h3"><a href="#slide-14-大纲导引正则化">Slide 14 · 大纲导引：正则化</a></li><li class="toc-h3"><a href="#slide-15-深度网络的正则化与过参数化现象">Slide 15 · 深度网络的正则化与过参数化现象</a></li><li class="toc-h3"><a href="#slide-16-什么是分布式特征表征">Slide 16 · 什么是分布式特征表征？</a></li><li class="toc-h3"><a href="#slide-17-神经网络如何开始学习初始特征初始空网与双向分辨率">Slide 17 · 神经网络如何开始学习：初始特征（初始空网与双向分辨率）</a></li><li class="toc-h3"><a href="#slide-18-神经网络如何开始学习初始特征首条-dog-通路形成">Slide 18 · 神经网络如何开始学习：初始特征（首条 Dog 通路形成）</a></li><li class="toc-h3"><a href="#slide-19-每个类别建立一条初始特征">Slide 19 · 每个类别建立一条初始特征</a></li><li class="toc-h3"><a href="#slide-20-克服特征竞争overcoming-feature-competition">Slide 20 · 克服特征竞争（Overcoming Feature Competition）</a></li><li class="toc-h3"><a href="#slide-21-正则化隐式正则化与显式正则化">Slide 21 · 正则化：隐式正则化与显式正则化</a></li><li class="toc-h3"><a href="#slide-22-ell2-正则化亦即权重衰减weight-decay">Slide 22 · $\ell_2$ 正则化，亦即权重衰减（Weight Decay）</a></li><li class="toc-h3"><a href="#slide-23-克服特征饱和饱和状态的旧特征网络">Slide 23 · 克服特征饱和：饱和状态的旧特征网络</a></li><li class="toc-h3"><a href="#slide-24-克服特征饱和权重衰减淘汰旧特征并促生新特征">Slide 24 · 克服特征饱和：权重衰减淘汰旧特征并促生新特征</a></li><li class="toc-h3"><a href="#slide-25-ell2-正则化的警示caveats-of-ell2-regularization">Slide 25 · $\ell_2$ 正则化的警示（Caveats of $\ell_2$ Regularization）</a></li><li class="toc-h3"><a href="#slide-26-dropout-原理与公式">Slide 26 · Dropout 原理与公式</a></li><li class="toc-h3"><a href="#slide-27-克服特征饱和dropout-介入前的基线状态">Slide 27 · 克服特征饱和：Dropout 介入前的基线状态</a></li><li class="toc-h3"><a href="#slide-28-克服特征饱和dropout-随机失活阻断旧通路">Slide 28 · 克服特征饱和：Dropout 随机失活阻断旧通路</a></li><li class="toc-h3"><a href="#slide-29-克服特征饱和绕过失活节点生长新特征通路">Slide 29 · 克服特征饱和：绕过失活节点生长新特征通路</a></li><li class="toc-h2"><a href="#五优化初始化归一化与正则化的相互作用slides-3036">五、优化、初始化、归一化与正则化的相互作用（Slides 30–36）</a></li><li class="toc-h3"><a href="#slide-30-大纲导引四大机制的相互作用">Slide 30 · 大纲导引：四大机制的相互作用</a></li><li class="toc-h3"><a href="#slide-31-诸多方案以及更多疑问">Slide 31 · 诸多方案……以及更多疑问</a></li><li class="toc-h3"><a href="#slide-32-batchnorm-案例研究一内部协变量偏移假说2015">Slide 32 · BatchNorm 案例研究（一）：内部协变量偏移假说（2015）</a></li><li class="toc-h3"><a href="#slide-33-batchnorm-案例研究二ali-rahimi-的质疑2017">Slide 33 · BatchNorm 案例研究（二）：Ali Rahimi 的质疑（2017）</a></li><li class="toc-h3"><a href="#slide-34-batchnorm-案例研究三损失地形平滑性假说2018">Slide 34 · BatchNorm 案例研究（三）：损失地形平滑性假说（2018）</a></li><li class="toc-h3"><a href="#slide-35-batchnorm-案例研究四稳定性边缘的反驳2021">Slide 35 · BatchNorm 案例研究（四）：稳定性边缘的反驳（2021）</a></li><li class="toc-h3"><a href="#slide-36-终极启示the-ultimate-takeaway-message">Slide 36 · 终极启示（The Ultimate Takeaway Message）</a></li></ul></aside>
   </div>
   <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
   <script src="../assets/app.js"></script>

@@ -82,124 +82,164 @@
           <a href="../guide/lec23/">切换至交互精学版 →</a>
         </div>
       </header>
-      <article class="prose"><p>本讲由陈天奇（Tianqi Chen）主讲（CMU 10-414/714 Deep Learning Systems，2026 年秋季学期，共 25 页幻灯片），系统介绍了如何将训练完成的深度学习模型部署到多样化的真实应用环境中，并重点剖析了<strong>传统算子库驱动的推理引擎架构</strong>及其局限性，进而引出<strong>机器学习编译（Machine Learning Compilation, MLC）</strong>的核心抽象、高层与底层中间表示（IR）变换、循环调度原语以及基于学习代价模型（Learned Cost Model）的自动搜索框架。</p>
+      <article class="prose"><p>本讲为 CMU 10-414/714（Fall 2026）第 23 讲，由陈天奇（Tianqi Chen）主讲，主题为<strong>模型部署</strong>（Model Deployment）。全讲先从训练环境过渡到真实异构应用环境，梳理模型导出格式与传统计算图解释型推理引擎的内部机制及工程局限；随后系统展开<strong>机器学习编译</strong>（Machine Learning Compilation, MLC）的核心抽象，依次覆盖 <code>IRModule</code> 中间表示、高层图变换与循环下沉、循环调度变换原语（切分、重排、线程绑定），以及基于学习代价模型（Learned Cost Model）的自动化搜索闭环。</p>
 <hr>
 <h2 id="课程脉络与本讲大纲slides-14">课程脉络与本讲大纲（Slides 1–4）</h2>
-<h3 id="slide-01-课程主题与主讲人介绍">Slide 01 · 课程主题与主讲人介绍</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-01.jpg" alt="Slide 01：CMU 10-414/714 第 23 讲封面页——Model Deployment（Fall 2026，Tianqi Chen 与 Tim Dettmers）" loading="lazy" /><figcaption>Slide 01：CMU 10-414/714 第 23 讲封面页——Model Deployment（Fall 2026，Tianqi Chen 与 Tim Dettmers）</figcaption></figure>
+<h3 id="slide-01-课程信息与本讲主题">Slide 01 · 课程信息与本讲主题</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-01.jpg" alt="Slide 01：10-414/714 第 23 讲封面——Model Deployment" loading="lazy" /><figcaption>Slide 01：10-414/714 第 23 讲封面——Model Deployment</figcaption></figure>
 <ul>
-<li><strong>课程名称</strong>：10-414/714 – Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）</li>
+<li><strong>课程编号与名称</strong>：10-414/714 – Deep Learning Systems: Algorithms and Implementation（深度学习系统：算法与实现）</li>
 <li><strong>本讲主题</strong>：Model Deployment（模型部署）</li>
-<li><strong>学期与机构</strong>：Fall 2026（2026 年秋季学期），Carnegie Mellon University（卡内基梅隆大学）</li>
-<li><strong>主讲教师</strong>：Tianqi Chen（this time，本讲主讲）and Tim Dettmers</li>
+<li><strong>学期</strong>：Fall 2026（2026 年秋季学期）</li>
+<li><strong>授课教师</strong>：Tianqi Chen（本讲主讲，this time）and Tim Dettmers</li>
+<li><strong>所属院校</strong>：Carnegie Mellon University（卡内基梅隆大学）</li>
 </ul>
 <hr>
-<h3 id="slide-02-本讲大纲outline">Slide 02 · 本讲大纲（Outline）</h3>
+<h3 id="slide-02-本讲大纲">Slide 02 · 本讲大纲</h3>
 <figure class="book-figure"><img src="../assets/slides/lec23/slide-02.jpg" alt="Slide 02：本讲内容大纲——模型部署概述与机器学习编译" loading="lazy" /><figcaption>Slide 02：本讲内容大纲——模型部署概述与机器学习编译</figcaption></figure>
-<p>本讲围绕以下两大核心主题展开：</p>
+<p><strong>大纲</strong>（Outline）：</p>
 <ol>
-<li><strong>模型部署概述（Model deployment overview）</strong>：讨论为什么需要模型部署、部署环境约束，以及现有推理引擎与模型导出格式的内部机制。</li>
-<li><strong>机器学习编译（Machine learning compilation）</strong>：探讨如何突破手工算子库的局限，通过中间表示、程序变换与基于学习代价模型的自动搜索生成高性能推理代码。</li>
+<li><strong>模型部署概述</strong>（Model deployment overview）</li>
+<li><strong>机器学习编译</strong>（Machine learning compilation）</li>
 </ol>
 <hr>
 <h3 id="slide-03-第一部分导引模型部署概述">Slide 03 · 第一部分导引：模型部署概述</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-03.jpg" alt="Slide 03：大纲导引——聚焦第一部分 Model deployment overview" loading="lazy" /><figcaption>Slide 03：大纲导引——聚焦第一部分 Model deployment overview</figcaption></figure>
-<p>本页以高亮方式进入第一部分内容——<strong>模型部署概述（Model deployment overview）</strong>，而第二部分<strong>机器学习编译（Machine learning compilation）</strong>暂置灰待讲。</p>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-03.jpg" alt="Slide 03：大纲高亮第一部分——模型部署概述" loading="lazy" /><figcaption>Slide 03：大纲高亮第一部分——模型部署概述</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：本页高亮第一部分主题<strong>模型部署概述</strong>（Model deployment overview），同时将第二部分“Machine learning compilation”置灰，标志课程正式进入模型部署场景与推理引擎基础的介绍。</p>
 <hr>
-<h3 id="slide-04-前序课程回顾what-we-have-learned-so-far-in-this-class">Slide 04 · 前序课程回顾（What we have learned so far in this class）</h3>
+<h3 id="slide-04-课程前序内容回顾">Slide 04 · 课程前序内容回顾</h3>
 <figure class="book-figure"><img src="../assets/slides/lec23/slide-04.jpg" alt="Slide 04：前序课程回顾——在标准 GPU 计算环境下构建高效深度学习训练系统" loading="lazy" /><figcaption>Slide 04：前序课程回顾——在标准 GPU 计算环境下构建高效深度学习训练系统</figcaption></figure>
-<p>截至本讲之前，我们在本课程中主要围绕<strong>如何在标准计算环境（配备 GPU）下构建一个能够高效训练深度学习模型的系统</strong>展开（<em>How to build a deep learning system that trains deep learning models efficiently on a standard computing environment (with GPUs).</em>），已经系统学习并实践了四大核心模块：</p>
+<p><strong>我们在本课程中目前学到了什么</strong>（What we have learned so far in this class）：</p>
+<ul>
+<li>核心主线：<strong>如何构建一个能在标准计算环境（配备 GPU）下高效训练深度学习模型的深度学习系统</strong>（How to build a deep learning system that trains deep learning models efficiently on a standard computing environment (with GPUs).）。</li>
+<li>四大已学核心模块：
 <ol>
-<li><strong>自动微分（Automatic differentiation）</strong>：基于计算图的前向/反向模式自动微分机制。</li>
-<li><strong>深度学习建模技术（Deep learning modeling techniques）</strong>：MLP、CNN、RNN/LSTM、Transformer 与生成模型等架构的系统实现。</li>
-<li><strong>硬件加速与扩展（Hardware accelerations and scale up）</strong>：CPU/GPU 线性代数优化、底层 <code>NDArray</code> 后端与大规模分布式训练。</li>
-<li><strong>归一化、初始化与优化（Normalization, initialization, optimization）</strong>：数值稳定性保障与现代优化器实现。</li>
+<li><strong>自动微分</strong>（Automatic differentiation）</li>
+<li><strong>深度学习建模技术</strong>（Deep learning modeling techniques）</li>
+<li><strong>硬件加速与规模扩展</strong>（Hardware accelerations and scale up）</li>
+<li><strong>归一化、初始化与优化</strong>（Normalization, initialization, optimization）</li>
 </ol>
+</li>
+</ul>
 <hr>
 <h2 id="第一部分模型部署概述slides-58">第一部分：模型部署概述（Slides 5–8）</h2>
-<h3 id="slide-05-什么是模型部署model-deployment">Slide 05 · 什么是模型部署（Model deployment）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-05.jpg" alt="Slide 05：模型部署全景图——从 Needle/Python 训练环境产出 Learned Model 并部署到服务器 CPU、独立 GPU、智能手机与树莓派等终端环境" loading="lazy" /><figcaption>Slide 05：模型部署全景图——从 Needle/Python 训练环境产出 Learned Model 并部署到服务器 CPU、独立 GPU、智能手机与树莓派等终端环境</figcaption></figure>
+<h3 id="slide-05-什么是模型部署">Slide 05 · 什么是模型部署</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-05.jpg" alt="Slide 05：模型部署全景图——从 Needle/Python 训练产出 Learned model 并部署至多类异构硬件" loading="lazy" /><figcaption>Slide 05：模型部署全景图——从 Needle/Python 训练产出 Learned model 并部署至多类异构硬件</figcaption></figure>
+<p><strong>模型部署</strong>（Model deployment）的核心目标是<strong>将已学习模型带入不同的应用环境中运行</strong>（Bring learned models to different application environments）。图示从左至右、从上至下刻画了训练与部署的边界：</p>
 <ul>
-<li><strong>左侧虚线框——训练阶段（Training）</strong>：在标准的开发与训练环境中，我们使用深度学习框架（例如本课程构建的 <strong>Needle</strong> 以及 Python 生态）训练 Transformer、ResNet、LSTM 等模型，最终产出<strong>已学习模型（Learned model）</strong>。</li>
-<li><strong>右侧与下方——部署阶段（Deployment）</strong>：<strong>将已学习模型带入各种不同的应用环境中运行</strong>（<em>Bring learned models to different application environments</em>）。图底部的箭头展示了典型的异构目标硬件：
+<li><strong>训练阶段</strong>（Training，左侧虚线框）：在标准 Python 生态与课程框架 <strong>Needle</strong> 中，定义并训练 <code>Transformer</code>、<code>ResNet</code>、<code>LSTM</code> 等神经网络模型。</li>
+<li><strong>已学习模型</strong>（Learned model，中间绿色矩形）：训练流程通过蓝色箭头产出包含网络结构与参数权重的已学习模型。</li>
+<li><strong>部署阶段</strong>（Deployment，中部白色矩形及向下分支箭头）：将已学习模型下发至多样化的目标硬件与运行平台，底部图示四类代表性终端与服务器设备：
 <ul>
-<li>服务器级处理器（如 Intel Xeon CPU）</li>
-<li>独立桌面或数据中心 GPU（如 NVIDIA GPU）</li>
-<li>移动智能手机（如 iPhone）</li>
-<li>嵌入式边缘开发板（如 Raspberry Pi 树莓派）</li>
+<li>服务器级处理器（Intel Xeon processor）</li>
+<li>独立数据中心或桌面 GPU（NVIDIA TITAN X 等）</li>
+<li>移动智能手机（iPhone）</li>
+<li>嵌入式边缘开发板（Raspberry Pi 树莓派）</li>
 </ul>
 </li>
 </ul>
 <hr>
-<h3 id="slide-06-模型部署的核心考量因素model-deployment-considerations">Slide 06 · 模型部署的核心考量因素（Model deployment considerations）</h3>
+<h3 id="slide-06-模型部署的核心考量因素">Slide 06 · 模型部署的核心考量因素</h3>
 <figure class="book-figure"><img src="../assets/slides/lec23/slide-06.jpg" alt="Slide 06：模型部署考量因素——应用环境限制、本地硬件加速与上层应用集成" loading="lazy" /><figcaption>Slide 06：模型部署考量因素——应用环境限制、本地硬件加速与上层应用集成</figcaption></figure>
-<p>将训练好的模型迁移至生产与应用端时，系统工程师必须面对以下三类关键考量：</p>
+<p><strong>模型部署考量因素</strong>（Model deployment considerations）涵盖以下三个工程维度：</p>
 <ol>
-<li><strong>应用环境可能带来的限制（Application environment may bring restrictions (model size, no-python)）</strong>：目标运行环境往往存在严格的资源与运行时约束，例如<strong>模型体积受限（model size）</strong>，以及<strong>无 Python 运行时环境（no-python）</strong>（如移动端 App、嵌入式固件或纯 C++/Rust 服务进程）。</li>
-<li><strong>充分利用本地硬件加速（Leverage local hardware acceleration (mobile GPUs, accelerated CPU instructions, NPUs)）</strong>：需要针对目标设备特有的硬件计算单元进行加速，包括<strong>移动端 GPU（mobile GPUs）</strong>、<strong>CPU 加速指令集（accelerated CPU instructions，如 AVX-512 / ARM NEON）</strong>以及专用<strong>神经网络处理器（NPUs）</strong>。</li>
-<li><strong>与上层应用的集成（Integration with the applications (data preprocessing, post processing)）</strong>：模型推理并非孤立执行，必须与实际业务应用中的<strong>数据预处理（data preprocessing）</strong>和<strong>后处理（post processing）</strong>流水线紧密集成。</li>
+<li><strong>应用环境可能带来诸多限制</strong>（Application environment may bring restrictions (model size, no-python)）：例如端侧与生产环境对<strong>模型体积</strong>（model size）的严格上限，以及<strong>无 Python 运行时</strong>（no-python）约束（如移动端原生 App、嵌入式设备或纯 C++/Rust 服务进程）。</li>
+<li><strong>充分利用本地硬件加速能力</strong>（Leverage local hardware acceleration (mobile GPUs, accelerated CPU instructions, NPUs)）：需要针对目标设备搭载的专用算力进行适配，包括<strong>移动端 GPU</strong>（mobile GPUs）、<strong>CPU 加速指令集</strong>（accelerated CPU instructions，如 SIMD/向量扩展）以及专用<strong>神经网络处理器</strong>（NPUs）。</li>
+<li><strong>与上层业务应用紧密集成</strong>（Integration with the applications (data preprocessing, post processing)）：模型推理只是完整链路的一环，必须与前端<strong>数据预处理</strong>（data preprocessing）及后端<strong>结果后处理</strong>（post processing）无缝衔接。</li>
 </ol>
 <hr>
-<h3 id="slide-07-模型导出与部署至推理引擎model-exportation-and-deploy-to-inference-engines">Slide 07 · 模型导出与部署至推理引擎（Model exportation and deploy to inference engines）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-07.jpg" alt="Slide 07：模型导出与推理引擎部署流程——提取计算图与权重，导出为 ONNX/CoreML/TFLite 并交由 TensorRT/ARMComputeLib/TFLite/CoreML 等后端执行" loading="lazy" /><figcaption>Slide 07：模型导出与推理引擎部署流程——提取计算图与权重，导出为 ONNX/CoreML/TFLite 并交由 TensorRT/ARMComputeLib/TFLite/CoreML 等后端执行</figcaption></figure>
-<p>为了脱离训练框架（如 Python/Needle/PyTorch），工业界常见的部署流程如下：</p>
+<h3 id="slide-07-模型导出与推理引擎部署">Slide 07 · 模型导出与推理引擎部署</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-07.jpg" alt="Slide 07：模型导出与推理引擎部署流程——计算图与权重、标准中间格式及硬件后端框架" loading="lazy" /><figcaption>Slide 07：模型导出与推理引擎部署流程——计算图与权重、标准中间格式及硬件后端框架</figcaption></figure>
+<p><strong>模型导出与部署至推理引擎</strong>（Model exportation and deploy to inference engines）展示了工业界主流的离线导出—引擎执行流水线：</p>
 <ol>
-<li><strong>已学习模型（Learned model）</strong>被拆解并导出为<strong>计算图与权重（Computational graph and weights）</strong>：
-<ul>
-<li>图中的典型示例计算图为：<code>input</code> $\rightarrow$ <code>linear</code>（附带权重 $w_1$）$\rightarrow$ <code>relu</code> $\rightarrow$ <code>linear</code>（附带权重 $w_2$）$\rightarrow$ <code>softmax</code> $\rightarrow$ 输出。</li>
-</ul>
-</li>
-<li><strong>转换为推理引擎可识别的模型格式（Model formats recognized by inference engines）</strong>：包括 <strong>ONNX</strong>、<strong>CoreML</strong>、<strong>TFLite</strong> 等标准序列化格式。</li>
-<li><strong>交由特定硬件的后端推理框架执行（Backend frameworks）</strong>：
-<ul>
-<li>NVIDIA GPU：使用 <strong>TensorRT</strong>；</li>
-<li>嵌入式与 ARM 设备（如树莓派）：使用 <strong>ARMComputeLib</strong> 或 <strong>TFLite</strong>；</li>
-<li>Apple 移动设备（如 iPhone）：使用 <strong>CoreML</strong>。</li>
-</ul>
-</li>
+<li><strong>提取计算图与权重</strong>（Computational graph and weights）：将顶部的<strong>已学习模型</strong>（Learned model）剥离训练框架依赖，表示为虚线框内的静态计算图及其参数权重：</li>
 </ol>
+<p>\[\text{input} \longrightarrow \text{linear}\,(w_1) \longrightarrow \text{relu} \longrightarrow \text{linear}\,(w_2) \longrightarrow \text{softmax} \longrightarrow \text{output}\]</p>
+<p>图中 <code>input</code> 为输入节点（白色圆圈），<code>linear</code>、<code>relu</code>、<code>softmax</code> 为算子节点（白色矩形），$w_1$ 与 $w_2$ 为绑定在两个线性层上的权重张量（绿色圆圈）。
+2. <strong>导出为推理引擎可识别的模型格式</strong>（Model formats recognized by inference engines，橙色矩形）：将计算图与权重序列化为标准跨平台格式，图中列举了 <strong>ONNX</strong>、<strong>CoreML</strong> 与 <strong>TFLite</strong>。
+3. <strong>交由特定硬件的后端框架执行</strong>（Backend frameworks，底部四个蓝色矩形及对应目标设备）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>后端推理框架</th>
+<th>图示目标硬件</th>
+<th>典型适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>TensorRT</strong></td>
+<td>NVIDIA GPU</td>
+<td>数据中心与边缘端 NVIDIA GPU 高性能推理</td>
+</tr>
+<tr>
+<td><strong>ARMComputeLib</strong></td>
+<td>ARM 边缘开发板（树莓派）</td>
+<td>ARM CPU / Mali GPU 嵌入式计算加速</td>
+</tr>
+<tr>
+<td><strong>TFLite</strong></td>
+<td>ARM 边缘开发板（树莓派）</td>
+<td>轻量级移动端与嵌入式端侧推理</td>
+</tr>
+<tr>
+<td><strong>CoreML</strong></td>
+<td>Apple 移动设备（iPhone）</td>
+<td>iOS / macOS 生态 CPU、GPU 与神经引擎加速</td>
+</tr>
+</tbody>
+</table></div>
 <hr>
-<h3 id="slide-08-推理引擎的内部工作机制inference-engine-internals">Slide 08 · 推理引擎的内部工作机制（Inference engine internals）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-08.jpg" alt="Slide 08：推理引擎内部机制——作为计算图解释器的通用执行架构与局限" loading="lazy" /><figcaption>Slide 08：推理引擎内部机制——作为计算图解释器的通用执行架构与局限</figcaption></figure>
-<p>给定上方的<strong>计算图（Computational graph）</strong>（<code>input</code> $\rightarrow$ <code>linear(w_1)</code> $\rightarrow$ <code>relu</code> $\rightarrow$ <code>linear(w_2)</code> $\rightarrow$ <code>softmax</code>），传统推理引擎内部通常按如下方式工作：</p>
-<ol>
-<li><strong>许多推理引擎被构建为计算图解释器（Many inference engines are structured as computational graph interpreters）</strong>：它们并不把整个模型编译为单一原生程序，而是以解释执行计算图的方式运行。</li>
-<li><strong>为中间激活分配内存（Allocate memories for intermediate activations）</strong>：在图执行前或执行中为各个算子节点的输出张量分配缓冲区。</li>
-<li><strong>遍历计算图并执行每一个算子（Traverse the graph and execute each of the operators）</strong>：按依赖拓扑顺序逐个调度算子，并调用底层实现库完成计算。</li>
-<li><strong>通常仅支持有限集合的算子与受限编程模型（Usually only support a limited set of operators and programming models (e.g. dynamism)）</strong>：面对新型自定义算子，或带有条件分支、循环、动态形状等<strong>动态性（dynamism）</strong>需求的模型时，往往难以直接支持。</li>
-</ol>
+<h3 id="slide-08-推理引擎的内部工作机制">Slide 08 · 推理引擎的内部工作机制</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-08.jpg" alt="Slide 08：推理引擎内部机制——计算图解释器执行模型与动态性局限" loading="lazy" /><figcaption>Slide 08：推理引擎内部机制——计算图解释器执行模型与动态性局限</figcaption></figure>
+<p><strong>推理引擎内部机制</strong>（Inference engine internals）承接上一页的计算图（Computational graph：<code>input</code> $\to$ <code>linear</code>($w_1$) $\to$ <code>relu</code> $\to$ <code>linear</code>($w_2$) $\to$ <code>softmax</code>），概括了传统推理引擎的通用设计及其短板：</p>
+<ul>
+<li><strong>许多推理引擎在架构上表现为计算图解释器</strong>（Many inference engines are structured as computational graph interpreters）：运行时加载计算图并按图解释执行，而非将整图端到端编译为单一底层机器码。</li>
+<li><strong>典型执行步骤</strong>：
+<ul>
+<li><strong>为中间激活值分配内存</strong>（Allocate memories for intermediate activations）：在执行各层前为中间张量预留缓冲区。</li>
+<li><strong>遍历计算图并逐个执行算子</strong>（Traverse the graph and execute each of the operators）：依拓扑序调度各个节点，调用后端预置的算子实现完成计算。</li>
+</ul>
+</li>
+<li><strong>核心局限</strong>：<strong>通常仅支持有限集合的算子与受限的编程模型，例如难以支持动态性</strong>（Usually only support a limited set of operators and programming models (e.g. dynamism)），面对自定义新算子、动态控制流或可变输入形状时往往需要额外修改引擎源码。</li>
+</ul>
 <hr>
 <h2 id="第二部分机器学习编译slides-925">第二部分：机器学习编译（Slides 9–25）</h2>
-<h3 id="slide-09-第二部分导引机器学习编译machine-learning-compilation">Slide 09 · 第二部分导引：机器学习编译（Machine learning compilation）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-09.jpg" alt="Slide 09：大纲导引——聚焦第二部分 Machine learning compilation" loading="lazy" /><figcaption>Slide 09：大纲导引——聚焦第二部分 Machine learning compilation</figcaption></figure>
-<p>本页将第一部分“模型部署概述（Model deployment overview）”置灰，正式进入第二部分核心主题——<strong>机器学习编译（Machine learning compilation）</strong>。</p>
+<h3 id="slide-09-第二部分导引机器学习编译">Slide 09 · 第二部分导引：机器学习编译</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-09.jpg" alt="Slide 09：大纲高亮第二部分——机器学习编译" loading="lazy" /><figcaption>Slide 09：大纲高亮第二部分——机器学习编译</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：本页将第一部分“Model deployment overview”置灰，高亮第二部分主题<strong>机器学习编译</strong>（Machine learning compilation），正式进入深度学习编译系统的设计与自动化优化方法。</p>
 <hr>
-<h3 id="slide-10-算子库驱动推理引擎部署的局限性limitation-of-library-driven-inference-engine-deployments">Slide 10 · 算子库驱动推理引擎部署的局限性（Limitation of library driven inference engine deployments）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-10.jpg" alt="Slide 10：算子库驱动推理引擎部署的两大局限——为每个硬件后端构建专用库与高昂的优化工程开销" loading="lazy" /><figcaption>Slide 10：算子库驱动推理引擎部署的两大局限——为每个硬件后端构建专用库与高昂的优化工程开销</figcaption></figure>
-<p>传统基于手工算子库（Library-driven）的推理引擎部署方案面临两大根本挑战：</p>
+<h3 id="slide-10-算子库驱动推理引擎部署的局限性">Slide 10 · 算子库驱动推理引擎部署的局限性</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-10.jpg" alt="Slide 10：算子库驱动推理引擎部署的两大局限——硬件专用库重复建设与高昂优化工程代价" loading="lazy" /><figcaption>Slide 10：算子库驱动推理引擎部署的两大局限——硬件专用库重复建设与高昂优化工程代价</figcaption></figure>
+<p><strong>算子库驱动的推理引擎部署局限</strong>（Limitation of library driven inference engine deployments）归纳为两个核心瓶颈：</p>
 <ol>
-<li><strong>需要为每一个硬件后端构建专用算子库（Need to build specialized libraries for each hardware backend）</strong>：每当出现一种新的硬件架构（新款 GPU、手机 NPU 或边缘端加速器），厂商与系统团队都必须为其重新编写并维护一整套算子库。</li>
-<li><strong>高昂的优化工程投入（A lot of engineering efforts to optimization）</strong>：为了适配不同芯片的缓存大小、向量指令与内存层次，针对海量算子及其融合组合进行手工性能调优需要极高的人力与工程成本。</li>
+<li><strong>需要为每一个硬件后端构建专用算子库</strong>（Need to build specialized libraries for each hardware backend）：每出现一款新芯片或加速器架构，都必须重新实现并维护一整套覆盖各类网络算子的底层库。</li>
+<li><strong>性能优化需要投入巨额工程成本</strong>（A lot of engineering efforts to optimization）：针对不同硬件的缓存层次、向量指令和并行结构，手工调优海量算子及其融合组合的人力与维护代价极高。</li>
 </ol>
 <hr>
-<h3 id="slide-11-机器学习编译总体架构machine-learning-compilation">Slide 11 · 机器学习编译总体架构（Machine learning compilation）</h3>
+<h3 id="slide-11-机器学习编译总体架构">Slide 11 · 机器学习编译总体架构</h3>
 <figure class="book-figure"><img src="../assets/slides/lec23/slide-11.jpg" alt="Slide 11：机器学习编译总体架构——高层 IR 优化、张量算子级优化与直接代码生成" loading="lazy" /><figcaption>Slide 11：机器学习编译总体架构——高层 IR 优化、张量算子级优化与直接代码生成</figcaption></figure>
-<p>为了突破手工算子库驱动模式的瓶颈，<strong>机器学习编译（Machine learning compilation, MLC）</strong>将部署流程重构为多层端到端编译流水线：</p>
+<p><strong>机器学习编译</strong>（Machine learning compilation）通过分层编译栈替代手工堆砌硬件算子库的模式，图示自顶向下由四个层级组成：</p>
 <ul>
-<li><strong>输入——机器学习模型（ML Models）</strong>：例如图中的图像分类 CNN 模型，接收小狗图像输入，输出类别概率分布（如 $p(\text{cat}) = 0.02$，$p(\text{dog}) = 0.85$）。</li>
-<li><strong>第一层——高层 IR 优化与变换（High-level IR Optimizations and Transformations）</strong>：在计算图与函数级别进行图优化与算子融合决策。</li>
-<li><strong>第二层——张量算子级优化（Tensor Operator Level Optimization）</strong>：在循环与内存层级对单个或融合后的张量算子进行深度调度优化。</li>
-<li><strong>第三层——直接代码生成（Direct code generation）</strong>：直接面向目标硬件生成原生机器码或设备内核，部署至服务器 CPU（Intel Xeon）、独立 GPU、移动端与树莓派，乃至大规模数据中心计算集群。</li>
+<li><strong>输入——机器学习模型</strong>（ML Models，顶部蓝色圆圈与 CNN 分类网络示意）：例如接收小狗衔球图像的卷积分类模型，前向输出各类别概率（如 $p(\text{cat}) = 0.02$，$p(\text{dog}) = 0.85$）。</li>
+<li><strong>高层 IR 优化与变换</strong>（High-level IR Optimizations and Transformations，浅绿色横条）：在计算图与函数抽象层执行算子融合、布局变换、常量折叠等高层优化。</li>
+<li><strong>张量算子级优化</strong>（Tensor Operator Level Optimization，深绿色横条）：面向具体张量计算与循环嵌套开展分块、重排、缓存局部性与并行调度优化。</li>
+<li><strong>直接代码生成</strong>（Direct code generation，蓝色向下箭头）：直接面向目标平台生成可执行代码，统一覆盖底部图示的多类硬件后端——服务器 Intel Xeon CPU、独立 NVIDIA GPU、智能手机与树莓派边缘设备，以及大规模数据中心计算集群。</li>
 </ul>
 <hr>
-<h3 id="slide-12-模型的编译器表示irmodulecompiler-representation-of-a-model">Slide 12 · 模型的编译器表示：IRModule（Compiler representation of a model）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-12.jpg" alt="Slide 12：模型的编译器表示——由相互依赖的函数构成的 IRModule" loading="lazy" /><figcaption>Slide 12：模型的编译器表示——由相互依赖的函数构成的 IRModule</figcaption></figure>
-<p>在机器学习编译器中，一个模型不再只是一张单一扁平的算子图，而是被统一表示为 <strong>IRModule</strong>（<strong>中间表示，Intermediate Representation / IR</strong>）：</p>
+<h3 id="slide-12-模型的编译器表示irmodule">Slide 12 · 模型的编译器表示：IRModule</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-12.jpg" alt="Slide 12：模型的编译器表示——由相互依赖的函数组成的 IRModule" loading="lazy" /><figcaption>Slide 12：模型的编译器表示——由相互依赖的函数组成的 IRModule</figcaption></figure>
+<p><strong>模型的编译器表示</strong>（Compiler representation of a model）引入了机器学习编译器的核心数据结构 <strong>IRModule</strong>，也称为<strong>中间表示</strong>（Also called intermediate representation (IR)）：</p>
 <ul>
-<li><strong>IRModule 定义</strong>：<strong>一组相互依赖的函数集合</strong>（<em>IRModule: a collection of interdependent functions</em>），图中的 <code>@model(x, w, b)</code> 与 <code>@dot-add(x, w, b)</code> 即为该模块内的两个<strong>函数（functions）</strong>。</li>
-<li><strong>函数间调用（call）</strong>：入口函数 <code>@model(x, w, b)</code> 不直接展开底层矩阵乘细节，而是通过 <code>call</code> 调用子函数 <code>@dot-add(x, w, b)</code>，再将输出送入 <code>softmax</code>。</li>
-<li><strong>子函数内部计算</strong>：<code>@dot-add(x, w, b)</code> 内部封装了 <code>dot(x, w)</code> 与 <code>add(..., b)</code> 两个算子节点。</li>
+<li><strong>定义</strong>：<strong>IRModule 是一组相互依赖的函数集合</strong>（IRModule: a collection of interdependent functions）。</li>
+<li><strong>图示结构</strong>（灰色外框代表整个 <code>IRModule</code>，内部包含两个虚线框标注的 <strong>functions</strong>，绿色圆点表示输入张量，蓝色圆点表示计算节点）：
+<ul>
+<li><strong>主函数 <code>@model(x, w, b)</code></strong>：接收 <code>x</code>、<code>w</code>、<code>b</code>，先执行节点 <code>@dot-add</code>，再将其结果送入 <code>softmax</code> 并输出；图中一条标注 <code>call</code> 的红色弧形箭头从 <code>@model</code> 中的 <code>@dot-add</code> 节点指向右侧函数，明确表示函数间调用关系。</li>
+<li><strong>子函数 <code>@dot-add(x, w, b)</code></strong>：接收 <code>x</code>、<code>w</code>、<code>b</code>，内部先执行 <code>dot(x, w)</code>，再将输出与 <code>b</code> 送入 <code>add</code> 并返回结果。</li>
 </ul>
+</li>
+</ul>
+<p>用伪代码刻画该 <code>IRModule</code> 的函数依赖关系如下：</p>
 <pre><code class="hljs language-text">IRModule:
   @dot-add(x, w, b):
     t0 = dot(x, w)
@@ -212,74 +252,94 @@
     return out
 </code></pre>
 <hr>
-<h3 id="slide-13-编译流程示例模型导入与高层变换example-compilation-flow-high-level-transformations">Slide 13 · 编译流程示例：模型导入与高层变换（Example compilation flow: high-level transformations）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-13.jpg" alt="Slide 13：编译流程示例（阶段一）——Model 导入为单函数计算图并经高层变换抽离为 @dot-add 子函数" loading="lazy" /><figcaption>Slide 13：编译流程示例（阶段一）——Model 导入为单函数计算图并经高层变换抽离为 @dot-add 子函数</figcaption></figure>
-<p>以图中的分类模型为例，端到端编译流程的第一步包含两个环节：</p>
+<h3 id="slide-13-编译流程示例导入与高层变换">Slide 13 · 编译流程示例：导入与高层变换</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-13.jpg" alt="Slide 13：编译流程示例（阶段一）——Model 导入为计算图并经高层变换抽离为 @dot-add 子函数" loading="lazy" /><figcaption>Slide 13：编译流程示例（阶段一）——Model 导入为计算图并经高层变换抽离为 @dot-add 子函数</figcaption></figure>
+<p><strong>编译流程示例：高层变换</strong>（Example compilation flow: high-level transformations）展示了端到端编译的前两步演化：</p>
 <ol>
-<li><strong>导入（import）</strong>：将原始模型（<code>Model</code>）导入编译器，生成初始 <code>IRModule</code>，其中仅包含一个高层函数 <code>@model(x, w, b)</code>，依次串联 <code>dot(x, w)</code> $\rightarrow$ <code>add(..., b)</code> $\rightarrow$ <code>softmax</code>。</li>
-<li><strong>高层变换（High-level transformations）</strong>：编译器分析计算图中的算子依赖与融合机会，将紧邻的 <code>dot</code> 与 <code>add</code> 抽离并打包为独立的子函数 <code>@dot-add(x, w, b)</code>，同时将主函数 <code>@model(x, w, b)</code> 改写为调用 <code>@dot-add</code> 后接 <code>softmax</code>。</li>
+<li><strong>导入</strong>（import，左至中蓝色箭头）：将外部训练框架产出的原始模型（<code>Model</code>，图示图像分类网络）导入编译器，构建初始 <code>IRModule</code>。此时模块内仅有一个单一计算图函数 <code>@model(x, w, b)</code>，按序串联 <code>dot(x, w)</code> $\to$ <code>add(..., b)</code> $\to$ <code>softmax</code>。</li>
+<li><strong>高层变换</strong>（High-level transformations，中至右蓝色箭头）：在计算图层面执行算子分组与融合划分，将 <code>dot</code> 与 <code>add</code> 打包抽离为独立子函数 <code>@dot-add(x, w, b)</code>，同时将主函数 <code>@model(x, w, b)</code> 改写为调用 <code>@dot-add</code> 后接 <code>softmax</code>。</li>
 </ol>
 <hr>
-<h3 id="slide-14-编译流程示例下沉至循环-irexample-compilation-flow-lowering-to-loop-ir">Slide 14 · 编译流程示例：下沉至循环 IR（Example compilation flow: lowering to loop IR）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-14.jpg" alt="Slide 14：编译流程示例（阶段二）——将 @dot-add(x, w, b) 子图下沉为底层 Loop IR" loading="lazy" /><figcaption>Slide 14：编译流程示例（阶段二）——将 @dot-add(x, w, b) 子图下沉为底层 Loop IR</figcaption></figure>
-<p>完成高层图分组后，编译器进入<strong>下沉（Lowering to loop IR）</strong>阶段：主函数 <code>@model(x, w, b)</code> 仍保留高层调用图结构，而子函数 <code>@dot-add(x, w, b)</code> 则从计算图节点下沉为显式的循环嵌套代码（Loop IR）：</p>
-<pre><code class="hljs language-python"><span class="hljs-comment"># @dot-add(x, w, b) 下沉后的初始 Loop IR（Slide 14）</span>
+<h3 id="slide-14-编译流程示例下沉至循环-ir">Slide 14 · 编译流程示例：下沉至循环 IR</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-14.jpg" alt="Slide 14：编译流程示例（阶段二）——将 @dot-add 子图下沉为底层 Loop IR" loading="lazy" /><figcaption>Slide 14：编译流程示例（阶段二）——将 @dot-add 子图下沉为底层 Loop IR</figcaption></figure>
+<p><strong>编译流程示例：下沉至循环 IR</strong>（Example compilation flow: lowering to loop IR）展示了从高层计算图向底层张量循环表示的过渡：</p>
+<ul>
+<li><strong>左侧</strong>：上一阶段生成的双函数 <code>IRModule</code>，<code>@model(x, w, b)</code> 与 <code>@dot-add(x, w, b)</code> 均仍以计算图节点形式表示。</li>
+<li><strong>右侧</strong>：经过蓝色箭头指示的下沉（Lowering）操作后，主函数 <code>@model(x, w, b)</code> 保持高层调用图结构不变，而 <code>@dot-add(x, w, b)</code> 被展开为显式的底层循环嵌套代码（Loop IR）：</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-comment"># @dot-add(x, w, b) 下沉后的初始 Loop IR（按幻灯片原文还原）</span>
 <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
     Y[i, j] = <span class="hljs-number">0</span>
 <span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
-    Y[i, j] += x[i, k] * w[j, k]   <span class="hljs-comment"># 注：原幻灯片排版误印为 w[j, x]，数学上归约轴为 k</span>
+    Y[i, j] += x[i, k] * w[j, x]  <span class="hljs-comment"># 原页笔误：归约索引应为 w[j, k]</span>
 <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
     Z[i, j] = Y[i, j] + b[j]
-<span class="hljs-keyword">return</span> Z                           <span class="hljs-comment"># 注：原幻灯片末尾误印为小写 z</span>
+<span class="hljs-keyword">return</span> z                          <span class="hljs-comment"># 原页笔误：返回变量应为大写 Z</span>
 </code></pre>
-<p>在这一初始循环表示中，<code>dot</code> 的归约初始化、<code>dot</code> 乘加以及 <code>add</code> 偏置加法分别位于三个独立的循环嵌套中，且引入了中间缓冲区 <code>Y</code> 与最终输出缓冲区 <code>Z</code>。</p>
+<p>在此初始循环形式中，清零初始化、矩阵乘累加与偏置加法分别位于三段独立循环内，需要同时维护中间缓冲区 <code>Y</code> 与输出缓冲区 <code>Z</code>。</p>
 <hr>
-<h3 id="slide-15-编译流程示例底层变换example-compilation-flow-low-level-transformations">Slide 15 · 编译流程示例：底层变换（Example compilation flow: low-level transformations）</h3>
+<h3 id="slide-15-编译流程示例底层变换">Slide 15 · 编译流程示例：底层变换</h3>
 <figure class="book-figure"><img src="../assets/slides/lec23/slide-15.jpg" alt="Slide 15：编译流程示例（阶段三）——在 Loop IR 上执行循环融合与偏置初始化合并" loading="lazy" /><figcaption>Slide 15：编译流程示例（阶段三）——在 Loop IR 上执行循环融合与偏置初始化合并</figcaption></figure>
-<p>在 Loop IR 上，编译器执行<strong>底层变换（Low-level transformations）</strong>来消除冗余访存与中间缓冲区：</p>
+<p><strong>编译流程示例：底层变换</strong>（Example compilation flow: low-level transformations）展示了如何在循环 IR 上进行语义等价的底层性能优化：</p>
 <ul>
-<li><strong>偏置初始化合并</strong>：不再先将 <code>Y[i, j]</code> 初始化为 <code>0</code> 再额外遍历一次加 <code>b[j]</code>，而是直接将初始化语句替换为 <code>Y[i, j] = b[j]</code>。</li>
-<li><strong>循环融合（Loop Fusion）</strong>：将归约循环 <code>for k in range(16)</code> 直接融合进外层空间循环 <code>for i, j in grid(16, 16)</code> 内部，彻底省去临时数组 <code>Z</code> 的分配与读写开销。</li>
+<li><strong>左侧</strong>：上一阶段下沉得到的 <code>@dot-add(x, w, b)</code> 初始 Loop IR（本页原图已将末尾修正为 <code>return Z</code>，而 <code>w[j, x]</code> 笔误沿用上一页）。</li>
+<li><strong>右侧</strong>：经过<strong>底层变换</strong>（Low-level transformations）后，编译器合并了偏置初始化并实施循环融合，消除了多余的中间数组 <code>Z</code> 与两次外层遍历：</li>
 </ul>
-<pre><code class="hljs language-python"><span class="hljs-comment"># @dot-add(x, w, b) 经底层变换后的 Loop IR（Slide 15）</span>
+<pre><code class="hljs language-python"><span class="hljs-comment"># @dot-add(x, w, b) 经底层变换后的 Loop IR（按幻灯片原文还原）</span>
 <span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
     Y[i, j] = b[j]
     <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">16</span>):
-        Y[i, j] += x[i, k] * w[j, k]   <span class="hljs-comment"># 注：原幻灯片中印刷为 w[j, x]</span>
+        Y[i, j] += x[i, k] * w[j, x]  <span class="hljs-comment"># 原页笔误：归约索引应为 w[j, k]</span>
 <span class="hljs-keyword">return</span> Y
 </code></pre>
-<hr>
-<h3 id="slide-16-编译流程示例代码生成与运行时执行example-compilation-flow-code-generation-and-execution">Slide 16 · 编译流程示例：代码生成与运行时执行（Example compilation flow: code generation and execution）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-16.jpg" alt="Slide 16：编译流程示例（阶段四）——将底层循环编译为算子函数并在运行时由图解释器调度执行" loading="lazy" /><figcaption>Slide 16：编译流程示例（阶段四）——将底层循环编译为算子函数并在运行时由图解释器调度执行</figcaption></figure>
-<p>经过底层变换优化后，编译器执行<strong>代码生成与执行（Code generation and execution）</strong>：</p>
+<p>关键优化效果包括：</p>
 <ul>
-<li><strong>已编译算子函数（Compiled Op Functions）</strong>：将所有底层循环函数（<code>@dot-add</code>、<code>@softmax</code> 等）编译为面向目标硬件的本地高效函数实现（<code>dot-add</code>、<code>softmax</code>、<code>....</code>）。</li>
-<li><strong>运行时执行（Runtime Execution）与图解释（Graph Interpretation）</strong>：顶层 <code>@model(x, w, b)</code> 在运行期通过轻量级图解释器按照计算图拓扑顺序，依次调度并调用对应的已编译算子函数完成整网推理。</li>
+<li>直接以 <code>Y[i, j] = b[j]</code> 初始化累加器，替代先赋 <code>0</code> 再独立遍历加偏置 <code>b[j]</code> 的两步操作；</li>
+<li>将归约循环 <code>for k in range(16)</code> 融合进空间循环 <code>for i, j in grid(16, 16)</code> 内部，复用寄存器与缓存中的 <code>Y[i, j]</code>，并彻底省去临时输出缓冲区 <code>Z</code> 的分配与写入。</li>
 </ul>
 <hr>
-<h3 id="slide-17-高层-ir-与优化high-level-ir-and-optimizations">Slide 17 · 高层 IR 与优化（High-level IR and optimizations）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-17.jpg" alt="Slide 17：高层 IR 与优化——计算图表示、算子融合与设备放置注解" loading="lazy" /><figcaption>Slide 17：高层 IR 与优化——计算图表示、算子融合与设备放置注解</figcaption></figure>
-<p>总结高层中间表示（High-level IR）与图级优化的核心特征：</p>
+<h3 id="slide-16-编译流程示例代码生成与运行时执行">Slide 16 · 编译流程示例：代码生成与运行时执行</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-16.jpg" alt="Slide 16：编译流程示例（阶段四）——将算子编译为本地函数并在运行时由图解释器调度执行" loading="lazy" /><figcaption>Slide 16：编译流程示例（阶段四）——将算子编译为本地函数并在运行时由图解释器调度执行</figcaption></figure>
+<p><strong>编译流程示例：代码生成与执行</strong>（Example compilation flow: code generation and execution）完成端到端编译链路的闭环：</p>
+<ul>
+<li><strong>左侧</strong>：包含顶层调用图 <code>@model(x, w, b)</code> 与已优化底层循环 <code>@dot-add(x, w, b)</code> 的 <code>IRModule</code>。</li>
+<li><strong>右侧</strong>：经代码生成后构建出完整的<strong>运行时执行环境</strong>（Runtime Execution，黑色实线大框），内部由两大组件协同工作：
 <ol>
-<li><strong>计算图或类图表示（Computation graph (or graph-like) representation）</strong>：如左侧的 <code>@model(x, w, b)</code> 所示，用有向无环图刻画数据流向与依赖。</li>
-<li><strong>每个节点都是一个张量算子（Each node is a tensor operator (e.g. convolution)）</strong>：例如卷积（<code>convolution</code>）、矩阵乘（<code>dot</code>）、加法（<code>add</code>）、<code>softmax</code> 等。</li>
-<li><strong>可被变换与注解（Can be transformed (e.g. fusion) and annotated (e.g. device placement)）</strong>：既可以执行算子融合（fusion）等结构变换，也可以在节点上附加设备放置（device placement）等执行属性。</li>
-<li><strong>绝大多数机器学习框架都包含这一抽象层（Most ML frameworks have this layer）</strong>。</li>
+<li><strong>图解释执行层</strong>（Graph Interpretation，左侧虚线框）：顶层模型图中的各节点绑定为对已编译函数的调用（图中 <code>@dot-add</code> 与 <code>@softmax</code> 均带有 <code>@</code> 前缀），运行时按图拓扑顺序发起调度。</li>
+<li><strong>已编译算子函数库</strong>（Compiled Op Functions，右侧虚线框）：存放由底层 Loop IR 直接代码生成的原生高性能算子实现（蓝色矩形块 <code>dot-add</code>、<code>softmax</code>、<code>....</code>）。</li>
+</ol>
+</li>
+</ul>
+<hr>
+<h3 id="slide-17-高层-ir-与图级优化">Slide 17 · 高层 IR 与图级优化</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-17.jpg" alt="Slide 17：高层 IR 与优化——计算图表示、张量算子节点、变换与设备放置注解" loading="lazy" /><figcaption>Slide 17：高层 IR 与优化——计算图表示、张量算子节点、变换与设备放置注解</figcaption></figure>
+<p><strong>高层 IR 与优化</strong>（High-level IR and optimizations）以左侧的 <code>@model(x, w, b)</code> 计算图（<code>dot</code> $\to$ <code>add</code> $\to$ <code>softmax</code>）为直观参照，总结了编译器高层抽象的四项基本性质：</p>
+<ol>
+<li><strong>计算图（或类图）表示</strong>（Computation graph (or graph-like) representation）：以有向图结构描述张量数据流与算子依赖。</li>
+<li><strong>每个节点代表一个张量算子</strong>（Each node is a tensor operator (e.g. convolution)）：例如卷积（convolution）、矩阵乘（<code>dot</code>）、逐元素加法（<code>add</code>）、<code>softmax</code> 等。</li>
+<li><strong>支持图级变换与元数据注解</strong>（Can be transformed (e.g. fusion) and annotated (e.g. device placement)）：既可进行算子融合（fusion）等结构重写，也可为节点附加设备放置（device placement）等执行策略注解。</li>
+<li><strong>绝大多数机器学习框架都具备这一层</strong>（Most ML frameworks have this layer）。</li>
 </ol>
 <hr>
-<h3 id="slide-18-底层代码优化与搜索空间low-level-code-optimizations">Slide 18 · 底层代码优化与搜索空间（Low-level code optimizations）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-18.jpg" alt="Slide 18：底层代码优化——从算子计算规约（Specification）到优化搜索空间及多类底层程序变体" loading="lazy" /><figcaption>Slide 18：底层代码优化——从算子计算规约（Specification）到优化搜索空间及多类底层程序变体</figcaption></figure>
-<p>对于高层计算图中的任意张量算子节点（如图中橙色框选的节点），底层代码优化的核心范式是<strong>计算规约（Specification）与调度优化分离</strong>：</p>
+<h3 id="slide-18-底层代码优化与程序变体搜索空间">Slide 18 · 底层代码优化与程序变体搜索空间</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-18.jpg" alt="Slide 18：底层代码优化——从算子计算规约到程序优化搜索空间及三类等价底层变体" loading="lazy" /><figcaption>Slide 18：底层代码优化——从算子计算规约到程序优化搜索空间及三类等价底层变体</figcaption></figure>
+<p><strong>底层代码优化</strong>（Low-level code optimizations）展示了现代张量编译器“<strong>计算规约与调度实现分离</strong>”的核心思想：</p>
+<ul>
+<li><strong>计算规约</strong>（Specification）：针对左上角计算图中被橙色方框选中的单个张量算子节点，先用声明式接口定义其精确数学语义（图中为 TVM 语法，计算 $C_{y, x} = \sum_k A_{k, y} B_{k, x}$，即 $C = A^\top B$）：</li>
+</ul>
+<pre><code class="hljs language-python">C = tvm.compute((m, n),
+  <span class="hljs-keyword">lambda</span> y, x: tvm.<span class="hljs-built_in">sum</span>(A[k, y] * B[k, x], axis=k))
+</code></pre>
 <ul>
 <li>
-<p><strong>计算规约（Specification）</strong>：以声明式语法精确描述算子的数学语义，例如 TVM 中的矩阵乘规约（$C = A^T B$）：</p>
-<pre><code class="hljs language-python">C = tvm.compute((m, n), <span class="hljs-keyword">lambda</span> y, x: tvm.<span class="hljs-built_in">sum</span>(A[k, y] * B[k, x], axis=k))
-</code></pre>
+<p><strong>可能程序优化的搜索空间</strong>（Search Space of Possible Program Optimizations，中部深绿色横条）：同一份声明式规约在不同循环调度、内存层次和硬件指令映射下，会衍生出庞大的等价实现集合。</p>
 </li>
 <li>
-<p><strong>可能程序优化的搜索空间（Search Space of Possible Program Optimizations）</strong>：同一份数学规约可以通过不同的循环分块、内存布局与硬件指令映射，衍生出庞大的<strong>底层程序变体（Low-level Program Variants）</strong>空间。幻灯片底部展示了三种语义等价但面向不同硬件策略的变体（以 $1024 \times 1024 \times 1024$ 为例）：</p>
+<p><strong>底层程序变体</strong>（Low-level Program Variants）：从搜索空间向下引出三条箭头，以 $1024 \times 1024 \times 1024$ 矩阵乘为例展示三类典型变体：</p>
 <ol>
-<li><strong>专用硬件加速器 / DMA 原语变体（左侧，面向类似 VTA/VDLA 的张量加速器）</strong>：使用片上输入缓冲区 <code>AL</code>/<code>BL</code>、累加缓冲区 <code>CL</code> 以及 2D DMA 搬运与融合矩阵乘指令：<pre><code class="hljs language-python">inp_buffer AL[<span class="hljs-number">8</span>][<span class="hljs-number">8</span>], BL[<span class="hljs-number">8</span>][<span class="hljs-number">8</span>]
+<li><strong>专用张量加速器原语变体</strong>（左侧代码块，面向类似 VDLA/VTA 的加速器，显式声明片上输入/累加缓冲区并调用 2D DMA 与融合矩阵乘指令）：</li>
+</ol>
+<pre><code class="hljs language-python">inp_buffer AL[<span class="hljs-number">8</span>][<span class="hljs-number">8</span>], BL[<span class="hljs-number">8</span>][<span class="hljs-number">8</span>]
 acc_buffer CL[<span class="hljs-number">8</span>][<span class="hljs-number">8</span>]
 <span class="hljs-keyword">for</span> yo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
     <span class="hljs-keyword">for</span> xo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
@@ -290,8 +350,10 @@ acc_buffer CL[<span class="hljs-number">8</span>][<span class="hljs-number">8</s
             vdla.fused_gemm8x8_add(CL, AL, BL)
         vdla.dma_copy2d(C[yo*<span class="hljs-number">8</span>:yo*<span class="hljs-number">8</span>+<span class="hljs-number">8</span>, xo*<span class="hljs-number">8</span>:xo*<span class="hljs-number">8</span>+<span class="hljs-number">8</span>], CL)
 </code></pre>
-</li>
-<li><strong>循环分块（Tiling）变体（$8 \times 8 \times 8$，面向缓存局部性优化）</strong>：<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> yo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
+<ol start="2">
+<li><strong>循环分块变体</strong>（中间代码块，采用 $8 \times 8 \times 8$ 分块以提升通用 CPU/GPU 缓存局部性）：</li>
+</ol>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> yo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
     <span class="hljs-keyword">for</span> xo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
         C[yo*<span class="hljs-number">8</span>:yo*<span class="hljs-number">8</span>+<span class="hljs-number">8</span>][xo*<span class="hljs-number">8</span>:xo*<span class="hljs-number">8</span>+<span class="hljs-number">8</span>] = <span class="hljs-number">0</span>
         <span class="hljs-keyword">for</span> ko <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
@@ -302,36 +364,49 @@ acc_buffer CL[<span class="hljs-number">8</span>][<span class="hljs-number">8</s
                             A[ko*<span class="hljs-number">8</span>+ki][yo*<span class="hljs-number">8</span>+yi] * B[ko*<span class="hljs-number">8</span>+ki][xo*<span class="hljs-number">8</span>+xi]
                         )
 </code></pre>
-</li>
-<li><strong>朴素三层循环变体（右侧，未分块基准实现）</strong>：<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> y <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1024</span>):
+<ol start="3">
+<li><strong>朴素三层循环变体</strong>（右侧代码块，未经分块优化的基础实现）：</li>
+</ol>
+<pre><code class="hljs language-python"><span class="hljs-keyword">for</span> y <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1024</span>):
     <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1024</span>):
         C[y][x] = <span class="hljs-number">0</span>
         <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1024</span>):
             C[y][x] += A[k][y] * B[k][x]
 </code></pre>
 </li>
-</ol>
-</li>
 </ul>
 <hr>
-<h3 id="slide-19-底层循环表示的构成要素elements-of-low-level-loop-representations">Slide 19 · 底层循环表示的构成要素（Elements of low-level loop representations）</h3>
+<h3 id="slide-19-底层循环表示的构成要素">Slide 19 · 底层循环表示的构成要素</h3>
 <figure class="book-figure"><img src="../assets/slides/lec23/slide-19.jpg" alt="Slide 19：底层循环表示三要素——多维缓冲区、循环嵌套与数组计算" loading="lazy" /><figcaption>Slide 19：底层循环表示三要素——多维缓冲区、循环嵌套与数组计算</figcaption></figure>
-<p>以 <code>@dot-add(x, w, b)</code> 的 Loop IR 为例，底层循环中间表示由三大基本要素构成：</p>
+<p><strong>底层循环表示的构成要素</strong>（Elements of low-level loop representations）以左侧虚线框内的 <code>@dot-add(x, w, b)</code> 为例，拆解了 Loop IR 的三个基本组成部件：</p>
+<pre><code class="hljs language-python"><span class="hljs-comment"># @dot-add(x, w, b)（按幻灯片原文还原）</span>
+<span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
+    Y[i, j] = <span class="hljs-number">0</span>
+<span class="hljs-keyword">for</span> i, j, k <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
+    Y[i, j] += x[i, k] * w[j, x]  <span class="hljs-comment"># 原页笔误：归约索引应为 w[j, k]</span>
+<span class="hljs-keyword">for</span> i, j <span class="hljs-keyword">in</span> grid(<span class="hljs-number">16</span>, <span class="hljs-number">16</span>):
+    Z[i, j] = Y[i, j] + b[j]
+</code></pre>
+<p>右侧三条红色标签与虚线箭头分别指向代码中的对应要素：</p>
 <ol>
-<li><strong>多维缓冲区（Multi-dimensional buffer）</strong>：承载输入、输出与中间结果的张量存储区域（如图中标注指向 <code>Y[i, j]</code> 等多维数组）。</li>
-<li><strong>循环嵌套（Loop nests）</strong>：刻画迭代空间与遍历顺序的多重循环结构（如图中标注指向 <code>for i, j, k in grid(16, 16, 16):</code>）。</li>
-<li><strong>数组计算（Array computation）</strong>：循环体内部对缓冲区元素的读取与算术更新语句（如图中标注指向 <code>Y[i, j] += x[i, k] * w[j, x]</code> 与 <code>Z[i, j] = Y[i, j] + b[j]</code>）。</li>
+<li><strong>多维缓冲区</strong>（Multi-dimensional buffer）：指向 <code>Y[i, j] = 0</code> 中的张量存储区 <code>Y[i, j]</code>，承载输入、中间结果与输出的多维数组数据。</li>
+<li><strong>循环嵌套</strong>（Loop nests）：指向 <code>for i, j, k in grid(16, 16, 16):</code>，刻画多维迭代空间及其遍历次序。</li>
+<li><strong>数组计算</strong>（Array computation）：两条箭头分别指向 <code>Y[i, j] += x[i, k] * w[j, x]</code> 与 <code>Z[i, j] = Y[i, j] + b[j]</code>，表示循环体内对缓冲区元素的访存与标量算术更新语句。</li>
 </ol>
 <hr>
-<h3 id="slide-20-循环变换原语切分transforming-loops-splitting">Slide 20 · 循环变换原语：切分（Transforming loops: splitting）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-20.jpg" alt="Slide 20：循环变换原语之切分（Splitting）——将长度 128 的单层循环切分为 32x4 的双层嵌套循环" loading="lazy" /><figcaption>Slide 20：循环变换原语之切分（Splitting）——将长度 128 的单层循环切分为 32x4 的双层嵌套循环</figcaption></figure>
-<p>编译器通过语义等价的变换原语系统性地探索优化空间。第一个基本原语是<strong>循环切分（Splitting）</strong>：</p>
+<h3 id="slide-20-循环变换原语切分">Slide 20 · 循环变换原语：切分</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-20.jpg" alt="Slide 20：循环变换原语之切分——将 128 次单层循环切分为 32x4 的双层循环" loading="lazy" /><figcaption>Slide 20：循环变换原语之切分——将 128 次单层循环切分为 32x4 的双层循环</figcaption></figure>
+<p><strong>循环变换：切分</strong>（Transforming loops: splitting）演示了构造程序优化搜索空间的第一个基础调度原语。页面左侧为<strong>代码演化</strong>（Code），右侧为<strong>变换指令</strong>（Transformation）：</p>
 <ul>
-<li><strong>变换指令（Transformation）</strong>：获取循环轴 <code>&quot;x&quot;</code>，并按内层因子 4 将其切分为外层循环 <code>xo</code> 与内层循环 <code>xi</code>：<pre><code class="hljs language-python">x = get_loop(<span class="hljs-string">&quot;x&quot;</span>)
+<li><strong>变换指令</strong>（Transformation）：定位循环轴 <code>&quot;x&quot;</code>，并按内层因子 4 将其切分为外层循环 <code>xo</code> 与内层循环 <code>xi</code>：</li>
+</ul>
+<pre><code class="hljs language-python">x = get_loop(<span class="hljs-string">&quot;x&quot;</span>)
 xo, xi = split(x, <span class="hljs-number">4</span>)
 </code></pre>
-</li>
-<li><strong>代码演化（Code）</strong>：单层长度为 128 的循环被拆解为 $32 \times 4$ 的两层嵌套循环，原始索引 <code>x</code> 映射为 <code>xo * 4 + xi</code>：<pre><code class="hljs language-python"><span class="hljs-comment"># 变换前</span>
+<ul>
+<li><strong>代码演化</strong>（Code）：单层长度 128 的向量加法循环被等价重写为外层 32 次、内层 4 次的双层嵌套循环，索引由 <code>x</code> 映射为 <code>xo * 4 + xi</code>：</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 变换前</span>
 <span class="hljs-keyword">for</span> x <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">128</span>):
     C[x] = A[x] + B[x]
 
@@ -340,19 +415,21 @@ xo, xi = split(x, <span class="hljs-number">4</span>)
     <span class="hljs-keyword">for</span> xi <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
         C[xo * <span class="hljs-number">4</span> + xi] = A[xo * <span class="hljs-number">4</span> + xi] + B[xo * <span class="hljs-number">4</span> + xi]
 </code></pre>
-</li>
-</ul>
 <hr>
-<h3 id="slide-21-循环变换原语重排transforming-loops-reorder">Slide 21 · 循环变换原语：重排（Transforming loops: reorder）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-21.jpg" alt="Slide 21：循环变换原语之重排（Reorder）——交换外层 xo 与内层 xi 的嵌套次序" loading="lazy" /><figcaption>Slide 21：循环变换原语之重排（Reorder）——交换外层 xo 与内层 xi 的嵌套次序</figcaption></figure>
-<p>第二个基本原语是<strong>循环重排（Reorder）</strong>，用于改变嵌套循环的迭代顺序（从而改变访存步幅与并行维度）：</p>
+<h3 id="slide-21-循环变换原语重排">Slide 21 · 循环变换原语：重排</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-21.jpg" alt="Slide 21：循环变换原语之重排——交换外层 xo 与内层 xi 的循环嵌套顺序" loading="lazy" /><figcaption>Slide 21：循环变换原语之重排——交换外层 xo 与内层 xi 的循环嵌套顺序</figcaption></figure>
+<p><strong>循环变换：重排</strong>（Transforming loops: reorder）演示了第二个基础调度原语，用于在保持数学语义等价的前提下改变循环嵌套顺序：</p>
 <ul>
-<li><strong>变换指令（Transformation）</strong>：在切分之后，调用 <code>reorder(xi, xo)</code> 将 <code>xi</code> 置于外层、<code>xo</code> 置于内层：<pre><code class="hljs language-python">x = get_loop(<span class="hljs-string">&quot;x&quot;</span>)
+<li><strong>变换指令</strong>（Transformation）：在切分 <code>xo, xi = split(x, 4)</code> 之后，追加 <code>reorder(xi, xo)</code> 将 <code>xi</code> 提升至外层、<code>xo</code> 下沉至内层：</li>
+</ul>
+<pre><code class="hljs language-python">x = get_loop(<span class="hljs-string">&quot;x&quot;</span>)
 xo, xi = split(x, <span class="hljs-number">4</span>)
 reorder(xi, xo)
 </code></pre>
-</li>
-<li><strong>代码演化（Code）</strong>：数组下标表达式 <code>xo * 4 + xi</code> 保持不变，但循环嵌套顺序交换：<pre><code class="hljs language-python"><span class="hljs-comment"># 变换前</span>
+<ul>
+<li><strong>代码演化</strong>（Code）：内部数组下标表达式 <code>xo * 4 + xi</code> 保持不变，而外层循环变为 <code>range(4)</code>、内层循环变为 <code>range(32)</code>：</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 变换前</span>
 <span class="hljs-keyword">for</span> xo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">32</span>):
     <span class="hljs-keyword">for</span> xi <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
         C[xo * <span class="hljs-number">4</span> + xi] = A[xo * <span class="hljs-number">4</span> + xi] + B[xo * <span class="hljs-number">4</span> + xi]
@@ -362,72 +439,73 @@ reorder(xi, xo)
     <span class="hljs-keyword">for</span> xo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">32</span>):
         C[xo * <span class="hljs-number">4</span> + xi] = A[xo * <span class="hljs-number">4</span> + xi] + B[xo * <span class="hljs-number">4</span> + xi]
 </code></pre>
-</li>
-</ul>
 <hr>
-<h3 id="slide-22-循环变换原语线程绑定transforming-loops-thread-binding">Slide 22 · 循环变换原语：线程绑定（Transforming loops: thread binding）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-22.jpg" alt="Slide 22：循环变换原语之线程绑定（Thread Binding）——将循环轴映射为 GPU threadIdx.x 与 blockIdx.x" loading="lazy" /><figcaption>Slide 22：循环变换原语之线程绑定（Thread Binding）——将循环轴映射为 GPU threadIdx.x 与 blockIdx.x</figcaption></figure>
-<p>第三个关键原语是<strong>线程绑定（Thread binding）</strong>，用于将循环迭代轴直接映射到 GPU 的硬件并行执行层级：</p>
+<h3 id="slide-22-循环变换原语线程绑定">Slide 22 · 循环变换原语：线程绑定</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-22.jpg" alt="Slide 22：循环变换原语之线程绑定——将循环轴映射为 GPU threadIdx.x 与 blockIdx.x" loading="lazy" /><figcaption>Slide 22：循环变换原语之线程绑定——将循环轴映射为 GPU threadIdx.x 与 blockIdx.x</figcaption></figure>
+<p><strong>循环变换：线程绑定</strong>（Transforming loops: thread binding）演示了如何通过调度原语将串行循环轴直接映射到 GPU 的硬件并行执行层级：</p>
 <ul>
-<li><strong>变换指令（Transformation）</strong>：将 <code>xo</code>（范围 32）绑定到线程块内线程索引 <code>&quot;threadIdx.x&quot;</code>，将 <code>xi</code>（范围 4）绑定到线程块索引 <code>&quot;blockIdx.x&quot;</code>：<pre><code class="hljs language-python">x = get_loop(<span class="hljs-string">&quot;x&quot;</span>)
+<li><strong>变换指令</strong>（Transformation）：在切分与重排之后，将内层循环 <code>xo</code>（范围 32）绑定到线程块内线程轴 <code>&quot;threadIdx.x&quot;</code>，将外层循环 <code>xi</code>（范围 4）绑定到线程块轴 <code>&quot;blockIdx.x&quot;</code>：</li>
+</ul>
+<pre><code class="hljs language-python">x = get_loop(<span class="hljs-string">&quot;x&quot;</span>)
 xo, xi = split(x, <span class="hljs-number">4</span>)
 reorder(xi, xo)
 bind_thread(xo, <span class="hljs-string">&quot;threadIdx.x&quot;</span>)
 bind_thread(xi, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
 </code></pre>
-</li>
-<li><strong>代码演化（Code）</strong>：两个循环均被硬件并行轴吸收消除，直接生成单步并行的 GPU 核函数：<pre><code class="hljs language-python"><span class="hljs-comment"># 变换前</span>
+<ul>
+<li><strong>代码演化</strong>（Code）：两层循环轴均被 GPU 硬件并行维度吸收，最终直接生成 GPU 核函数 <code>gpu_kernel()</code>：</li>
+</ul>
+<pre><code class="hljs language-python"><span class="hljs-comment"># 变换前</span>
 <span class="hljs-keyword">for</span> xi <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
     <span class="hljs-keyword">for</span> xo <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">32</span>):
         C[xo * <span class="hljs-number">4</span> + xi] = A[xo * <span class="hljs-number">4</span> + xi] + B[xo * <span class="hljs-number">4</span> + xi]
 
-<span class="hljs-comment"># 变换后生成的 GPU 核函数（注：原幻灯片中将 threadIdx.x 简写为 threadId.x）</span>
+<span class="hljs-comment"># 变换后（按幻灯片原文还原）</span>
 <span class="hljs-keyword">def</span> <span class="hljs-title function_">gpu_kernel</span>():
-    C[threadIdx.x * <span class="hljs-number">4</span> + blockIdx.x] = (
-        A[threadIdx.x * <span class="hljs-number">4</span> + blockIdx.x] + B[threadIdx.x * <span class="hljs-number">4</span> + blockIdx.x]
-    )
+    C[threadId.x * <span class="hljs-number">4</span> + blockIdx.x] = . . .
 </code></pre>
-</li>
-</ul>
+<blockquote>
+<p>勘误与说明：幻灯片核函数体中将 <code>threadIdx.x</code> 简写为 <code>threadId.x</code>，右侧完整赋值表达式为 <code>A[threadIdx.x * 4 + blockIdx.x] + B[threadIdx.x * 4 + blockIdx.x]</code>。</p>
+</blockquote>
 <hr>
-<h3 id="slide-23-基于学习代价模型的自动搜索search-via-learned-cost-model">Slide 23 · 基于学习代价模型的自动搜索（Search via learned cost model）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-23.jpg" alt="Slide 23：基于学习代价模型的自动搜索闭环——Search Planner、ML Cost Model、Code Generator 与真机实测反馈" loading="lazy" /><figcaption>Slide 23：基于学习代价模型的自动搜索闭环——Search Planner、ML Cost Model、Code Generator 与真机实测反馈</figcaption></figure>
-<p>由于底层循环变换组合所形成的搜索空间规模极为庞大，逐一在真实设备上编译并实测所有方案的开销不可接受。自动化机器学习编译器采用<strong>基于学习代价模型的搜索闭环（Search via learned cost model）</strong>：</p>
+<h3 id="slide-23-基于学习代价模型的自动搜索">Slide 23 · 基于学习代价模型的自动搜索</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-23.jpg" alt="Slide 23：基于学习代价模型的自动搜索闭环——Search Space、Search Planner、ML Cost Model、Code Generator 与真机测量反馈" loading="lazy" /><figcaption>Slide 23：基于学习代价模型的自动搜索闭环——Search Space、Search Planner、ML Cost Model、Code Generator 与真机测量反馈</figcaption></figure>
+<p><strong>基于学习代价模型的搜索</strong>（Search via learned cost model）描绘了自动化张量编译器的核心闭环架构，用于高效探索由上述循环变换组合构成的庞大优化空间：</p>
 <ol>
-<li><strong>搜索空间（Search Space）与搜索规划器（Search Planner）</strong>：规划器在合法的变换空间中探索候选配置实例 $c$（<em>One configuration instance in the search space</em>）。</li>
-<li><strong>机器学习代价模型（ML Cost Model）</strong>：搜索规划器将候选配置 $c$ 提交给 ML Cost Model，代价模型无需真机编译运行即可快速返回性能预测分数 $\hat{f}(e, c)$，帮助规划器过滤低效方案并挑选出最有潜力的少量配置。</li>
-<li><strong>代码生成器（Code Generator）与真机测量</strong>：将选中的配置 $c$ 送入代码生成器编译为目标可执行程序 $x$，随后部署到真实硬件（如图中的树莓派等目标设备）测得实际运行性能 $f(x)$。</li>
-<li><strong>训练数据（Training data $\mathcal{D}$）与持续学习（learning）</strong>：将真实硬件测得的 $(x, f(x))$ 性能样本记录至数据集 $\mathcal{D}$，持续训练更新 ML Cost Model，使后续搜索的预测精度不断提升。</li>
+<li><strong>搜索空间与搜索规划器</strong>（Search Space $\to$ Search Planner）：规划器在给定算子的合法变换空间中提出候选调度配置实例 $c$（图中红色箭头批注：<code>One configuration instance in the search space</code>）。</li>
+<li><strong>机器学习代价模型评估</strong>（Search Planner $\leftrightarrow$ ML Cost Model）：直接对所有候选方案做真机编译与实测代价过高，因此搜索规划器先将候选配置 $c$ 提交给 <strong>ML Cost Model</strong>，由模型快速返回预测性能评估值 $\hat{f}(e, c)$（其中 $e$ 表示计算任务/表达式，$c$ 表示配置实例），据此筛选出高潜力候选。</li>
+<li><strong>代码生成与真实硬件实测</strong>（Code Generator $\to$ 目标设备）：将筛选出的配置 $c$ 送入 <strong>Code Generator</strong> 生成可执行代码 $x$，并部署至真实目标硬件（图示树莓派开发板）运行，测得实际执行性能 $f(x)$。</li>
+<li><strong>训练数据累积与在线学习</strong>（Training data $\mathcal{D}$ $\xrightarrow{\text{learning}}$ ML Cost Model）：将真实硬件测得的样本结果写入训练数据集 $\mathcal{D}$，持续迭代训练（learning）以更新 <strong>ML Cost Model</strong>，不断提升后续搜索轮次的预测精度。</li>
 </ol>
 <hr>
-<h3 id="slide-24-总结自动化机器学习编译器的核心要素summary-elements-of-an-automated-ml-compiler">Slide 24 · 总结：自动化机器学习编译器的核心要素（Summary: elements of an automated ML compiler）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-24.jpg" alt="Slide 24：自动化机器学习编译器总结——程序表示、基于变换的搜索空间、高效搜索与开放研究前沿" loading="lazy" /><figcaption>Slide 24：自动化机器学习编译器总结——程序表示、基于变换的搜索空间、高效搜索与开放研究前沿</figcaption></figure>
-<p>构建一个自动化机器学习编译器需要三大核心支柱（且右侧红色标注指出：这<strong>仍然是一个开放的研究领域！/ Still an open research area!</strong>）：</p>
+<h3 id="slide-24-总结自动化机器学习编译器的核心要素">Slide 24 · 总结：自动化机器学习编译器的核心要素</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-24.jpg" alt="Slide 24：自动化机器学习编译器总结——程序表示、变换搜索空间、高效搜索与开放研究前沿" loading="lazy" /><figcaption>Slide 24：自动化机器学习编译器总结——程序表示、变换搜索空间、高效搜索与开放研究前沿</figcaption></figure>
+<p><strong>总结：自动化机器学习编译器的要素</strong>（Summary: elements of an automated ML compiler）将全讲第二部分收束为三大核心设计支柱，并在右下角以醒目红字强调：<strong>这仍然是一个开放的研究领域！</strong>（Still an open research area!）</p>
 <ol>
-<li><strong>程序表示（Program representation）</strong>：
+<li><strong>程序表示</strong>（Program representation）
 <ul>
-<li>准确表达所关注的计算程序与优化对象（例如稠密张量线性代数以及各类数据结构：<em>Represent the program/optimization of interest, (e.g. dense tensor linear algebra, data structures)</em>）。</li>
+<li>表达所关注的计算程序与优化对象，例如稠密张量线性代数以及各类数据结构（Represent the program/optimization of interest, (e.g. dense tensor linear algebra, data structures)）。</li>
 </ul>
 </li>
-<li><strong>通过一组变换构建搜索空间（Build search space through a set of transformations）</strong>：
+<li><strong>通过一组变换构建搜索空间</strong>（Build search space through a set of transformations）
 <ul>
-<li>覆盖硬件上常见的核心优化手段（<em>Cover common optimizations</em>）；</li>
-<li>为领域专家提供输入调度知识与先验指导的途径（<em>Find ways for domain experts to provide input</em>）。</li>
+<li>覆盖硬件上常见的核心优化手段（Cover common optimizations）；</li>
+<li>找到让领域专家向编译器提供先验知识的途径（Find ways for domain experts to provide input）。</li>
 </ul>
 </li>
-<li><strong>高效搜索（Effective search）</strong>：
+<li><strong>高效搜索</strong>（Effective search）
 <ul>
-<li>高精度代价模型（Cost models）以及跨算子、跨硬件的可迁移性（transferability）。</li>
+<li>代价模型与可迁移性（Cost models, transferability）。</li>
 </ul>
 </li>
 </ol>
 <hr>
-<h3 id="slide-25-课程大纲回顾与收束outline">Slide 25 · 课程大纲回顾与收束（Outline）</h3>
-<figure class="book-figure"><img src="../assets/slides/lec23/slide-25.jpg" alt="Slide 25：第 23 讲收尾大纲——面向不同后端的模型部署与机器学习编译" loading="lazy" /><figcaption>Slide 25：第 23 讲收尾大纲——面向不同后端的模型部署与机器学习编译</figcaption></figure>
-<p>幻灯片最后再次回到本讲的全局大纲（Outline），点明全讲的两大核心落脚点：</p>
+<h3 id="slide-25-课程大纲收束">Slide 25 · 课程大纲收束</h3>
+<figure class="book-figure"><img src="../assets/slides/lec23/slide-25.jpg" alt="Slide 25：第 23 讲收尾大纲——将模型部署到不同后端与机器学习编译" loading="lazy" /><figcaption>Slide 25：第 23 讲收尾大纲——将模型部署到不同后端与机器学习编译</figcaption></figure>
+<p><strong>大纲</strong>（Outline）：本讲结尾重新回归两大主题（注意首项措辞较开篇的“Model deployment overview”进一步具体化为面向异构后端的部署）：</p>
 <ol>
-<li><strong>将模型部署到不同后端（Deploying models to different backends）</strong>：理解无 Python 运行时、模型体积约束、本地加速器利用及计算图解释型推理引擎的设计与局限。</li>
-<li><strong>机器学习编译（Machine learning compilation）</strong>：通过多层 IR（如 <code>IRModule</code>）、算子规约与循环调度变换原语（<code>split</code>、<code>reorder</code>、<code>bind_thread</code>）以及学习代价模型引导的自动搜索，打通从高层模型到各类异构硬件的自动化高性能代码生成之路。</li>
+<li><strong>将模型部署到不同后端</strong>（Deploying models to different backends）</li>
+<li><strong>机器学习编译</strong>（Machine learning compilation）</li>
 </ol>
 </article>
       
@@ -436,7 +514,7 @@ bind_thread(xi, <span class="hljs-string">&quot;blockIdx.x&quot;</span>)
         <a class="pager-card next" href="../lec25/"><span class="pager-dir">下一节 (Lec 25) →</span><span class="pager-title">L25 前沿趋势与课程总结</span></a>
       </nav>
     </main>
-    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程脉络与本讲大纲slides-14">课程脉络与本讲大纲（Slides 1–4）</a></li><li class="toc-h3"><a href="#slide-01-课程主题与主讲人介绍">Slide 01 · 课程主题与主讲人介绍</a></li><li class="toc-h3"><a href="#slide-02-本讲大纲outline">Slide 02 · 本讲大纲（Outline）</a></li><li class="toc-h3"><a href="#slide-03-第一部分导引模型部署概述">Slide 03 · 第一部分导引：模型部署概述</a></li><li class="toc-h3"><a href="#slide-04-前序课程回顾what-we-have-learned-so-far-in-this-class">Slide 04 · 前序课程回顾（What we have learned so far in this class）</a></li><li class="toc-h2"><a href="#第一部分模型部署概述slides-58">第一部分：模型部署概述（Slides 5–8）</a></li><li class="toc-h3"><a href="#slide-05-什么是模型部署model-deployment">Slide 05 · 什么是模型部署（Model deployment）</a></li><li class="toc-h3"><a href="#slide-06-模型部署的核心考量因素model-deployment-considerations">Slide 06 · 模型部署的核心考量因素（Model deployment considerations）</a></li><li class="toc-h3"><a href="#slide-07-模型导出与部署至推理引擎model-exportation-and-deploy-to-inference-engines">Slide 07 · 模型导出与部署至推理引擎（Model exportation and deploy to inference engines）</a></li><li class="toc-h3"><a href="#slide-08-推理引擎的内部工作机制inference-engine-internals">Slide 08 · 推理引擎的内部工作机制（Inference engine internals）</a></li><li class="toc-h2"><a href="#第二部分机器学习编译slides-925">第二部分：机器学习编译（Slides 9–25）</a></li><li class="toc-h3"><a href="#slide-09-第二部分导引机器学习编译machine-learning-compilation">Slide 09 · 第二部分导引：机器学习编译（Machine learning compilation）</a></li><li class="toc-h3"><a href="#slide-10-算子库驱动推理引擎部署的局限性limitation-of-library-driven-inference-engine-deployments">Slide 10 · 算子库驱动推理引擎部署的局限性（Limitation of library driven inference engine deployments）</a></li><li class="toc-h3"><a href="#slide-11-机器学习编译总体架构machine-learning-compilation">Slide 11 · 机器学习编译总体架构（Machine learning compilation）</a></li><li class="toc-h3"><a href="#slide-12-模型的编译器表示irmodulecompiler-representation-of-a-model">Slide 12 · 模型的编译器表示：IRModule（Compiler representation of a model）</a></li><li class="toc-h3"><a href="#slide-13-编译流程示例模型导入与高层变换example-compilation-flow-high-level-transformations">Slide 13 · 编译流程示例：模型导入与高层变换（Example compilation flow: high-level transformations）</a></li><li class="toc-h3"><a href="#slide-14-编译流程示例下沉至循环-irexample-compilation-flow-lowering-to-loop-ir">Slide 14 · 编译流程示例：下沉至循环 IR（Example compilation flow: lowering to loop IR）</a></li><li class="toc-h3"><a href="#slide-15-编译流程示例底层变换example-compilation-flow-low-level-transformations">Slide 15 · 编译流程示例：底层变换（Example compilation flow: low-level transformations）</a></li><li class="toc-h3"><a href="#slide-16-编译流程示例代码生成与运行时执行example-compilation-flow-code-generation-and-execution">Slide 16 · 编译流程示例：代码生成与运行时执行（Example compilation flow: code generation and execution）</a></li><li class="toc-h3"><a href="#slide-17-高层-ir-与优化high-level-ir-and-optimizations">Slide 17 · 高层 IR 与优化（High-level IR and optimizations）</a></li><li class="toc-h3"><a href="#slide-18-底层代码优化与搜索空间low-level-code-optimizations">Slide 18 · 底层代码优化与搜索空间（Low-level code optimizations）</a></li><li class="toc-h3"><a href="#slide-19-底层循环表示的构成要素elements-of-low-level-loop-representations">Slide 19 · 底层循环表示的构成要素（Elements of low-level loop representations）</a></li><li class="toc-h3"><a href="#slide-20-循环变换原语切分transforming-loops-splitting">Slide 20 · 循环变换原语：切分（Transforming loops: splitting）</a></li><li class="toc-h3"><a href="#slide-21-循环变换原语重排transforming-loops-reorder">Slide 21 · 循环变换原语：重排（Transforming loops: reorder）</a></li><li class="toc-h3"><a href="#slide-22-循环变换原语线程绑定transforming-loops-thread-binding">Slide 22 · 循环变换原语：线程绑定（Transforming loops: thread binding）</a></li><li class="toc-h3"><a href="#slide-23-基于学习代价模型的自动搜索search-via-learned-cost-model">Slide 23 · 基于学习代价模型的自动搜索（Search via learned cost model）</a></li><li class="toc-h3"><a href="#slide-24-总结自动化机器学习编译器的核心要素summary-elements-of-an-automated-ml-compiler">Slide 24 · 总结：自动化机器学习编译器的核心要素（Summary: elements of an automated ML compiler）</a></li><li class="toc-h3"><a href="#slide-25-课程大纲回顾与收束outline">Slide 25 · 课程大纲回顾与收束（Outline）</a></li></ul></aside>
+    <aside class="toc-sidebar" aria-label="本页目录"><div class="toc-title">本页目录</div><ul class="toc-list"><li class="toc-h2"><a href="#课程脉络与本讲大纲slides-14">课程脉络与本讲大纲（Slides 1–4）</a></li><li class="toc-h3"><a href="#slide-01-课程信息与本讲主题">Slide 01 · 课程信息与本讲主题</a></li><li class="toc-h3"><a href="#slide-02-本讲大纲">Slide 02 · 本讲大纲</a></li><li class="toc-h3"><a href="#slide-03-第一部分导引模型部署概述">Slide 03 · 第一部分导引：模型部署概述</a></li><li class="toc-h3"><a href="#slide-04-课程前序内容回顾">Slide 04 · 课程前序内容回顾</a></li><li class="toc-h2"><a href="#第一部分模型部署概述slides-58">第一部分：模型部署概述（Slides 5–8）</a></li><li class="toc-h3"><a href="#slide-05-什么是模型部署">Slide 05 · 什么是模型部署</a></li><li class="toc-h3"><a href="#slide-06-模型部署的核心考量因素">Slide 06 · 模型部署的核心考量因素</a></li><li class="toc-h3"><a href="#slide-07-模型导出与推理引擎部署">Slide 07 · 模型导出与推理引擎部署</a></li><li class="toc-h3"><a href="#slide-08-推理引擎的内部工作机制">Slide 08 · 推理引擎的内部工作机制</a></li><li class="toc-h2"><a href="#第二部分机器学习编译slides-925">第二部分：机器学习编译（Slides 9–25）</a></li><li class="toc-h3"><a href="#slide-09-第二部分导引机器学习编译">Slide 09 · 第二部分导引：机器学习编译</a></li><li class="toc-h3"><a href="#slide-10-算子库驱动推理引擎部署的局限性">Slide 10 · 算子库驱动推理引擎部署的局限性</a></li><li class="toc-h3"><a href="#slide-11-机器学习编译总体架构">Slide 11 · 机器学习编译总体架构</a></li><li class="toc-h3"><a href="#slide-12-模型的编译器表示irmodule">Slide 12 · 模型的编译器表示：IRModule</a></li><li class="toc-h3"><a href="#slide-13-编译流程示例导入与高层变换">Slide 13 · 编译流程示例：导入与高层变换</a></li><li class="toc-h3"><a href="#slide-14-编译流程示例下沉至循环-ir">Slide 14 · 编译流程示例：下沉至循环 IR</a></li><li class="toc-h3"><a href="#slide-15-编译流程示例底层变换">Slide 15 · 编译流程示例：底层变换</a></li><li class="toc-h3"><a href="#slide-16-编译流程示例代码生成与运行时执行">Slide 16 · 编译流程示例：代码生成与运行时执行</a></li><li class="toc-h3"><a href="#slide-17-高层-ir-与图级优化">Slide 17 · 高层 IR 与图级优化</a></li><li class="toc-h3"><a href="#slide-18-底层代码优化与程序变体搜索空间">Slide 18 · 底层代码优化与程序变体搜索空间</a></li><li class="toc-h3"><a href="#slide-19-底层循环表示的构成要素">Slide 19 · 底层循环表示的构成要素</a></li><li class="toc-h3"><a href="#slide-20-循环变换原语切分">Slide 20 · 循环变换原语：切分</a></li><li class="toc-h3"><a href="#slide-21-循环变换原语重排">Slide 21 · 循环变换原语：重排</a></li><li class="toc-h3"><a href="#slide-22-循环变换原语线程绑定">Slide 22 · 循环变换原语：线程绑定</a></li><li class="toc-h3"><a href="#slide-23-基于学习代价模型的自动搜索">Slide 23 · 基于学习代价模型的自动搜索</a></li><li class="toc-h3"><a href="#slide-24-总结自动化机器学习编译器的核心要素">Slide 24 · 总结：自动化机器学习编译器的核心要素</a></li><li class="toc-h3"><a href="#slide-25-课程大纲收束">Slide 25 · 课程大纲收束</a></li></ul></aside>
   </div>
   <div class="lightbox" id="imgLightbox" hidden><img id="lightboxImg" src="" alt="" /></div>
   <script src="../assets/app.js"></script>
